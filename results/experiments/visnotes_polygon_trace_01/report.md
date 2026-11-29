@@ -2,6 +2,8 @@
 
 [esa の図入り報告・6枚掲載](https://vdslab.esa.io/posts/9286)
 
+[局所整形で層が増えた原因、判読性への影響と次の比較条件](interpretation.md)
+
 実験 ID は `visnotes_polygon_trace_01`。共有頂点を結ぶ垂直柱から面の境界までたどれるかを調べるため、固定視点の比較ビューアと読み取り課題を実装した。全 `original.json`（627頂点・383辺）と公開DBLP TVCG（1,008頂点・429辺）を使用した。 [原計画](https://vdslab.esa.io/posts/9193)・[ポリゴンに関する改訂](https://vdslab.esa.io/posts/9282)
 
 ![originalの塗り主体と輪郭主体を同じ倍率で比較した実画面](browser-check2/original-outline-comparison.png)
