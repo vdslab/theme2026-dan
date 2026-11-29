@@ -36,3 +36,5 @@
 配置比較は保存済み seed 0 と入力順 first-fit の再計算で、探索の再実行は0回。データ準備は各入力120秒を上限とし、両入力を完了した。XYは決定的な全11条件を7.734秒で完了した（各条件90秒、全体720秒）。別計算で所属、座標、向き、面積、重なり、彩色および柱長を照合した。Python の既存テスト112件も成功した。
 
 [実行手順・コード](../../../experiments/visnotes_polygon_trace_01/README.md)・[XY定量結果](shape/summary.json)・[配置比較の記録](bundle-manifest.json)・[ブラウザの検証記録](browser-check2/browser.json)
+
+追試では Chrome で各16問を通し、全問で柱と接点が非表示であること、ペアが重複しないこと、記録のJSON出力に16件が含まれることを確認した。 [読み取り課題の追試](reading-browser.json)

@@ -148,20 +148,39 @@ try {
     }
     for (const name of ["original", "dblp"]) {
         await send("Page.navigate", {url: base + "/reading_polygon_trace.html"});
-        await wait(() => evaluate('Boolean(document.querySelector("#start"))'));
+        await wait(() => evaluate('document.readyState === "complete" && Boolean(document.querySelector("#start"))'));
         await select("dataset", name);
         await evaluate(`document.querySelector("#participant").value="browser-check-${name}";
             document.querySelector("#start").click()`);
         await wait(() => evaluate('!document.querySelector("#trial").hidden'));
         assert.equal(await evaluate('document.querySelectorAll("#stimulus [data-contact], #stimulus [data-pillar]").length'), 0);
         await screenshot(name + "-reading");
-        await evaluate(`document.querySelector('[name=membership][value=unknown]').click();
-            document.querySelector('[name=location][value=unknown]').click();
-            document.querySelector("#submit").click()`);
-        await wait(() => evaluate('!document.querySelector("#next").hidden'));
-        await evaluate('document.querySelector("#next").click()');
-        await wait(() => evaluate('!document.querySelector("#trial").hidden'));
-        record[name].reading = "Started, checked hidden contacts, submitted unknown and advanced";
+        for (let trial = 0; trial < 16; trial++) {
+            assert.equal(await evaluate('document.querySelectorAll("#stimulus [data-contact], #stimulus [data-pillar]").length'), 0);
+            await evaluate(`document.querySelector('[name=membership][value=unknown]').click();
+                document.querySelector('[name=location][value=unknown]').click();
+                document.querySelector("#submit").click()`);
+            if (trial < 15) {
+                await wait(() => evaluate('!document.querySelector("#next").hidden'));
+                await evaluate('document.querySelector("#next").click()');
+                await wait(() => evaluate('!document.querySelector("#trial").hidden'));
+            }
+        }
+        const exported = await evaluate(`(async () => {
+            const original = URL.createObjectURL;
+            let saved;
+            URL.createObjectURL = blob => { saved = blob; return "blob:browser-check"; };
+            const stopDownload = event => {
+                if (event.target instanceof HTMLAnchorElement && event.target.download) event.preventDefault();
+            };
+            document.addEventListener("click", stopDownload);
+            try { document.querySelector("#export").click(); return JSON.parse(await saved.text()); }
+            finally { URL.createObjectURL = original; document.removeEventListener("click", stopDownload); }
+        })()`);
+        assert.equal(exported.responses.length, 16);
+        assert.equal(new Set(exported.responses.map(r => r.pair.join("/"))).size, 16);
+        assert.equal(exported.scores.total.unknown, 16);
+        record[name].reading = {syntheticResponses: 16, distinctPairs: 16, exported: true};
     }
     await writeFile(join(output, "browser.json"), JSON.stringify(record, null, 2) + "\n");
 } finally {
