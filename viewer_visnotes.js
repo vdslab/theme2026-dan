@@ -157,11 +157,13 @@ function glyphs(THREE, edge, xy, color) {
     const ring = points.filter((point, i) => i === 0 || !point.equals(points[i - 1]));
     if (ring.length > 1 && ring.at(-1).equals(ring[0])) ring.pop();
     const outline = makeLine(THREE, points, color, 0.8, true);
+    outline.userData.facePart = "boundary";
     const polygon = ring.map(({ x, y }) => new THREE.Vector2(x, y));
     if (ring.length >= 3 && THREE.ShapeUtils.area(polygon) !== 0 && simpleRing(ring)) {
         const triangles = THREE.ShapeUtils.triangulateShape(polygon, []);
         if (triangles.length) {
             const fill = makeMesh(THREE, triangleGeometry(THREE, ring, triangles), color, 0.39);
+            fill.userData.facePart = "fill";
             return { objects: [fill, outline], outlineOnly: false };
         }
     }
@@ -305,6 +307,7 @@ class View {
         const node = this.data.selectable.get(state.selected);
         const step = state.step;
         const selectedEdges = new Set(node?.edges ?? []);
+        const outlineMode = byId("style-" + this.slot).value === "outline";
         const visibleEdges = this.entries.filter(({ edge }) => this.visible(edge.height));
         const visibleLevels = new Set(visibleEdges.map(({ edge }) => edge.height));
         const heightUnit = this.data.integerLevels ? " 層" : " 高さ位置";
@@ -319,7 +322,13 @@ class View {
                 object.position.z = edge.height * step;
                 if (object.userData.opacity == null) object.userData.opacity = object.material.opacity;
                 const alpha = object.userData.opacity;
-                object.material.opacity = node ? (emphasized ? Math.min(1, alpha + 0.33) : alpha * 0.19) : alpha;
+                const part = object.userData.facePart;
+                if (outlineMode && part) {
+                    object.material.opacity = part === "fill" ? (emphasized ? 0.10 : 0.04)
+                        : (emphasized ? 1 : 0.43);
+                } else {
+                    object.material.opacity = node ? (emphasized ? Math.min(1, alpha + 0.33) : alpha * 0.19) : alpha;
+                }
             }
         }
         for (const { height, mesh } of this.levelPoints) {
@@ -550,7 +559,24 @@ async function launch() {
                 if (!view.visible(edge.height)) item.className = "muted";
                 list.append(item);
             }
-            if (edges.length) UI.details.append(list);
+            if (edges.length) {
+                const groups = new Map();
+                for (const edge of edges) {
+                    if (!groups.has(edge.height)) groups.set(edge.height, []);
+                    groups.get(edge.height).push(edge.label);
+                }
+                for (const [height, labels] of groups) {
+                    if (labels.length < 2) continue;
+                    const group = document.createElement("details");
+                    const heading = document.createElement("summary");
+                    heading.textContent = FORMAT.format(height) + " 層 · " + labels.length + " 辺";
+                    const members = document.createElement("p");
+                    members.textContent = labels.join("、");
+                    group.append(heading, members);
+                    UI.details.append(group);
+                }
+                UI.details.append(list);
+            }
         }
     }
     function refresh() {
@@ -627,6 +653,7 @@ async function launch() {
     views = ["a", "b"].map((slot) => new View(THREE, OrbitControls, slot, syncCamera, choose));
     const observer = new ResizeObserver(fit);
     for (const view of views) {
+        byId("style-" + view.slot).addEventListener("change", refresh);
         observer.observe(view.stage);
         observer.observe(view.overview);
         const fileInput = byId("file-" + view.slot);
@@ -675,6 +702,33 @@ async function launch() {
     UI.clear.addEventListener("click", () => choose(null));
     UI.reset.addEventListener("click", resetView);
     const params = new URLSearchParams(window.location.search);
+    const trace = params.get("trace");
+    if (trace === "original" || trace === "dblp") {
+        const data = fetch("results/experiments/visnotes_polygon_trace_01/" + trace + ".json")
+            .then((response) => {
+                if (!response.ok) throw new Error("比較用データの取得に失敗しました。");
+                return response.json();
+            });
+        const same = params.get("compare") === "style";
+        if (same) byId("style-b").value = "outline";
+        await Promise.all(views.map((view, i) => {
+            const baseline = i === 0 && !same;
+            return load(view, baseline ? "入力順 first-fit" : "提案配置", async () => {
+                const dataset = await data;
+                return {
+                    nodes: dataset.vertices.map(([id, x, y]) => ({ id, x, y, label: "V" + id })),
+                    hyperedges: dataset.edges.map(([id, layer, nodes]) => ({
+                        id, nodes, label: "E" + id, layer: baseline ? dataset.first_fit[id] : layer,
+                    })),
+                };
+            });
+        }));
+        const vertex = params.get("vertex");
+        if (vertex !== null && /^\d+$/.test(vertex)) {
+            choose(JSON.stringify([Number(vertex), "V" + Number(vertex)]));
+        }
+        return;
+    }
     const loads = [loadURL(views[0], params.get("a") || "layered_hypergraph.json")];
     if (params.has("b")) loads.push(loadURL(views[1], params.get("b")));
     await Promise.all(loads);
