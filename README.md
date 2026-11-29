@@ -323,6 +323,7 @@ This script runs the following optimization flow:
 - [読み取り課題を試す](http://127.0.0.1:8080/reading_polygon_trace.html)
 
 公開DBLPは比較画面の「データ」から切り替えられます。条件と再現方法は[実験手順](experiments/visnotes_polygon_trace_01/README.md)にあります。
+
 From the repository root, copy the viewer and the layout you want to inspect into a fresh preview directory. The viewer loads the JSON by the name `layered_hypergraph.json`.
 
 ```powershell
@@ -337,6 +338,12 @@ Open your browser and navigate to:
 ```
 http://127.0.0.1:8080/index.html
 ```
+
+### VisNotes の境界追跡と読み取り
+
+リポジトリ直下で起動した HTTP サーバーでは、同じ提案配置で輪郭表示と背景減光を比べ、共有判定と柱を起点にした追跡を試せます。 [読み取り課題](http://127.0.0.1:8080/experiments/visnotes_agenda_d_01/reading.html)・[操作と検証の手順](experiments/visnotes_agenda_d_01/README.md)
+
+平面・first-fit・提案配置の比較を実寸のPDF用レイアウトで確認できます。 [誌面の比較](http://127.0.0.1:8080/experiments/visnotes_agenda_c_01/comparison.html)・[研究計画と成果物の対応](docs/visnotes-agenda-implementation.md)
 
 ---
 

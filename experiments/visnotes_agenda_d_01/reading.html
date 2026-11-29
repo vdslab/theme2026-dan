@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>面の読み取り課題</title>
+<link rel="stylesheet" href="reading.css">
+</head>
+<body>
+<main>
+  <header><h1>面の読み取り課題</h1></header>
+  <section id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title">開始・再開</h2>
+    <p>共有判定16問と柱からの追跡8問があります。1問につき60秒です。</p>
+    <p>氏名を含まないコードを使い、指定されたデータ・割付群を選んでください。回答はこのブラウザに保存されます。</p>
+    <form id="enrol" class="fields">
+      <label>データ<select id="dataset"><option value="dblp">DBLP TVCG</option><option value="original" hidden disabled>original 全体</option></select></label>
+      <label>参加者コード<input id="participant" required maxlength="40" autocomplete="off" placeholder="pilot-01"></label>
+      <label>割付群<select id="group"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+      <button class="primary" id="start" type="submit">開始・再開</button>
+    </form>
+  </section>
+  <div id="session" hidden>
+    <section class="session" aria-label="進行状況">
+      <strong id="progress"></strong><span id="clock"></span>
+      <button type="button" id="export">記録を保存</button>
+      <p id="instruction"></p>
+      <button class="primary" id="next" type="button" hidden>次の問題を表示</button>
+    </section>
+    <div id="trial" class="trial" hidden>
+      <figure><svg id="stimulus" viewBox="0 0 700 520" role="img" aria-label="課題の配置図" aria-describedby="instruction"></svg></figure>
+      <aside>
+        <form id="decision" hidden>
+          <fieldset><legend>A・Bは頂点を共有しますか？</legend>
+            <label><input type="radio" name="decision" value="shared" required> 共有する</label>
+            <label><input type="radio" name="decision" value="disjoint"> 共有しない</label>
+            <label><input type="radio" name="decision" value="unknown"> 不明</label>
+          </fieldset>
+          <button class="primary" type="submit">判定を確定</button>
+        </form>
+        <form id="position" hidden>
+          <fieldset><legend>判定の根拠の位置</legend>
+            <p>共有すると判定した場合は共有頂点を、共有しないと判定した場合は画面で二面が重なる箇所を選んでください。</p>
+            <label><input type="radio" name="position" value="point" id="position-point" required disabled> 図上で選んだ位置</label>
+            <label><input type="radio" name="position" value="none"> この表示では交差なし</label>
+            <label><input type="radio" name="position" value="unknown"> 位置は不明</label>
+            <p class="note">図をクリックするか、フォーカスして矢印キーで選択できます。</p>
+          </fieldset>
+          <button class="primary" type="submit">位置を確定</button>
+        </form>
+        <form id="tracing" hidden>
+          <fieldset><legend>柱が接続する面をすべて選択</legend>
+            <label><input type="checkbox" name="face" value="0"> A</label>
+            <label><input type="checkbox" name="face" value="1"> B</label>
+            <label><input type="checkbox" name="face" value="2"> C</label>
+            <label><input type="checkbox" name="face" value="3"> D</label>
+          </fieldset>
+          <div class="actions"><button class="primary" type="submit">面を確定</button><button type="button" id="unsure">不明</button></div>
+        </form>
+      </aside>
+    </div>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script type="module" src="reading.js"></script>
+</body>
+</html>
