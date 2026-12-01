@@ -1,0 +1,416 @@
+{
+  "chrome": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/158.0.8127.37",
+    "revision": "@b8c2be851f62f6a394ec57955d7f31335d7cb6d4",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "jsVersion": "15.8.62.31"
+  },
+  "fixture": "/experiments/visnotes_agenda_c_01/audit_fixture.json",
+  "instrumented": true,
+  "checks": [
+    {
+      "number": 1,
+      "description": "Transparent faces sort back to front and ordinary faces can occlude a highlighted pillar",
+      "result": "fail",
+      "observed": {
+        "reversal": [
+          {
+            "elevation": 35,
+            "color": [
+              114,
+              120,
+              7,
+              255
+            ],
+            "orders": [
+              0,
+              6,
+              3
+            ],
+            "direction": [
+              -0.5792279653395693,
+              -0.5792279653395692,
+              -0.573576436351046
+            ],
+            "image": "occlusion-front.png"
+          },
+          {
+            "elevation": -35,
+            "color": [
+              87,
+              114,
+              10,
+              255
+            ],
+            "orders": [
+              9,
+              3,
+              6
+            ],
+            "direction": [
+              -0.5792279653395696,
+              -0.5792279653395691,
+              0.5735764363510458
+            ],
+            "image": "occlusion-reversed.png"
+          }
+        ],
+        "blocker": {
+          "before": [
+            221,
+            221,
+            137,
+            255
+          ],
+          "removed": [
+            220,
+            221,
+            137,
+            255
+          ],
+          "nonmember": true,
+          "stops": [
+            [
+              "Line",
+              0
+            ],
+            [
+              "Mesh",
+              0
+            ],
+            [
+              "Mesh",
+              0.02
+            ]
+          ],
+          "depthWrite": false,
+          "pillarOrder": 10000000,
+          "blockerOrder": 3
+        },
+        "faceSortingWorked": true,
+        "pixelColorChanged": true,
+        "depthWriteDisabled": true
+      },
+      "evidence": [
+        "occlusion-front.png",
+        "occlusion-reversed.png",
+        "occlusion-pillar.png"
+      ]
+    },
+    {
+      "number": 2,
+      "description": "Projection matrix follows the view matrix",
+      "result": "pass",
+      "observed": {
+        "error": 6.206335383118183e-17,
+        "reversedError": 1.840666170749858,
+        "rgb": [
+          14,
+          19,
+          22,
+          255
+        ]
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 3,
+      "description": "Pointer selects the same known vertex before and after rotation",
+      "result": "pass",
+      "observed": [
+        {
+          "point": {
+            "x": 691.5685844972705,
+            "y": 605.8467884581596
+          },
+          "selected": 12
+        },
+        {
+          "point": {
+            "x": 684.0685844972706,
+            "y": 635.1183094639921
+          },
+          "selected": 12
+        }
+      ],
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 4,
+      "description": "Rotation keeps XY-centred pivot with Z offset",
+      "result": "pass",
+      "observed": {
+        "point": [
+          0,
+          -6.734865484695884e-17,
+          -0.8234689133358511
+        ],
+        "expectedZ": 0.01,
+        "approximate": [
+          0,
+          0,
+          0.01
+        ]
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 5,
+      "description": "Reset restores initial camera position, target and scale",
+      "result": "pass",
+      "observed": {
+        "position": [
+          1.6384679107961395,
+          1.638467910796139,
+          1.632481374494839
+        ],
+        "target": [
+          0,
+          0,
+          0.01
+        ],
+        "zoom": 1
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 6,
+      "description": "Renderer initializes antialiasing, opaque clear and a nonempty drawing buffer",
+      "result": "pass",
+      "observed": {
+        "position": [
+          1.6384679107961395,
+          1.638467910796139,
+          1.632481374494839
+        ],
+        "target": [
+          0,
+          0,
+          0.01
+        ],
+        "zoom": 1,
+        "contextAlpha": true,
+        "clearAlpha": 1,
+        "antialias": true,
+        "buffer": [
+          1075,
+          549
+        ],
+        "renderer": "WebKit WebGL",
+        "backplaneIsOrthographic": true,
+        "degrees": [
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "materialDepthWrites": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 7,
+      "description": "Two distinct inputs can be switched in the running viewer",
+      "result": "pass",
+      "observed": {
+        "error": "配置 A を開けません。 JSON の取得に失敗しました (HTTP 404)。",
+        "preserved": 8,
+        "alternate": {
+          "entries": 1,
+          "nodeIds": [
+            20
+          ],
+          "status": ""
+        },
+        "restored": 8,
+        "status": ""
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 8,
+      "description": "Unary and binary edges both build one glyph",
+      "result": "pass",
+      "observed": [
+        [
+          2,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 9,
+      "description": "Selection dims nonselected boundaries in both rendering styles and only shows the selected pillar",
+      "result": "fail",
+      "observed": {
+        "filled": {
+          "outline": 0.15200000000000002,
+          "pillarCount": 1,
+          "dotCount": 2
+        },
+        "outline": {
+          "outline": 0.43,
+          "pillarCount": 1,
+          "dotCount": 2
+        },
+        "selected": true,
+        "cleared": {
+          "outline": 0.43,
+          "pillarCount": 0,
+          "dotCount": 0
+        },
+        "duplicate": {
+          "outline": 0.43,
+          "pillarCount": 0,
+          "dotCount": 1
+        },
+        "uniqueLevelsForShared": [
+          0,
+          2
+        ]
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 10,
+      "description": "Repeated membership on one layer creates no zero-length pillar",
+      "result": "pass",
+      "observed": {
+        "outline": 0.43,
+        "pillarCount": 0,
+        "dotCount": 1
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 11,
+      "description": "Pillar contacts and point list contain one marker per occupied layer",
+      "result": "pass",
+      "observed": {
+        "levels": [
+          0,
+          2
+        ],
+        "focus": {
+          "outline": 0.43,
+          "pillarCount": 1,
+          "dotCount": 2
+        },
+        "duplicate": {
+          "outline": 0.43,
+          "pillarCount": 0,
+          "dotCount": 1
+        }
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 12,
+      "description": "Dragging a search control leaves camera position unchanged",
+      "result": "pass",
+      "observed": {
+        "before": [
+          1.6384679107961395,
+          1.638467910796139,
+          1.632481374494839
+        ],
+        "after": [
+          1.6384679107961395,
+          1.638467910796139,
+          1.632481374494839
+        ]
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 13,
+      "description": "Four orbit frames reuse precomputed triangulation and face geometry",
+      "result": "pass",
+      "observed": {
+        "calls": 0,
+        "sameGeometry": true,
+        "frames": 4,
+        "geometryCount": 11
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 14,
+      "description": "Missing input keeps the scene loaded and a later load recovers",
+      "result": "pass",
+      "observed": {
+        "error": "配置 A を開けません。 JSON の取得に失敗しました (HTTP 404)。",
+        "preserved": 8,
+        "alternate": {
+          "entries": 1,
+          "nodeIds": [
+            20
+          ],
+          "status": ""
+        },
+        "restored": 8,
+        "status": ""
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 15,
+      "description": "Orthographic projection gives equal image widths at different depths",
+      "result": "pass",
+      "observed": {
+        "widths": [
+          35.6457862489367,
+          35.6457862489367
+        ],
+        "orthographic": true
+      },
+      "evidence": "technical-audit.json"
+    }
+  ]
+}
