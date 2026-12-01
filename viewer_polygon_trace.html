@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ポリゴンの輪郭比較</title>
+  <link rel="stylesheet" href="viewer_polygon_trace.css">
+</head>
+<body>
+  <header><h1>ポリゴンの輪郭比較</h1><nav><a id="open-three" href="viewer_visnotes.html?trace=original">自由回転ビューア</a><a id="open-task" href="reading_polygon_trace.html">読み取り課題</a></nav></header>
+  <main>
+    <section class="controls" aria-label="比較条件">
+      <label>データ<select id="dataset"><option value="original">original.json</option><option value="dblp">公開 DBLP TVCG</option></select></label>
+      <label>着目する二面<select id="pair"></select></label>
+      <label>比較対象<select id="compare"><option value="style">同じ配置で描き方を比較</option><option value="layout">同じ描画で配置を比較</option></select></label>
+      <label id="style-field" hidden>共通の描き方<select id="style"><option value="outline">輪郭主体</option><option value="fill">塗り主体</option></select></label>
+      <label><span id="view-label">配置</span><select id="view"></select></label>
+      <label id="against-field" hidden>右の配置<select id="against"></select></label>
+      <label>仰角<select id="elevation"><option value="35">35°</option><option value="75">75°</option><option value="90">90°（上から）</option></select></label>
+      <label>表示範囲<select id="scope"><option value="focus">二面を中心に拡大</option><option value="all">全体を表示</option></select></label>
+    </section>
+    <div id="custom" hidden><label>面 A <select id="edge-a"></select></label><label>面 B <select id="edge-b"></select></label></div>
+    <p id="status" role="status">データを読み込み中…</p>
+    <div class="panes">
+      <section class="panel"><h2 id="title-a">塗り主体</h2><svg id="view-a" role="img" aria-labelledby="title-a"></svg></section>
+      <section class="panel"><h2 id="title-b">輪郭主体</h2><svg id="view-b" role="img" aria-labelledby="title-b"></svg></section>
+    </div>
+    <section class="bottom">
+      <div><h2>共有頂点の柱</h2><label>追跡する頂点 <select id="vertex"></select></label><p id="membership-note"></p><div id="contacts"></div></div>
+      <div><h2>表示する層</h2><div class="range"><label>下限<input id="low" type="number" min="0" step="1" value="0"></label><label>上限<input id="high" type="number" min="0" step="1"></label><button id="restore-layers" type="button">全層に戻す</button></div><p>二つの窓は同じ倍率です。上面2Dは全辺をXYに投影し、層別平面は着目した二面それぞれの層を上から示します。</p></div>
+    </section>
+  </main>
+  <script type="module" src="viewer_polygon_trace.js"></script>
+</body>
+</html>

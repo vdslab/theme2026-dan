@@ -314,6 +314,15 @@ This script runs the following optimization flow:
 - Output is stored in `layered_hypergraph.json`.
 
 ### Step 3: Run the Visualizer
+
+ポリゴンの描き方や層配置を比較する場合は、リポジトリ直下で
+`python -m http.server 8080 --bind 127.0.0.1` を実行し、ブラウザで開きます。
+
+- [固定視点で輪郭と配置を比較](http://127.0.0.1:8080/viewer_polygon_trace.html)
+- [自由回転で全 original を比較](http://127.0.0.1:8080/viewer_visnotes.html?trace=original&compare=style&vertex=198)
+- [読み取り課題を試す](http://127.0.0.1:8080/reading_polygon_trace.html)
+
+公開DBLPは比較画面の「データ」から切り替えられます。条件と再現方法は[実験手順](experiments/visnotes_polygon_trace_01/README.md)にあります。
 From the repository root, copy the viewer and the layout you want to inspect into a fresh preview directory. The viewer loads the JSON by the name `layered_hypergraph.json`.
 
 ```powershell

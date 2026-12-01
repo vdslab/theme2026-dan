@@ -128,6 +128,7 @@
     <header class="top">
         <h1>ハイパーグラフ層配置ビューア</h1>
         <div class="actions">
+            <a href="viewer_polygon_trace.html">ポリゴンの比較と読み取り課題</a>
             <label class="file-button">配置 A を開く<input id="file-a" type="file" accept=".json,application/json" aria-label="配置 A の JSON" disabled></label>
             <label class="file-button">配置 B を開く<input id="file-b" type="file" accept=".json,application/json" aria-label="配置 B の JSON" disabled></label>
             <button id="remove-b" type="button" hidden>配置 B を閉じる</button>
@@ -163,6 +164,7 @@
                 <div class="pane-head">
                     <h2>配置 A <span class="dataset"></span></h2>
                     <p class="counts muted"></p>
+                    <label>描画 <select id="style-a"><option value="fill">半透明の面</option><option value="outline">輪郭を強調</option></select></label>
                 </div>
                 <div class="stage"></div>
                 <div class="pane-foot">
@@ -174,6 +176,7 @@
                 <div class="pane-head">
                     <h2>配置 B <span class="dataset"></span></h2>
                     <p class="counts muted"></p>
+                    <label>描画 <select id="style-b"><option value="fill">半透明の面</option><option value="outline">輪郭を強調</option></select></label>
                 </div>
                 <div class="stage"></div>
                 <div class="pane-foot">

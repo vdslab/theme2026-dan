@@ -1,0 +1,32 @@
+:root {color-scheme:light; font-family:"Source Sans 3","Yu Gothic UI",Meiryo,sans-serif; color:#18363d; background:#f5f7f5;}
+* {box-sizing:border-box}
+body {margin:0}
+header {display:flex; justify-content:space-between; align-items:center; gap:1rem; background:#173e42; color:white; padding:1rem clamp(1rem,3vw,3rem)}
+h1 {font-size:clamp(1.15rem,2.4vw,1.65rem); margin:0}
+nav,.range,#custom {display:flex; gap:1rem; align-items:end; flex-wrap:wrap}
+nav a {color:white; text-underline-offset:.23em; font-size:.9rem}
+main {max-width:1600px; margin:auto; padding:1rem clamp(.8rem,2.7vw,3rem) 2rem}
+.controls {display:flex; gap:.7rem .9rem; flex-wrap:wrap; padding:.2rem 0 .8rem; border-bottom:1px solid #bccac7}
+label {display:grid; gap:.22rem; font-size:.84rem; font-weight:620}
+select,input,button {font:inherit; color:inherit; background:white; border:1px solid #96adaa; border-radius:5px; min-height:2.1rem; padding:.25rem .5rem}
+input {width:5.2rem}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible {outline:3px solid #007c88; outline-offset:2px}
+#custom {padding-top:.7rem}
+#status {font-size:.9rem; color:#38575b; margin:.7rem 0}
+#status.error {color:#9f194b}
+.panes {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem}
+.panel,.bottom>div {background:white; border:1px solid #c6d3cf; border-radius:8px; overflow:hidden}
+h2 {margin:0 0 .7rem; font-size:1.04rem}
+.panel h2 {margin:0; padding:.65rem .9rem; background:#e6efec; border-bottom:1px solid #c6d3cf}
+.panel svg {display:block; width:100%; aspect-ratio:700/520}
+.bottom {display:grid; grid-template-columns:3fr 2fr; gap:.8rem; margin-top:.8rem}
+.bottom>div {padding:.8rem 1rem}
+.bottom label {display:inline-flex; align-items:center; gap:.4rem}
+.bottom p {font-size:.84rem; line-height:1.6; color:#446067; margin:.6rem 0 0}
+#contacts {display:flex; flex-wrap:wrap; gap:.3rem .5rem; margin-top:.45rem}
+#contacts details {font-size:.81rem; padding:.2rem .4rem; border:1px solid #d4deda; border-radius:4px}
+#contacts summary {cursor:pointer}
+#contacts details p {max-width:17rem}
+[hidden] {display:none!important}
+@media(max-width:720px){header,.bottom{display:block} nav{margin-top:.65rem}.panes{grid-template-columns:1fr}.bottom>div+div{margin-top:.6rem}}
+@media print{header,.controls,.bottom,.range,#custom,nav{display:none}.panes{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:0}.panel{break-inside:avoid}}
