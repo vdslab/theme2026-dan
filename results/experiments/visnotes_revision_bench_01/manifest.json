@@ -1,0 +1,1074 @@
+{
+  "experiment_id": "visnotes_revision_bench_01",
+  "started_utc": "2026-12-01T13:09:33.154893+00:00",
+  "smoke": false,
+  "regularization": 1e-05,
+  "max_iterations": 20000,
+  "default_case_budget_seconds": 45.0,
+  "total_budget_seconds": 1200.0,
+  "projection_mode": "all",
+  "projection_azimuth_degrees": 45.0,
+  "projection_elevations_degrees": [
+    35,
+    75,
+    90
+  ],
+  "inputs": {
+    "dblp_tvcg": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/dblp_tvcg.json",
+      "input_sha256": "01ae9296276fb8bd103aaa15dde63d0a45b08d087acd9088ef2d4b1942226fcf",
+      "problem_signature": "67a7bc74ba2108ed78dae559d3482ffbce276aea5f099f38a9f6e9669bcb511a",
+      "overlaps_sha256": "4045d4fcef16a93eb7251e100102f45c3cf31061bcdc3743ce5b503a916e78f3",
+      "vertex_count": 1008,
+      "hyperedge_count": 429,
+      "overlap_count": 973
+    },
+    "dblp_tpami": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami.json",
+      "input_sha256": "54b13b28b6dd9eb6ff4e343e5d06307d8c0fda36bd0ebf86f2adf85515fd8a11",
+      "problem_signature": "9fd2641c27ce0d3b5c67f20319bd7fb136771de346d07b8071a15da69d13a3c7",
+      "overlaps_sha256": "c73581a745fedafc1b1077e1dc2af6a35fcefaf844cd93899e6e90219744516a",
+      "vertex_count": 314,
+      "hyperedge_count": 126,
+      "overlap_count": 16
+    },
+    "marseille_fixed": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/marseille_fixed.json",
+      "input_sha256": "cd241230e59ae91f342b1a46da0944363003e46ee78ec8a39e4860d0ff1f7aa9",
+      "problem_signature": "784b156313c446ebf9bc027edabff95703529e431872b564d157018a28a8918c",
+      "overlaps_sha256": "c89f550c399258672129fa45a9b429e424d204a672bf06c3f81b756ba047244d",
+      "vertex_count": 137,
+      "hyperedge_count": 126,
+      "overlap_count": 2243
+    },
+    "cleaned_masuta": {
+      "group": "pathology",
+      "path": "experiments/visnotes_revision_01/data/cleaned_masuta.json",
+      "input_sha256": "4c6e6e48900864304e705a025e180030685f367c623deeedff934297b0ea8e7e",
+      "problem_signature": "6dcb3d67297a6ec32a82f8fd9745ccf187c5ce527e1c80bef7a8d4b0d92edcfb",
+      "overlaps_sha256": "6b722202576080087e44534223eeedc987b3ebeb7388ecf39b3fca87de242579",
+      "vertex_count": 454,
+      "hyperedge_count": 375,
+      "overlap_count": 4320
+    },
+    "organ_hematolymphoid": {
+      "group": "organ",
+      "path": "experiments/visnotes_revision_01/data/organ_hematolymphoid.json",
+      "input_sha256": "ae6c83c43b2f4dfd66658184e61f4e6641342ded9e5e3c7409a0295687378fb9",
+      "problem_signature": "ded2909c6ca39ca6e4c08ab306b804e467946032c94c5fa4ee671c641cf03056",
+      "overlaps_sha256": "dcc0e0f1c2aa7b36b05b0daa0fcde1d9761f6bf1a8110906e32d737c94609a78",
+      "vertex_count": 22,
+      "hyperedge_count": 24,
+      "overlap_count": 107
+    },
+    "organ_urologic": {
+      "group": "organ",
+      "path": "experiments/visnotes_revision_01/data/organ_urologic.json",
+      "input_sha256": "3c9e11f20fe2e206fbebc65fda84927edbd88dda048df7b4d252e6f75ff36968",
+      "problem_signature": "83d7ef3401587d18ce2d8a7f8c63133afadcd33e2c627f71d40a2211f76a9677",
+      "overlaps_sha256": "c3f63b81fe59de73f0ce823bf08ddaf25834a8cdb6adef637833493a48523298",
+      "vertex_count": 57,
+      "hyperedge_count": 31,
+      "overlap_count": 165
+    },
+    "organ_gynecologic": {
+      "group": "organ",
+      "path": "experiments/visnotes_revision_01/data/organ_gynecologic.json",
+      "input_sha256": "0d438ca1a45e28e05161ed4083c2b8a54dac383b937cd610f2a5698b5712a8a5",
+      "problem_signature": "87e5d1600c945ed18159b2ed01fd1e176775b7ceda26822686a6bc808bd0133e",
+      "overlaps_sha256": "57c539d37dd668c46920b40af7197ed76414b739ed902a613d293845ec9c9675",
+      "vertex_count": 57,
+      "hyperedge_count": 41,
+      "overlap_count": 272
+    },
+    "original": {
+      "group": "legacy",
+      "path": "original.json",
+      "input_sha256": "bc21935cccb75e36b17c92e7164032eed8f278606f5767a14efd9d212c82bd7b",
+      "problem_signature": "24615e48a51043390502ac57c4068c00279a2a05069b364c3660c3bdbf76f11d",
+      "overlaps_sha256": "9c749e83013715d37924554a8be1a53cd65e739d0781674d0880b7ed542e6e76",
+      "vertex_count": 627,
+      "hyperedge_count": 383,
+      "overlap_count": 4431
+    }
+  },
+  "conditions": {
+    "greedy-input": {
+      "name": "greedy-input",
+      "solver": "solve_layers_compact.py",
+      "method": "greedy-input",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.0,
+      "z_align": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "greedy-size": {
+      "name": "greedy-size",
+      "solver": "solve_layers_compact.py",
+      "method": "greedy-size",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.0,
+      "z_align": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "greedy-degree": {
+      "name": "greedy-degree",
+      "solver": "solve_layers_compact.py",
+      "method": "greedy-degree",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.0,
+      "z_align": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "dsatur": {
+      "name": "dsatur",
+      "solver": "solve_layers_compact.py",
+      "method": "dsatur",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.0,
+      "z_align": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "proposed_gamma0": {
+      "name": "proposed_gamma0",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.0,
+      "z_align": true,
+      "deterministic": false,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "proposed_gamma025": {
+      "name": "proposed_gamma025",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": true,
+      "deterministic": false,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "proposed_gamma10": {
+      "name": "proposed_gamma10",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 1.0,
+      "z_align": true,
+      "deterministic": false,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "proposed_alpha1_gamma025": {
+      "name": "proposed_alpha1_gamma025",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 1.0,
+      "gamma": 0.25,
+      "z_align": true,
+      "deterministic": false,
+      "only_inputs": [
+        "dblp_tvcg"
+      ],
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "tree_sa": {
+      "name": "tree_sa",
+      "solver": "solve_layers_tree.py",
+      "method": "anneal",
+      "objective": "squared",
+      "alpha": 1.0,
+      "gamma": 0.0,
+      "z_align": false,
+      "deterministic": false,
+      "only_inputs": [
+        "dblp_tvcg"
+      ],
+      "seeds_override": [
+        0,
+        1,
+        2
+      ],
+      "case_budget_override": 34.0,
+      "internal_budget_override": 30.0
+    }
+  },
+  "cases": [
+    {
+      "input": "dblp_tvcg",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_alpha1_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_alpha1_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_alpha1_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_alpha1_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proposed_alpha1_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "tree_sa",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "tree_sa",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "tree_sa",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    },
+    {
+      "input": "original",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma0",
+      "seed": 0
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma0",
+      "seed": 1
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma0",
+      "seed": 2
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma0",
+      "seed": 3
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma0",
+      "seed": 4
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma025",
+      "seed": 0
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma025",
+      "seed": 1
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma025",
+      "seed": 2
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma025",
+      "seed": 3
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma025",
+      "seed": 4
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma10",
+      "seed": 0
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma10",
+      "seed": 1
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma10",
+      "seed": 2
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma10",
+      "seed": 3
+    },
+    {
+      "input": "original",
+      "condition": "proposed_gamma10",
+      "seed": 4
+    }
+  ],
+  "provenance": {
+    "git_commit": "89849877e6503845c4dacaa38c7ba4acbdc6b185",
+    "source_sha256": {
+      "experiments/visnotes_revision_bench_01/run_experiment.py": "20a140ad0903b45ffffbaacdecca7bebc7d7ca6403f1d8661318f3ea12117df8",
+      "solve_layers_compact.py": "adcb60bc5a60b430af15373f45598ac18e26a3c222fae000bb925c3b40a3a6d5",
+      "solve_layers_tree.py": "25c5fc0317e2cac8d8522118337a69fe656751e0092fafc8f8d14dcd64de3c97",
+      "solve_layers.py": "8909d5eb5b2fe8301f5893b5d960f666ec50f267fa6ca34c2f38482648f1a985",
+      "solve_layers_dsatur_l1.py": "4ff99edf40e396f6039cc4d01d347cfde82e61a81bfb923435ab9a9caad1b5b1",
+      "native/compact_search.cpp": "826584c143ebfa7d91b8cfce45673f9edaea09ba6e0c1761994f22ae304a59f9",
+      "native/compact_search.py": "c0be065dfd840a7d678c3caf92ec8c09086f43fe83843a5d60983a1dd4c9ae6c",
+      "experiments/visnotes_metrics.py": "1a862bd1a82ac2068bcfcf7886bab6402efc8da9fdf2ff4c67090efb7fbbf318",
+      "experiments/tree_optimization_comparison_01/review_results.py": "82b6264e19c081a1f4dab48fc9bbac0dcd6ef3847386b68d37f0afabb937ff37",
+      "native/build/compact_search.dll": "06abacf8012d8e0ac3f9bb51a777573c641188ddb1994efba9f1028f589cdd17"
+    },
+    "environment": {
+      "python": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\.venv\\Scripts\\python.exe",
+      "python_version": "3.11.5",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "shapely": "2.1.2",
+      "geos": "3.13.1",
+      "thread_limits": {
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1"
+      }
+    },
+    "command": [
+      "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\.venv\\Scripts\\python.exe",
+      "-B",
+      "experiments/visnotes_revision_bench_01/run_experiment.py",
+      "--include-extras",
+      "--total-budget",
+      "1200"
+    ]
+  }
+}

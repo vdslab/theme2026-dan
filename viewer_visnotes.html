@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="light">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,49 +14,88 @@
     </script>
     <style>
         :root {
+            color-scheme: light;
+            font-family: system-ui, "Yu Gothic UI", "Hiragino Kaku Gothic ProN", sans-serif;
+            --bg: #f8fafc;
+            --fg: #0f172a;
+            --panel: #ffffff;
+            --surface: #ffffff;
+            --stage-bg: #f8fafc;
+            --border: #cbd5e1;
+            --border-soft: #e2e8f0;
+            --muted: #475569;
+            --accent: #0369a1;
+            --accent-fg: #ffffff;
+            --accent-soft: #e0f2fe;
+            --btn-bg: #f1f5f9;
+            --btn-hover: #e2e8f0;
+            --btn-border: #cbd5e1;
+            --error: #b91c1c;
+            --socket-color: #be123c;
+            background: var(--bg);
+            color: var(--fg);
+        }
+        :root[data-theme="dark"] {
             color-scheme: dark;
-            font-family: system-ui, "Yu Gothic UI", sans-serif;
-            background: #12181e;
-            color: #eef2f4;
-            --panel: #1a222a;
-            --surface: #0e151c;
-            --border: #33424e;
-            --muted: #acbcc7;
-            --accent: #a5e3de;
+            --bg: #0f172a;
+            --fg: #f1f5f9;
+            --panel: #1e293b;
+            --surface: #0b1120;
+            --stage-bg: #0b1120;
+            --border: #334155;
+            --border-soft: #1e293b;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --accent-fg: #0b1120;
+            --accent-soft: #0c4a6e;
+            --btn-bg: #263445;
+            --btn-hover: #334559;
+            --btn-border: #475569;
+            --error: #fca5a5;
+            --socket-color: #fde047;
         }
         *, *::before, *::after { box-sizing: border-box; }
-        body { margin: 0; min-height: 100vh; }
+        body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); }
         h1, h2, h3, p { margin: 0; }
-        h1 { font-size: clamp(1.22rem, 2.35vw, 1.65rem); letter-spacing: .02em; }
-        h2 { font-size: .92rem; }
-        h3 { font-size: .82rem; }
-        label { display: block; font-size: .81rem; }
+        h1 { font-size: clamp(1.12rem, 2vw, 1.45rem); letter-spacing: .01em; font-weight: 700; }
+        h2 { font-size: .88rem; font-weight: 700; }
+        h3 { font-size: .8rem; font-weight: 600; }
+        label { display: block; font-size: .79rem; font-weight: 500; }
         button, input, select { font: inherit; }
         button, .file-button {
-            background: #26343e;
-            color: #eef2f4;
-            border: 1px solid #465967;
+            background: var(--btn-bg);
+            color: var(--fg);
+            border: 1px solid var(--btn-border);
             border-radius: .42rem;
-            padding: .48rem .68rem;
-            font-size: .8rem;
+            padding: .42rem .65rem;
+            font-size: .79rem;
+            font-weight: 500;
             cursor: pointer;
+            transition: background-color .15s ease, border-color .15s ease;
         }
-        button:hover, .file-button:hover { background: #344754; }
-        button:disabled, .file-button:has(:disabled) { opacity: .5; cursor: default; }
-        :focus-visible, .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+        button:hover, .file-button:hover { background: var(--btn-hover); }
+        button:disabled, .file-button:has(:disabled) { opacity: .48; cursor: default; pointer-events: none; }
+        :focus-visible, .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
         [hidden] { display: none !important; }
+
         .top {
             display: flex;
             flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
-            gap: .75rem;
+            gap: .65rem;
             border-bottom: 1px solid var(--border);
-            padding: .95rem clamp(.85rem, 2.8vw, 2rem);
-            background: #1a222a;
+            padding: .68rem clamp(.85rem, 2.4vw, 1.75rem);
+            background: var(--panel);
         }
-        .actions { display: flex; flex-wrap: wrap; gap: .45rem; }
-        .file-button { position: relative; }
+        .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+        .divider {
+            width: 1px;
+            height: 1.35rem;
+            background: var(--border);
+            margin: 0 .15rem;
+        }
+        .file-button { position: relative; display: inline-flex; align-items: center; }
         .file-button input {
             position: absolute;
             width: 100%;
@@ -65,62 +104,236 @@
             opacity: 0;
             cursor: pointer;
         }
-        .status { min-height: 1.5rem; margin: .5rem clamp(.85rem, 2.8vw, 2rem) 0; font-size: .8rem; color: var(--muted); }
-        .error { color: #ffd3c5; }
+        .inline-control {
+            display: inline-flex;
+            align-items: center;
+            gap: .35rem;
+            font-size: .79rem;
+            color: var(--muted);
+        }
+        .inline-control select {
+            width: auto;
+            padding: .34rem .5rem;
+            border-radius: .38rem;
+        }
+        .toggle-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: .36rem;
+            padding: .38rem .6rem;
+            border: 1px solid var(--btn-border);
+            border-radius: .42rem;
+            background: var(--btn-bg);
+            font-size: .78rem;
+            cursor: pointer;
+            user-select: none;
+        }
+        .toggle-chip:hover { background: var(--btn-hover); }
+        .toggle-chip input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+        .toggle-chip:has(input:checked) {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: var(--fg);
+        }
+
+        .status {
+            min-height: 1.25rem;
+            margin: .38rem clamp(.85rem, 2.4vw, 1.75rem) 0;
+            font-size: .78rem;
+            color: var(--muted);
+        }
+        .error { color: var(--error); font-weight: 600; }
+
         .workspace {
             display: grid;
-            grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr);
-            padding: .35rem clamp(.85rem, 2.8vw, 2rem) 1.5rem;
+            grid-template-columns: minmax(14.5rem, 17.5rem) minmax(0, 1fr);
+            padding: .35rem clamp(.85rem, 2.4vw, 1.75rem) 1.15rem;
             gap: .75rem;
             align-items: start;
         }
-        aside, .pane { border: 1px solid var(--border); border-radius: .65rem; background: var(--panel); }
-        aside { padding: .92rem; display: grid; gap: .88rem; }
+        aside, .pane {
+            border: 1px solid var(--border);
+            border-radius: .65rem;
+            background: var(--panel);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+        }
+        aside { padding: .85rem; display: grid; gap: .78rem; }
         .controls { display: grid; gap: .42rem; }
-        .controls + .controls { padding-top: .9rem; border-top: 1px solid var(--border); }
-        .controls .muted { font-size: .74rem; line-height: 1.45; }
+        .controls + .controls { padding-top: .78rem; border-top: 1px solid var(--border-soft); }
+        .controls .muted { font-size: .73rem; line-height: 1.42; }
         .muted { color: var(--muted); }
-        .field { display: grid; gap: .22rem; }
+        .field { display: grid; gap: .2rem; }
         input[type="number"], input[type="search"], select {
             min-width: 0;
             width: 100%;
-            padding: .37rem .48rem;
-            border: 1px solid #465967;
-            border-radius: .34rem;
+            padding: .36rem .48rem;
+            border: 1px solid var(--btn-border);
+            border-radius: .36rem;
             background: var(--surface);
-            color: inherit;
-            font-size: .8rem;
+            color: var(--fg);
+            font-size: .79rem;
         }
-        input[type="range"] { width: 100%; margin: .3rem 0; accent-color: var(--accent); }
-        select { height: 6.55rem; }
+        input[type="range"] { width: 100%; margin: .25rem 0; accent-color: var(--accent); }
+        #node-results { height: 6.55rem; }
+
+        .mode-group {
+            display: grid;
+            gap: .3rem;
+        }
+        .mode-btn {
+            text-align: left;
+            padding: .38rem .55rem;
+            font-size: .77rem;
+            border-radius: .38rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .mode-btn[aria-pressed="true"] {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--accent-fg);
+            font-weight: 600;
+        }
+
         .bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .42rem; }
         .row { display: flex; justify-content: space-between; align-items: center; gap: .45rem; }
         .selected { color: var(--accent); overflow-wrap: anywhere; }
-        .memberships { margin: .15rem 0 .3rem; padding-left: 1.2rem; max-height: 8rem; overflow: auto; font-size: .78rem; }
-        .memberships li { padding: .12rem 0; overflow-wrap: anywhere; }
-        .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: .68rem; }
+        .summary-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .3rem;
+            margin: .22rem 0 .25rem;
+        }
+        .badge {
+            display: inline-block;
+            padding: .14rem .42rem;
+            border-radius: .3rem;
+            background: var(--btn-bg);
+            border: 1px solid var(--border-soft);
+            font-size: .71rem;
+            color: var(--fg);
+        }
+        .memberships {
+            margin: .15rem 0 .25rem;
+            padding-left: 1.15rem;
+            max-height: 7.5rem;
+            overflow: auto;
+            font-size: .75rem;
+        }
+        .memberships li { padding: .1rem 0; overflow-wrap: anywhere; }
+        details.layer-group { font-size: .75rem; margin: .15rem 0; }
+        details.layer-group summary { cursor: pointer; color: var(--muted); }
+        details.layer-group p { margin: .15rem 0 0 .85rem; overflow-wrap: anywhere; }
+
+        .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: .72rem; }
         .panes.compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .pane { min-width: 0; overflow: hidden; }
-        .pane-head { padding: .65rem .78rem; }
-        .pane-head h2 { display: flex; justify-content: space-between; gap: .5rem; }
-        .dataset { color: var(--accent); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .counts { margin-top: .22rem; min-height: 1.1rem; font-size: .75rem; }
-        .stage { height: clamp(18rem, 56vh, 38rem); background: var(--surface); overflow: hidden; }
+        .pane-head {
+            padding: .56rem .78rem;
+            border-bottom: 1px solid var(--border-soft);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: .4rem .75rem;
+        }
+        .pane-title { min-width: 0; flex: 1 1 12rem; }
+        .pane-head h2 { display: flex; align-items: baseline; gap: .45rem; }
+        .dataset {
+            color: var(--accent);
+            font-weight: 500;
+            font-size: .78rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .counts { margin-top: .16rem; min-height: 1rem; font-size: .73rem; }
+        .pane-style {
+            display: inline-flex;
+            align-items: center;
+            gap: .35rem;
+            font-size: .76rem;
+            color: var(--muted);
+            white-space: nowrap;
+        }
+        .pane-style select { width: auto; padding: .28rem .45rem; }
+
+        .stage { height: clamp(23rem, 64vh, 48rem); background: var(--stage-bg); overflow: hidden; position: relative; }
         .stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-        .pane-foot { border-top: 1px solid var(--border); padding: .64rem .78rem; display: flex; gap: .8rem; align-items: flex-start; }
-        figure { margin: 0; width: min(100%, 15rem); }
-        figcaption { margin-bottom: .3rem; font-size: .74rem; }
-        .overview { display: block; width: 100%; height: 6.7rem; background: var(--surface); border-radius: .32rem; cursor: crosshair; }
-        .degree-legend { display: grid; gap: .22rem; align-self: center; min-width: 4.5rem; }
-        .gradient { display: block; height: .4rem; border-radius: .2rem; background: linear-gradient(90deg, #3f608f, #2a788e, #22a884, #7ad151, #fde725); }
+
+        .pane-foot {
+            border-top: 1px solid var(--border-soft);
+            padding: .52rem .78rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: .75rem;
+            align-items: center;
+        }
+        figure { margin: 0; width: min(100%, 14.5rem); }
+        figcaption { margin-bottom: .22rem; font-size: .72rem; font-weight: 600; color: var(--muted); }
+        .overview {
+            display: block;
+            width: 100%;
+            height: 6.2rem;
+            background: var(--stage-bg);
+            border: 1px solid var(--border-soft);
+            border-radius: .34rem;
+            cursor: crosshair;
+        }
+        .legend-stack { display: grid; gap: .38rem; flex: 1 1 11rem; }
+        .degree-legend { display: grid; gap: .18rem; max-width: 9.5rem; }
+        .gradient {
+            display: block;
+            height: .42rem;
+            border-radius: .22rem;
+            background: linear-gradient(90deg, #64748b, #2563eb, #0284c7, #0d9488, #4f46e5);
+        }
         .degree-legend .muted { font-size: .68rem; }
-        @media (max-width: 900px) {
+        .swatch-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .32rem .65rem;
+            font-size: .71rem;
+            color: var(--muted);
+            align-items: center;
+        }
+        .swatch {
+            display: inline-flex;
+            align-items: center;
+            gap: .28rem;
+        }
+        .swatch-dot {
+            width: .58rem;
+            height: .58rem;
+            border-radius: 50%;
+            display: inline-block;
+            border: 1.5px solid #ffffff;
+            box-shadow: 0 0 0 1px var(--socket-color);
+            background: var(--socket-color);
+        }
+        .swatch-line {
+            width: .85rem;
+            height: .18rem;
+            border-radius: .1rem;
+            display: inline-block;
+            background: #0072B2;
+        }
+        .swatch-ctx {
+            width: .85rem;
+            height: .14rem;
+            border-radius: .1rem;
+            display: inline-block;
+            background: #94a3b8;
+        }
+
+        @media (max-width: 960px) {
             .panes.compare { grid-template-columns: minmax(0, 1fr); }
         }
-        @media (max-width: 600px) {
+        @media (max-width: 680px) {
             .workspace { grid-template-columns: minmax(0, 1fr); }
             .panes { grid-row: 1; }
-            .stage { height: 19rem; }
+            .stage { height: 20rem; }
         }
     </style>
 </head>
@@ -131,13 +344,33 @@
             <label class="file-button">配置 A を開く<input id="file-a" type="file" accept=".json,application/json" aria-label="配置 A の JSON" disabled></label>
             <label class="file-button">配置 B を開く<input id="file-b" type="file" accept=".json,application/json" aria-label="配置 B の JSON" disabled></label>
             <button id="remove-b" type="button" hidden>配置 B を閉じる</button>
+            <span class="divider" aria-hidden="true"></span>
             <button id="reset-view" type="button">視点を戻す</button>
+            <button id="focus-zoom" type="button" disabled>1-hop 拡大</button>
+            <span class="divider" aria-hidden="true"></span>
+            <label class="inline-control">テーマ
+                <select id="theme-mode" aria-label="カラーテーマ">
+                    <option value="light" selected>ライト</option>
+                    <option value="dark">ダーク</option>
+                </select>
+            </label>
+            <label class="toggle-chip" title="非所属面の向こうの柱も最前面に透視表示"><input id="xray-toggle" type="checkbox"><span>X-ray 透視</span></label>
+            <label class="toggle-chip" title="各層枠・層軸ガイド・z=0 射影を表示"><input id="cues-toggle" type="checkbox" checked><span>2.5D 手掛かり</span></label>
         </div>
     </header>
     <p id="status" class="status" role="status" aria-live="polite">ビューアを読み込み中…</p>
     <noscript>ビューアには JavaScript が必要です。</noscript>
     <main class="workspace">
         <aside aria-label="表示と選択">
+            <section class="controls" aria-labelledby="style-title">
+                <h2 id="style-title">描画モード</h2>
+                <div id="global-style" class="mode-group" role="group" aria-label="全ペインの描画モード">
+                    <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">塗り＋輪郭</button>
+                    <button type="button" class="mode-btn" data-style="outline" aria-pressed="false">輪郭強調</button>
+                    <button type="button" class="mode-btn" data-style="focus" aria-pressed="false">1-hop Focus+Context</button>
+                </div>
+                <p class="muted">Focus+Context では選択頂点の所属辺と 1-hop 近傍のみを抽出し、遠方を除きます。</p>
+            </section>
             <section class="controls" aria-labelledby="layers-title">
                 <h2 id="layers-title">表示するレイヤー</h2>
                 <p class="muted">各配置の最下層を 0 に揃えます。</p>
@@ -152,33 +385,65 @@
             </section>
             <section class="controls" aria-labelledby="vertex-title">
                 <div class="row"><h2 id="vertex-title">頂点を追跡</h2><button id="clear-node" type="button" disabled>解除</button></div>
-                <label class="field">名前・ID で検索<input id="node-query" type="search" autocomplete="off"></label>
+                <label class="field">名前・ID で検索<input id="node-query" type="search" autocomplete="off" placeholder="頂点名または ID…"></label>
                 <select id="node-results" size="4" aria-label="追跡する頂点"></select>
-                <p class="muted">配置図や XY マップからも選択できます。</p>
+                <p class="muted">3D ステージや XY マップからも選択できます。</p>
                 <div id="node-details" hidden></div>
             </section>
         </aside>
         <div id="panes" class="panes">
             <section id="pane-a" class="pane" aria-label="配置 A">
                 <div class="pane-head">
-                    <h2>配置 A <span class="dataset"></span></h2>
-                    <p class="counts muted"></p>
+                    <div class="pane-title">
+                        <h2>配置 A <span class="dataset"></span></h2>
+                        <p class="counts muted"></p>
+                    </div>
+                    <label class="pane-style">描画
+                        <select id="style-a" aria-label="配置 A の描画モード">
+                            <option value="fill" selected>塗り＋輪郭</option>
+                            <option value="outline">輪郭強調</option>
+                            <option value="focus">1-hop Focus+Context</option>
+                        </select>
+                    </label>
                 </div>
                 <div class="stage"></div>
                 <div class="pane-foot">
                     <figure><figcaption>XY マップ</figcaption><canvas class="overview" aria-label="配置 A の XY マップ"></canvas></figure>
-                    <div class="degree-legend"><h3>所属頂点数</h3><span class="gradient"></span><span class="muted">少 → 多</span></div>
+                    <div class="legend-stack">
+                        <div class="degree-legend"><h3>所属頂点数（未選択時）</h3><span class="gradient"></span><span class="muted">少 → 多</span></div>
+                        <div class="swatch-row">
+                            <span class="swatch"><span class="swatch-line"></span>Focus 辺（Okabe-Ito）</span>
+                            <span class="swatch"><span class="swatch-ctx"></span>Context 辺</span>
+                            <span class="swatch"><span class="swatch-dot"></span>接地ソケット</span>
+                        </div>
+                    </div>
                 </div>
             </section>
             <section id="pane-b" class="pane" aria-label="配置 B" hidden>
                 <div class="pane-head">
-                    <h2>配置 B <span class="dataset"></span></h2>
-                    <p class="counts muted"></p>
+                    <div class="pane-title">
+                        <h2>配置 B <span class="dataset"></span></h2>
+                        <p class="counts muted"></p>
+                    </div>
+                    <label class="pane-style">描画
+                        <select id="style-b" aria-label="配置 B の描画モード">
+                            <option value="fill" selected>塗り＋輪郭</option>
+                            <option value="outline">輪郭強調</option>
+                            <option value="focus">1-hop Focus+Context</option>
+                        </select>
+                    </label>
                 </div>
                 <div class="stage"></div>
                 <div class="pane-foot">
                     <figure><figcaption>XY マップ</figcaption><canvas class="overview" aria-label="配置 B の XY マップ"></canvas></figure>
-                    <div class="degree-legend"><h3>所属頂点数</h3><span class="gradient"></span><span class="muted">少 → 多</span></div>
+                    <div class="legend-stack">
+                        <div class="degree-legend"><h3>所属頂点数（未選択時）</h3><span class="gradient"></span><span class="muted">少 → 多</span></div>
+                        <div class="swatch-row">
+                            <span class="swatch"><span class="swatch-line"></span>Focus 辺（Okabe-Ito）</span>
+                            <span class="swatch"><span class="swatch-ctx"></span>Context 辺</span>
+                            <span class="swatch"><span class="swatch-dot"></span>接地ソケット</span>
+                        </div>
+                    </div>
                 </div>
             </section>
         </div>

@@ -27,3 +27,7 @@
 - レイヤー割り当ての設計は [根付き木の実装計画](rooted_tree_layer_assignment_plan.md) と [ダミーレイヤー探索の実装計画](dummy_layers_implementation_plan.md)。
 - XY 平面の処理は [自動配置手法の調査](polygon_auto_layout_research.md)、[ポリゴン整形](polygon_layout_reproduction.md)、[整形後の配置調整](polygon_arrangement.md)。
 - 保存済みの計測条件と結果は [過去の実験と結果](docs/experiment-history.md) と [根付き木の探索法・目的関数の比較](results/experiments/tree_optimization_comparison_01/summary.md)。
+
+## 先行研究ライブラリ
+
+手法の設計・比較・評価やVisNotes原稿の作業では、[文献調査の方針](<C:/Users/shink/OneDrive - 日本大学文理学部/ゼミ関連/haipa-/先行研究/AGENT.md>) を読み、[文献一覧](<C:/Users/shink/OneDrive - 日本大学文理学部/ゼミ関連/haipa-/先行研究/文献一覧.md>) から該当する論文のMarkdownを参照する。図表・数式は対応するPDFで確認する。新たに調査した手法論文も、同じ方針に従って先行研究フォルダにPDFとMarkdownを保存し、一覧を更新する。3領域の横断調査まとめは [文献調査レポート](<C:/Users/shink/OneDrive - 日本大学文理学部/ゼミ関連/haipa-/先行研究/deep_research_literature_report.md>) を参照する。

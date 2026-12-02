@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from ctypes import CDLL, CFUNCTYPE, POINTER, Structure, byref, c_double, c_int32, c_uint32
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from itertools import accumulate, chain, groupby
 import json
 import math
 from pathlib import Path
@@ -19,18 +21,65 @@ import sys
 import time
 
 import numpy as np
+from shapely import STRtree
+from shapely.geometry import Point, Polygon
 
 from solve_layers import dsatur_coloring
 from solve_layers_tree import Problem, layout_metrics, prepare_problem
-from native.compact_search import DEFAULT_LIBRARY, INT32_MAX, NativeSearch
+from native.compact_search import (
+    DEFAULT_LIBRARY,
+    INT32_MAX,
+    DoublePointer,
+    IntPointer,
+    NativeSearch,
+    RandBelow,
+    Random,
+    Record,
+    row_arrays,
+)
 
 
 METHODS = ("greedy-input", "greedy-size", "greedy-degree", "dsatur", "anneal")
 OBJECTIVES = ("pillar", "squared", "hybrid", "degree-span")
 MOVES = ("move", "kempe", "swap", "shift")
 BACKENDS = ("auto", "native", "python")
+WARM_START_BUDGET_MODES = ("even", "frontloaded", "per-stage")
+DEFAULT_MOVE_WEIGHTS = {"move": 40, "kempe": 40, "swap": 10, "shift": 10}
 IMPROVEMENT_TOLERANCE = 1e-9
 SHIFT_CACHE_AFTER = 6
+AREA_TOLERANCE = 1e-9
+MOVE_RETRY_LIMIT = 4
+
+
+class SearchInputV2(Structure):
+    _fields_ = [
+        ("n", c_int32), ("cap", c_int32), ("budget", c_int32), ("flags", c_int32),
+        ("quadratic_factor", c_double), ("reg", c_double), ("degree_factor", c_double),
+        ("gamma", c_double), ("remaining_seconds", c_double),
+        ("target_acceptance", c_double), ("initial_temperature", c_double),
+        ("warm_start_reheat_ratio", c_double),
+        ("temperature_samples", c_int32), ("free_update_interval", c_int32),
+        ("is_warm_start", c_int32),
+        ("initial", IntPointer), ("adj_offsets", IntPointer), ("adj", IntPointer),
+        ("group_offsets", IntPointer), ("incidence", IntPointer),
+        ("group_count", c_int32), ("pair_count", c_int32),
+        ("left", IntPointer), ("right", IntPointer), ("weights", DoublePointer),
+        ("move_count", c_int32), ("moves", IntPointer), ("move_weights", IntPointer),
+        ("component_count", c_int32), ("component_offsets", IntPointer),
+        ("free_edges", IntPointer),
+        ("pen_vertex_count", c_int32),
+        ("pen_inc_offsets", IntPointer), ("pen_inc_edges", IntPointer),
+        ("pen_nm_offsets", IntPointer), ("pen_nm_edges", IntPointer),
+        ("randbelow", RandBelow), ("random", Random), ("record", Record),
+    ]
+
+
+class SearchOutputV2(Structure):
+    _fields_ = [
+        ("layers", IntPointer), ("iterations", c_int32), ("updates", c_int32),
+        ("timed_out", c_int32), ("value", c_double), ("start_temperature", c_double),
+        ("attempted", IntPointer), ("evaluated", IntPointer), ("accepted", IntPointer),
+    ]
 
 
 @dataclass(frozen=True)
@@ -47,12 +96,22 @@ class Config:
     warm_start_extra_layers: int = 0
     moves: tuple[str, ...] = MOVES
     optimize_free_edges: bool | None = None
+    gamma: float = 0.0
+    z_align: bool | None = None
+    initial_temperature: float | None = None
+    target_acceptance: float = 0.20
+    temperature_samples: int = 64
+    warm_start_budget_mode: str = "even"
+    warm_start_extra_iterations: int | None = None
+    warm_start_reheat_ratio: float = 0.4
+    free_update_interval: int = 100
+    move_weights: tuple[float, ...] | None = None
 
     def __post_init__(self):
         if self.method not in METHODS or self.objective not in OBJECTIVES:
             raise ValueError("Unknown method or objective.")
         if any(not math.isfinite(value) or value < 0
-               for value in (self.alpha, self.beta, self.reg, self.time_budget)):
+               for value in (self.alpha, self.beta, self.gamma, self.reg, self.time_budget)):
             raise ValueError("Coefficients and the time budget must be finite and nonnegative.")
         if type(self.max_iterations) is not int or self.max_iterations < 0:
             raise ValueError("The iteration budget must be a nonnegative integer.")
@@ -64,12 +123,52 @@ class Config:
             raise ValueError("Warm starts require annealing.")
         if not self.moves or len(set(self.moves)) != len(self.moves) or set(self.moves) - set(MOVES):
             raise ValueError("Specify one or more distinct supported moves.")
+        if self.initial_temperature is not None and (
+            not math.isfinite(self.initial_temperature) or self.initial_temperature <= 0
+        ):
+            raise ValueError("Initial temperature must be finite and positive.")
+        if not math.isfinite(self.target_acceptance) or not 0 < self.target_acceptance < 1:
+            raise ValueError("Target acceptance must be strictly between zero and one.")
+        if type(self.temperature_samples) is not int or self.temperature_samples < 1:
+            raise ValueError("Temperature sample count must be a positive integer.")
+        if self.warm_start_budget_mode not in WARM_START_BUDGET_MODES:
+            raise ValueError("Unknown warm-start budget mode.")
+        if self.warm_start_extra_iterations is not None and (
+            type(self.warm_start_extra_iterations) is not int or self.warm_start_extra_iterations < 0
+        ):
+            raise ValueError("Warm-start extra iterations must be a nonnegative integer.")
+        if not math.isfinite(self.warm_start_reheat_ratio) or not 0 < self.warm_start_reheat_ratio <= 1:
+            raise ValueError("Warm-start reheat ratio must be in (0, 1].")
+        if type(self.free_update_interval) is not int or self.free_update_interval < 0:
+            raise ValueError("Free-edge update interval must be a nonnegative integer.")
+        if self.move_weights is not None:
+            if len(self.move_weights) != len(self.moves) or any(
+                not math.isfinite(w) or w <= 0 for w in self.move_weights
+            ):
+                raise ValueError("Move weights must match --moves with finite positive numbers.")
 
     @property
     def refine_free_edges(self):
         if self.optimize_free_edges is None:
             return self.method == "anneal"
         return self.optimize_free_edges
+
+    @property
+    def resolved_move_weights(self):
+        if self.move_weights is None:
+            return tuple(DEFAULT_MOVE_WEIGHTS[move] for move in self.moves)
+        if all(float(w).is_integer() for w in self.move_weights):
+            ints = tuple(int(w) for w in self.move_weights)
+            if sum(ints) <= INT32_MAX:
+                return ints
+        total = sum(self.move_weights)
+        scaled = tuple(max(1, int(round(w / total * 10_000))) for w in self.move_weights)
+        return scaled
+
+    def should_z_align(self, iterations):
+        if self.z_align is not None:
+            return self.z_align
+        return self.method == "anneal" and iterations > 0
 
 
 def compact(layers):
@@ -124,8 +223,53 @@ def clique_witness(adjacency, upper_bound, deadline=None):
     return sorted(best)
 
 
+def extract_face_geometry(data):
+    """Precompute valid face polygons, areas, and edge indices via Shapely."""
+    xy = {node["id"]: (float(node["x"]), float(node["y"])) for node in data["nodes"]}
+    face_areas = np.zeros(len(data["hyperedges"]), dtype=float)
+    valid_faces = []
+    for edge_index, edge in enumerate(data["hyperedges"]):
+        ring = [point for point, _ in groupby(xy[nid] for nid in edge["nodes"])]
+        if ring and ring[-1] == ring[0]:
+            ring.pop()
+        if len(ring) < 3:
+            continue
+        poly = Polygon(ring)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly is not None and not poly.is_empty and poly.area > AREA_TOLERANCE:
+            area = float(poly.area)
+            face_areas[edge_index] = area
+            valid_faces.append((edge_index, poly))
+    return face_areas, valid_faces
+
+
+def align_layers_z(problem, layers, *, face_areas=None):
+    """Apply exact Z-inversion (z -> K-1-z) to place large/dense faces lower."""
+    layers = np.asarray(layers, dtype=np.int64)
+    if not len(layers):
+        return layers, False
+    layer_count = int(layers.max()) + 1
+    if layer_count <= 1:
+        return layers.copy(), False
+    if face_areas is None:
+        face_areas, _ = extract_face_geometry(problem.data)
+    degs = np.array([len(set(edge["nodes"])) for edge in problem.data["hyperedges"]], dtype=float)
+    total_area = float(face_areas.sum())
+    total_deg = float(degs.sum())
+    weights = (
+        (face_areas / total_area if total_area > 0 else np.zeros_like(face_areas))
+        + 0.25 * (degs / total_deg if total_deg > 0 else np.zeros_like(degs))
+    )
+    score = float(np.dot(weights, layers))
+    inverted_score = float((layer_count - 1) * weights.sum() - score)
+    if inverted_score < score - 1e-12:
+        return (layer_count - 1) - layers, True
+    return layers.copy(), False
+
+
 class Objective:
-    """Sparse pair and incidence arrays for fast evaluation of trial moves."""
+    """Sparse pair, incidence, and pillar-penetration arrays for fast evaluation."""
 
     def __init__(self, problem: Problem, config: Config):
         self.problem = problem
@@ -171,6 +315,54 @@ class Objective:
                     others = np.array([member for member in group if member != edge], dtype=int)
                     self.coordinate_groups[edge].append(others)
 
+        # Precompute N(v): non-member valid faces strictly containing (x_v, y_v).
+        self.face_areas, valid_faces = extract_face_geometry(problem.data)
+        self.nonmember_faces = {}
+        pen_groups, pen_inc_lists, pen_nm_lists = [], [], []
+        if valid_faces and len(self.shared_vertices):
+            tree = STRtree([poly for _, poly in valid_faces])
+            nodes = problem.data["nodes"]
+            for group_pos, node_idx in enumerate(self.shared_vertices):
+                node = nodes[node_idx]
+                inc_set = set(self.incident[node_idx])
+                hits = tree.query(Point(float(node["x"]), float(node["y"])), predicate="within")
+                nonmembers = sorted(
+                    valid_faces[pos][0] for pos in hits if valid_faces[pos][0] not in inc_set
+                )
+                if nonmembers:
+                    self.nonmember_faces[node["id"]] = tuple(nonmembers)
+                    pen_groups.append(group_pos)
+                    pen_inc_lists.append(self.incident[node_idx])
+                    pen_nm_lists.append(tuple(nonmembers))
+        self.penetration_groups = np.array(pen_groups, dtype=np.int64)
+        self.pen_inc_lists = tuple(pen_inc_lists)
+        self.pen_nm_lists = tuple(pen_nm_lists)
+        if pen_nm_lists:
+            lengths = np.array([len(nm) for nm in pen_nm_lists], dtype=np.int64)
+            self.pen_group_pos = np.repeat(np.arange(len(pen_nm_lists), dtype=np.int64), lengths)
+            self.pen_nonmember_edges = np.fromiter(
+                (edge for nm in pen_nm_lists for edge in nm), dtype=np.int64,
+            )
+        else:
+            self.pen_group_pos = np.empty(0, dtype=np.int64)
+            self.pen_nonmember_edges = np.empty(0, dtype=np.int64)
+
+        self.pen_incident_updates = [[] for _ in range(problem.n)]
+        self.pen_nonmember_updates = [[] for _ in range(problem.n)]
+        for inc_tuple, nm_tuple in zip(self.pen_inc_lists, self.pen_nm_lists, strict=True):
+            nm_arr = np.array(nm_tuple, dtype=np.int64)
+            inc_arr = np.array(inc_tuple, dtype=np.int64)
+            for edge in inc_tuple:
+                if not problem.adjacency[edge]:
+                    others = np.array([m for m in inc_tuple if m != edge], dtype=np.int64)
+                    self.pen_incident_updates[edge].append((others, nm_arr))
+            for edge in nm_tuple:
+                if not problem.adjacency[edge]:
+                    self.pen_nonmember_updates[edge].append(inc_arr)
+
+        # Precompute structures for fast multi-edge free-component alignment.
+        self._component_records = self._build_component_records(groups)
+
     def _free_components(self):
         remaining = set(range(self.problem.n)).difference(self.constrained)
         components = []
@@ -185,17 +377,102 @@ class Objective:
             components.append(tuple(sorted(component)))
         return tuple(components)
 
-    def shared_spans(self, layers):
+    def _build_component_records(self, groups):
+        records = []
+        weights = self.problem.weights
+        reg = self.config.reg
+        n = self.problem.n
+        for comp in self.free_components:
+            if len(comp) < 2:
+                continue
+            comp_arr = np.array(comp, dtype=np.int64)
+            comp_set = set(comp)
+            shared_groups = []
+            for group in groups:
+                if any(edge in comp_set for edge in group):
+                    ext = np.array([edge for edge in group if edge not in comp_set], dtype=np.int64)
+                    comp_in = np.array([edge for edge in group if edge in comp_set], dtype=np.int64)
+                    shared_groups.append((comp_in, ext, len(group)))
+            internal_left, internal_right, internal_w = [], [], []
+            for idx, left in enumerate(comp):
+                for right in comp[idx + 1:]:
+                    w = weights[left, right]
+                    if w > 0:
+                        internal_left.append(left)
+                        internal_right.append(right)
+                        internal_w.append(w)
+            ext_edges, ext_neighbors, ext_weights = [], [], []
+            ext_w_per_edge = []
+            ext_shared_weight = 0.0
+            for edge in comp:
+                edge_ext_w = 0.0
+                for nb in np.flatnonzero(weights[edge]):
+                    if nb not in comp_set:
+                        w = float(weights[edge, nb])
+                        edge_ext_w += w
+                        ext_shared_weight += w
+                        ext_edges.append(edge)
+                        ext_neighbors.append(int(nb))
+                        ext_weights.append(w)
+                ext_w_per_edge.append(edge_ext_w)
+            ext_shared_weight += reg * len(comp) * (n - len(comp))
+            pen_records = []
+            for inc_tuple, nm_tuple in zip(self.pen_inc_lists, self.pen_nm_lists, strict=True):
+                in_inc = any(edge in comp_set for edge in inc_tuple)
+                in_nm = any(edge in comp_set for edge in nm_tuple)
+                if in_inc or in_nm:
+                    ext_inc = np.array([e for e in inc_tuple if e not in comp_set], dtype=np.int64)
+                    ext_nm = np.array([e for e in nm_tuple if e not in comp_set], dtype=np.int64)
+                    comp_nm_count = sum(1 for e in nm_tuple if e in comp_set)
+                    pen_records.append((
+                        np.array(inc_tuple, dtype=np.int64),
+                        np.array(nm_tuple, dtype=np.int64),
+                        in_inc, ext_inc, ext_nm, comp_nm_count,
+                    ))
+            records.append({
+                "comp": comp_arr,
+                "shared_groups": tuple(shared_groups),
+                "int_left": np.array(internal_left, dtype=np.int64),
+                "int_right": np.array(internal_right, dtype=np.int64),
+                "int_w": np.array(internal_w, dtype=float),
+                "ext_edge": np.array(ext_edges, dtype=np.int64),
+                "ext_nb": np.array(ext_neighbors, dtype=np.int64),
+                "ext_w": np.array(ext_weights, dtype=float),
+                "ext_w_per_edge": np.array(ext_w_per_edge, dtype=float),
+                "ext_shared_weight": ext_shared_weight,
+                "pen_records": tuple(pen_records),
+            })
+        return tuple(records)
+
+    def shared_bounds(self, layers):
         if not len(self.group_offsets):
-            return np.empty(0, dtype=np.int64)
+            empty = np.empty(0, dtype=np.int64)
+            return empty, empty
         incident_layers = layers[self.incidence_edges]
-        return (np.maximum.reduceat(incident_layers, self.group_offsets)
-                - np.minimum.reduceat(incident_layers, self.group_offsets))
+        low = np.minimum.reduceat(incident_layers, self.group_offsets)
+        high = np.maximum.reduceat(incident_layers, self.group_offsets)
+        return low, high
+
+    def shared_spans(self, layers):
+        low, high = self.shared_bounds(layers)
+        return high - low
+
+    def penetration_count(self, layers, bounds=None):
+        if not len(self.pen_nonmember_edges):
+            return 0
+        low, high = self.shared_bounds(layers) if bounds is None else bounds
+        v_low = low[self.penetration_groups][self.pen_group_pos]
+        v_high = high[self.penetration_groups][self.pen_group_pos]
+        f_layers = layers[self.pen_nonmember_edges]
+        return int(np.count_nonzero((v_low < v_high) & (v_low <= f_layers) & (f_layers <= v_high)))
 
     def value(self, layers):
         value = 0.0
+        bounds = None
+        if self.use_pillars or (self.config.gamma and len(self.pen_nonmember_edges)):
+            bounds = self.shared_bounds(layers)
         if self.use_pillars:
-            spans = self.shared_spans(layers)
+            spans = bounds[1] - bounds[0]
             value = float(spans.sum())
             if self.degree_factor:
                 value += self.degree_factor * float(np.dot(self.shared_degrees, spans * spans))
@@ -203,11 +480,12 @@ class Objective:
             differences = layers[self.left] - layers[self.right]
             energy = float(np.dot(self.pair_weights, differences * differences))
             if self.config.reg:
-                # Sum of all unordered squared gaps, including zero shared weights.
                 total = int(layers.sum())
                 squared_gaps = self.problem.n * int(np.dot(layers, layers)) - total * total
                 energy += self.config.reg * squared_gaps
             value += self.quadratic_factor * energy
+        if self.config.gamma and len(self.pen_nonmember_edges):
+            value += self.config.gamma * self.penetration_count(layers, bounds)
         return value
 
     def coordinate_deltas(self, layers, edge, targets):
@@ -217,7 +495,7 @@ class Objective:
         if self.use_pillars:
             for others in self.coordinate_groups[edge]:
                 levels = layers[others]
-                low, high = levels.min(), levels.max()
+                low, high = int(levels.min()), int(levels.max())
                 spans = np.maximum(high, targets) - np.minimum(low, targets)
                 old_span = max(high, old) - min(low, old)
                 values += spans - old_span
@@ -228,12 +506,121 @@ class Objective:
             values += self.quadratic_factor * (targets - old) * (
                 (targets + old) * self.problem.row_sums[edge] - 2 * np.dot(row_weights, layers)
             )
+        if self.config.gamma:
+            gamma = self.config.gamma
+            for others, nm_arr in self.pen_incident_updates[edge]:
+                levels = layers[others]
+                ol, oh = int(levels.min()), int(levels.max())
+                nf_layers = layers[nm_arr]
+                old_low, old_high = min(ol, old), max(oh, old)
+                old_cnt = (
+                    int(np.count_nonzero((nf_layers >= old_low) & (nf_layers <= old_high)))
+                    if old_low < old_high else 0
+                )
+                new_low = np.minimum(ol, targets)
+                new_high = np.maximum(oh, targets)
+                valid_span = (new_low < new_high)[:, None]
+                hits = valid_span & (nf_layers[None, :] >= new_low[:, None]) & (nf_layers[None, :] <= new_high[:, None])
+                values += gamma * (np.count_nonzero(hits, axis=1) - old_cnt)
+            for inc_arr in self.pen_nonmember_updates[edge]:
+                inc_levels = layers[inc_arr]
+                vl, vh = int(inc_levels.min()), int(inc_levels.max())
+                if vl < vh:
+                    was_in = 1 if vl <= old <= vh else 0
+                    in_mask = ((targets >= vl) & (targets <= vh)).astype(np.int64)
+                    values += gamma * (in_mask - was_in)
         return values
+
+    def component_shift_deltas(self, layers, record, targets, total_layer_sum):
+        """Evaluate moving all edges in one free component to each target layer."""
+        deltas = np.zeros(len(targets), dtype=float)
+        if self.use_pillars:
+            for comp_in, ext, degree in record["shared_groups"]:
+                comp_levels = layers[comp_in]
+                if len(ext):
+                    ext_levels = layers[ext]
+                    ext_low, ext_high = int(ext_levels.min()), int(ext_levels.max())
+                    old_low = min(ext_low, int(comp_levels.min()))
+                    old_high = max(ext_high, int(comp_levels.max()))
+                    new_spans = np.maximum(ext_high, targets) - np.minimum(ext_low, targets)
+                else:
+                    old_low, old_high = int(comp_levels.min()), int(comp_levels.max())
+                    new_spans = np.zeros(len(targets), dtype=np.int64)
+                old_span = old_high - old_low
+                deltas += new_spans - old_span
+                if self.degree_factor:
+                    deltas += self.degree_factor * degree * (new_spans ** 2 - old_span ** 2)
+        if self.quadratic_factor:
+            comp = record["comp"]
+            m = len(comp)
+            comp_layers = layers[comp]
+            comp_sum = int(comp_layers.sum())
+            comp_sq = int(np.dot(comp_layers, comp_layers))
+            ext_weighted = float(
+                np.dot(record["ext_w"], layers[record["ext_nb"]]) if len(record["ext_nb"]) else 0.0
+            )
+            ext_weighted += self.config.reg * m * (total_layer_sum - comp_sum)
+            old_term = 0.0
+            if len(record["int_w"]):
+                gaps = layers[record["int_left"]] - layers[record["int_right"]]
+                old_term += float(np.dot(record["int_w"], gaps * gaps))
+            if len(record["ext_nb"]):
+                old_term += float(np.dot(record["ext_w_per_edge"], comp_layers * comp_layers))
+                old_term -= 2.0 * float(
+                    np.dot(record["ext_w"], layers[record["ext_edge"]] * layers[record["ext_nb"]])
+                )
+            if self.config.reg:
+                old_term += self.config.reg * (
+                    self.problem.n * comp_sq - comp_sum * (2 * total_layer_sum - comp_sum)
+                )
+            deltas += self.quadratic_factor * (
+                record["ext_shared_weight"] * (targets * targets)
+                - 2.0 * ext_weighted * targets
+                - old_term
+            )
+        if self.config.gamma:
+            gamma = self.config.gamma
+            for inc_arr, nm_arr, in_inc, ext_inc, ext_nm, comp_nm_cnt in record["pen_records"]:
+                inc_levels = layers[inc_arr]
+                old_low, old_high = int(inc_levels.min()), int(inc_levels.max())
+                nm_levels = layers[nm_arr]
+                old_cnt = (
+                    int(np.count_nonzero((nm_levels >= old_low) & (nm_levels <= old_high)))
+                    if old_low < old_high else 0
+                )
+                if in_inc:
+                    if len(ext_inc):
+                        el, eh = int(layers[ext_inc].min()), int(layers[ext_inc].max())
+                        new_low = np.minimum(el, targets)
+                        new_high = np.maximum(eh, targets)
+                    else:
+                        new_low = targets
+                        new_high = targets
+                else:
+                    new_low = np.full(len(targets), old_low, dtype=np.int64)
+                    new_high = np.full(len(targets), old_high, dtype=np.int64)
+                valid_span = new_low < new_high
+                new_cnts = np.zeros(len(targets), dtype=np.int64)
+                if len(ext_nm):
+                    ext_nm_levels = layers[ext_nm]
+                    hits = (
+                        valid_span[:, None]
+                        & (ext_nm_levels[None, :] >= new_low[:, None])
+                        & (ext_nm_levels[None, :] <= new_high[:, None])
+                    )
+                    new_cnts += np.count_nonzero(hits, axis=1)
+                if comp_nm_cnt:
+                    hits_comp = valid_span & (targets >= new_low) & (targets <= new_high)
+                    new_cnts += comp_nm_cnt * hits_comp.astype(np.int64)
+                deltas += gamma * (new_cnts - old_cnt)
+        return deltas
 
     def metrics(self, layers):
         result = layout_metrics(self.problem, layers)
+        bounds = self.shared_bounds(layers)
         spans = np.zeros(len(self.incident), dtype=np.int64)
-        spans[self.shared_vertices] = self.shared_spans(layers)
+        spans[self.shared_vertices] = bounds[1] - bounds[0]
+        penetration = self.penetration_count(layers, bounds)
         nodes = self.problem.data["nodes"]
         ranked = sorted(
             (index for index, degree in enumerate(self.constrained_degrees) if degree >= 2),
@@ -248,6 +635,7 @@ class Objective:
             layer_count=result["used_layer_count"],
             pillar_square_sum=int(np.dot(spans, spans)),
             degree_span_square_sum=int(np.dot(self.degrees, spans * spans)),
+            pillar_penetration_count=penetration,
             top5_constrained_hub_mean_span=(sum(hub["span"] for hub in hubs) / len(hubs) if hubs else None),
             constrained_hubs=hubs,
         )
@@ -264,7 +652,7 @@ class Objective:
             "hybrid": pillar + self.config.alpha * quadratic,
             "degree-span": pillar + self.config.beta * metrics["degree_span_square_sum"],
         }
-        return values[self.config.objective]
+        return values[self.config.objective] + self.config.gamma * metrics["pillar_penetration_count"]
 
 
 def insertion_permutation(layer_count, source, target):
@@ -283,12 +671,12 @@ def rectangle_sum(prefix, row_start, row_stop, col_start, col_stop):
 
 
 class ShiftCosts:
-    """Layer aggregates for insertions from one fixed, compact search state."""
+    """Layer aggregates for insertions from one fixed search state."""
 
     @staticmethod
     def supported(objective, layer_count):
-        # The prefix sums are exact integers in float64. Bound their largest
-        # intermediate and avoid a large dense layer table on sparse problems.
+        if objective.config.gamma > 0:
+            return False
         return (
             layer_count ** 2 <= 250_000
             and layer_count * len(objective.shared_vertices) <= 1_000_000
@@ -324,8 +712,6 @@ class ShiftCosts:
             self.weight = weight + weight.T
             differences = self.levels[:, None] - self.levels
             self.shared_energy = float(np.sum(weight * differences ** 2))
-            # For translating layer i by +1, (i + 1 - j)^2 - (i - j)^2
-            # is 2(i - j) + 1. The transpose handles a translation by -1.
             self.crossing = np.zeros((layer_count + 1, layer_count + 1))
             weights = self.weight * (2 * differences + 1)
             self.crossing[1:, 1:] = weights.cumsum(0).cumsum(1)
@@ -334,8 +720,6 @@ class ShiftCosts:
         objective = self.objective
         value = 0.0
         if objective.use_pillars and len(objective.shared_vertices):
-            # The layer mapping is monotone except at source. For groups that
-            # occupy source, first exclude it, map the extrema, then reinsert it.
             spans = permutation[self.high] - permutation[self.low]
             affected = self.member[source]
             low, high = self.low[affected], self.high[affected]
@@ -349,8 +733,6 @@ class ShiftCosts:
                 value += objective.degree_factor * float(np.dot(objective.shared_degrees, spans * spans))
 
         if objective.quadratic_factor:
-            # Only pairs involving source and pairs crossing the boundary
-            # of the uniformly translated interval can change their gap.
             before = source - self.levels
             after = target - permutation
             energy = self.shared_energy + float(np.dot(self.weight[source], after ** 2 - before ** 2))
@@ -378,33 +760,65 @@ def past_deadline(deadline):
     return deadline is not None and time.perf_counter() >= deadline
 
 
-def place_free_edges(objective, layers, cap, deadline=None):
-    """Sweep shared-vertex components using exact single-coordinate minimizers."""
+def shift_free_components(objective, layers, cap, deadline=None):
+    """Align multi-edge unconstrained components to single optimal layers."""
     layers = layers.copy()
     targets = np.arange(cap, dtype=np.int64)
     updates = 0
+    total_sum = int(layers.sum())
+    for record in objective._component_records:
+        if past_deadline(deadline):
+            return layers, updates
+        deltas = objective.component_shift_deltas(layers, record, targets, total_sum)
+        best_target = int(np.argmin(deltas))
+        if deltas[best_target] < -IMPROVEMENT_TOLERANCE:
+            comp = record["comp"]
+            old_sum = int(layers[comp].sum())
+            changed = int(np.count_nonzero(layers[comp] != best_target))
+            layers[comp] = best_target
+            total_sum += len(comp) * best_target - old_sum
+            updates += changed
+    return layers, updates
+
+
+def sweep_free_edges_once(objective, layers, cap, deadline=None):
+    """Run one sequential coordinate-descent sweep over unconstrained edges."""
+    layers = layers.copy()
+    targets = np.arange(cap, dtype=np.int64)
+    updates = 0
+    for component in objective.free_components:
+        for edge in component:
+            if past_deadline(deadline):
+                return layers, updates
+            deltas = objective.coordinate_deltas(layers, edge, targets)
+            target = int(np.argmin(deltas))
+            if deltas[target] < -IMPROVEMENT_TOLERANCE:
+                layers[edge] = target
+                updates += 1
+    return layers, updates
+
+
+def place_free_edges(objective, layers, cap, deadline=None, *, compact_result=True):
+    """Sweep shared-vertex components using exact single-coordinate and block minimizers."""
+    layers = layers.copy()
+    updates = 0
     while not past_deadline(deadline):
-        moved = False
-        for component in objective.free_components:
-            # Uniform regularization couples even components with no shared vertices.
-            # Reading all current coordinates makes each sequential update exact.
-            for edge in component:
-                if past_deadline(deadline):
-                    return compact(layers), updates
-                deltas = objective.coordinate_deltas(layers, edge, targets)
-                target = int(np.argmin(deltas))
-                if deltas[target] < -IMPROVEMENT_TOLERANCE:
-                    layers[edge] = target
-                    updates += 1
-                    moved = True
-        compacted = compact(layers)
-        if not moved and np.array_equal(layers, compacted):
+        layers, sweep_updates = sweep_free_edges_once(objective, layers, cap, deadline)
+        updates += sweep_updates
+        layers, comp_updates = shift_free_components(objective, layers, cap, deadline)
+        updates += comp_updates
+        moved = bool(sweep_updates or comp_updates)
+        if compact_result:
+            compacted = compact(layers)
+            if not moved and np.array_equal(layers, compacted):
+                break
+            layers = compacted
+        elif not moved:
             break
-        layers = compacted
-    return compact(layers), updates
+    return (compact(layers) if compact_result else layers), updates
 
 
-def propose(objective, layers, cap, move, rng):
+def propose(objective, layers, cap, move, rng, *, compact_result=True):
     if cap < 2:
         return None
     if move in ("swap", "shift"):
@@ -413,34 +827,53 @@ def propose(objective, layers, cap, move, rng):
             permutation = np.arange(cap)
             permutation[[source, target]] = [target, source]
         else:
-            permutation = insertion_permutation(cap, source, target)
+            if not compact_result:
+                if not np.any(layers == source):
+                    return None
+                permutation = insertion_permutation(cap, source, target)
+            else:
+                permutation = insertion_permutation(cap, source, target)
         candidate = permutation[layers]
     else:
         if not objective.constrained:
             return None
         adjacency = objective.problem.adjacency
-        edge = rng.choice(objective.constrained)
-        source = layers[edge]
-        target = rng.randrange(cap - 1)
-        if target >= source:
-            target += 1
-        candidate = layers.copy()
         if move == "move":
-            if any(layers[neighbor] == target for neighbor in adjacency[edge]):
+            max_tries = min(MOVE_RETRY_LIMIT, len(objective.constrained))
+            candidate = None
+            for _ in range(max_tries):
+                edge = rng.choice(objective.constrained)
+                source = int(layers[edge])
+                forbidden = {int(layers[neighbor]) for neighbor in adjacency[edge]}
+                forbidden.add(source)
+                legal = [level for level in range(cap) if level not in forbidden]
+                if legal:
+                    target = legal[rng.randrange(len(legal))]
+                    candidate = layers.copy()
+                    candidate[edge] = target
+                    break
+            if candidate is None:
                 return None
-            candidate[edge] = target
         else:
-            chain = {edge}
+            edge = rng.choice(objective.constrained)
+            source = layers[edge]
+            target = rng.randrange(cap - 1)
+            if target >= source:
+                target += 1
+            candidate = layers.copy()
+            chain_set = {edge}
             queue = deque([edge])
             while queue:
                 index = queue.popleft()
                 for neighbor in adjacency[index]:
-                    if neighbor not in chain and layers[neighbor] in (source, target):
-                        chain.add(neighbor)
+                    if neighbor not in chain_set and layers[neighbor] in (source, target):
+                        chain_set.add(neighbor)
                         queue.append(neighbor)
-            indices = list(chain)
+            indices = list(chain_set)
             candidate[indices] = source + target - layers[indices]
-    return compact(candidate)
+    if compact_result:
+        return compact(candidate)
+    return None if np.array_equal(candidate, layers) else candidate
 
 
 def check_layout(problem, layers, cap):
@@ -466,7 +899,54 @@ def better(layers, value, incumbent, incumbent_value):
     )
 
 
-def search_stage(objective, initial, cap, budget, first_iteration, rng, started_at, deadline):
+def pick_weighted_move(moves, weights, total_weight, rng):
+    draw = rng.randrange(total_weight)
+    cumulative = 0
+    for move, weight in zip(moves, weights, strict=True):
+        cumulative += weight
+        if draw < cumulative:
+            return move
+    return moves[-1]
+
+
+def calibrate_temperature(objective, layers, current_value, cap, config, is_warm_start, rng, deadline):
+    reheat = config.warm_start_reheat_ratio if is_warm_start else 1.0
+    if config.initial_temperature is not None:
+        return max(1e-3, config.initial_temperature * reheat)
+    moves = config.moves
+    weights = config.resolved_move_weights
+    total_weight = sum(weights)
+    max_attempts = max(64, 4 * config.temperature_samples)
+    pos_deltas = []
+    for _ in range(max_attempts):
+        if past_deadline(deadline):
+            break
+        move = pick_weighted_move(moves, weights, total_weight, rng)
+        candidate = propose(objective, layers, cap, move, rng, compact_result=False)
+        if candidate is None:
+            continue
+        delta = objective.value(candidate) - current_value
+        if delta > IMPROVEMENT_TOLERANCE:
+            pos_deltas.append(delta)
+            if len(pos_deltas) >= config.temperature_samples:
+                break
+    if not pos_deltas:
+        return 1e-3
+    target_acc = config.target_acceptance * reheat
+    lo = 1e-9
+    hi = max(pos_deltas) / max(1e-9, -math.log(target_acc)) * 2.0 + 1.0
+    count = len(pos_deltas)
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        acc = sum(math.exp(-d / mid) for d in pos_deltas) / count
+        if acc < target_acc:
+            lo = mid
+        else:
+            hi = mid
+    return max(1e-3, 0.5 * (lo + hi))
+
+
+def search_stage(objective, initial, cap, budget, first_iteration, rng, started_at, deadline, *, is_warm_start=False):
     config = objective.config
     stage_start = time.perf_counter()
     best = initial
@@ -482,38 +962,40 @@ def search_stage(objective, initial, cap, budget, first_iteration, rng, started_
             record_improvement(trajectory, best, refined_value, first_iteration, started_at)
         best_value = refined_value
 
-    current, current_value = best, best_value
+    current, current_value = best.copy(), best_value
     shift_costs = None
     shift_candidates = 0
-    start_temperature = max(1e-3, best_value / math.sqrt(objective.problem.n))
-    move_stats = {move: {"attempted": 0, "evaluated": 0, "accepted": 0} for move in config.moves}
+    start_temperature = (
+        calibrate_temperature(objective, current, current_value, cap, config, is_warm_start, rng, deadline)
+        if budget > 0 else 0.0
+    )
+    moves = config.moves
+    weights = config.resolved_move_weights
+    total_weight = sum(weights)
+    move_stats = {move: {"attempted": 0, "evaluated": 0, "accepted": 0} for move in moves}
     for index in range(budget):
         if past_deadline(deadline):
             break
         iterations += 1
-        move = rng.choice(config.moves)
+        move = pick_weighted_move(moves, weights, total_weight, rng)
         stats = move_stats[move]
         stats["attempted"] += 1
         if move == "shift" and cap >= 2:
             source, target = rng.sample(range(cap), 2)
-            layer_count = int(current.max()) + 1
-            # Compaction removes holes above the occupied suffix. An empty
-            # source preserves order; an empty target inserts at the end.
-            target = min(target, layer_count - 1)
-            if source >= layer_count or source == target:
+            if not np.any(current == source):
                 continue
-            permutation = insertion_permutation(layer_count, source, target)
+            permutation = insertion_permutation(cap, source, target)
             candidate = permutation[current]
+            if np.array_equal(candidate, current):
+                continue
             shift_candidates += 1
-            # Short-lived states use the direct evaluator. Building the
-            # layer aggregates pays off only when a state is reused.
-            if shift_candidates == SHIFT_CACHE_AFTER and ShiftCosts.supported(objective, layer_count):
-                shift_costs = ShiftCosts(objective, current, layer_count)
+            if shift_candidates == SHIFT_CACHE_AFTER and ShiftCosts.supported(objective, cap):
+                shift_costs = ShiftCosts(objective, current, cap)
             value = (objective.value(candidate) if shift_costs is None
                      else shift_costs.value(permutation, source, target))
         else:
-            candidate = propose(objective, current, cap, move, rng)
-            if candidate is None or np.array_equal(candidate, current):
+            candidate = propose(objective, current, cap, move, rng, compact_result=False)
+            if candidate is None:
                 continue
             value = objective.value(candidate)
         stats["evaluated"] += 1
@@ -524,9 +1006,29 @@ def search_stage(objective, initial, cap, budget, first_iteration, rng, started_
             current, current_value = candidate, value
             shift_costs = None
             shift_candidates = 0
-            if better(current, current_value, best, best_value):
-                best, best_value = current, current_value
+            comp_cur = compact(current)
+            comp_val = current_value if np.array_equal(comp_cur, current) else objective.value(comp_cur)
+            if better(comp_cur, comp_val, best, best_value):
+                best, best_value = comp_cur, comp_val
                 record_improvement(trajectory, best, best_value, first_iteration + iterations, started_at)
+
+        if config.refine_free_edges and config.free_update_interval > 0 and (index + 1) % config.free_update_interval == 0:
+            refined_cur, sweep_upd = sweep_free_edges_once(objective, current, cap, deadline)
+            comp_upd = 0
+            if (index + 1) % (10 * config.free_update_interval) == 0:
+                refined_cur, comp_upd = shift_free_components(objective, refined_cur, cap, deadline)
+            step_upd = sweep_upd + comp_upd
+            if step_upd:
+                updates += step_upd
+                current = refined_cur
+                current_value = objective.value(current)
+                shift_costs = None
+                shift_candidates = 0
+                comp_cur = compact(current)
+                comp_val = current_value if np.array_equal(comp_cur, current) else objective.value(comp_cur)
+                if better(comp_cur, comp_val, best, best_value):
+                    best, best_value = comp_cur, comp_val
+                    record_improvement(trajectory, best, best_value, first_iteration + iterations, started_at)
 
     if config.refine_free_edges and iterations:
         refined, last_updates = place_free_edges(objective, best, cap, deadline)
@@ -542,6 +1044,7 @@ def search_stage(objective, initial, cap, budget, first_iteration, rng, started_
         "trajectory": trajectory,
         "moves": move_stats,
         "free_coordinate_updates": updates,
+        "start_temperature": start_temperature,
     })
 
 
@@ -567,6 +1070,156 @@ def finish_stage(objective, initial, best, best_value, cap, budget, deadline, st
     }
 
 
+class NativeSearchV2:
+    """Bridge all v2 search capabilities (adaptive T0, P(z), weights) to C++."""
+
+    def __init__(self, objective: Objective, moves, library_path):
+        path = Path(library_path).resolve(strict=True)
+        self.library = CDLL(str(path))
+        self.search = self.library.compact_search_v2
+        self.search.argtypes = (POINTER(SearchInputV2), POINTER(SearchOutputV2))
+        self.search.restype = c_int32
+        if max(objective.problem.n, len(objective.left)) > INT32_MAX:
+            raise ValueError("Native search index capacity exceeded.")
+        groups = tuple(objective.incident[index] for index in objective.shared_vertices)
+        adj_offsets, adj = row_arrays(tuple(sorted(row) for row in objective.problem.adjacency))
+        group_offsets, incidence = row_arrays(groups)
+        component_offsets, free_edges = row_arrays(objective.free_components)
+        pen_inc_offsets, pen_inc_edges = row_arrays(objective.pen_inc_lists)
+        pen_nm_offsets, pen_nm_edges = row_arrays(objective.pen_nm_lists)
+        left = np.ascontiguousarray(objective.left, dtype=np.int32)
+        right = np.ascontiguousarray(objective.right, dtype=np.int32)
+        weights = np.ascontiguousarray(objective.pair_weights, dtype=np.float64)
+        self.move_names = moves
+        self.selected_moves = objective.config.moves
+        move_ids = np.array([moves.index(move) for move in self.selected_moves], dtype=np.int32)
+        move_weights = np.array(objective.config.resolved_move_weights, dtype=np.int32)
+        self.flags = int(objective.use_pillars) | (int(objective.config.refine_free_edges) << 1)
+        self.config = objective.config
+        self.factors = (
+            objective.quadratic_factor,
+            objective.config.reg,
+            objective.degree_factor,
+            objective.config.gamma,
+        )
+        self.graph = (
+            adj_offsets, adj, group_offsets, incidence, len(groups), len(left),
+            left, right, weights, len(move_ids), move_ids, move_weights,
+            len(objective.free_components), component_offsets, free_edges,
+            len(objective.pen_inc_lists), pen_inc_offsets, pen_inc_edges,
+            pen_nm_offsets, pen_nm_edges,
+        )
+
+    def run(self, initial, cap, budget, first_iteration, rng, started_at, deadline, *, is_warm_start=False):
+        stage_start = time.perf_counter()
+        trace = []
+        callback_errors = []
+
+        @Record
+        def record(iteration, layers, value, seconds):
+            try:
+                trace.append({
+                    "iteration": first_iteration + iteration,
+                    "elapsed_seconds": native_offset + seconds,
+                    "optimized_value": value,
+                    "used_layer_count": layers,
+                })
+            except BaseException as error:
+                callback_errors.append(error)
+
+        @RandBelow
+        def randbelow(limit):
+            try:
+                if not callback_errors:
+                    return rng.randrange(limit)
+            except BaseException as error:
+                callback_errors.append(error)
+            return (1 << 32) - 1
+
+        @Random
+        def random_cb():
+            try:
+                if not callback_errors:
+                    return rng.random()
+            except BaseException as error:
+                callback_errors.append(error)
+            return float("nan")
+
+        source = np.ascontiguousarray(initial, dtype=np.int32)
+        destination = np.empty_like(source)
+        stats = np.zeros((3, len(self.move_names)), dtype=np.int32)
+        graph_ptrs = [
+            entry.ctypes.data_as(DoublePointer if entry.dtype == np.float64 else IntPointer)
+            if isinstance(entry, np.ndarray) else entry
+            for entry in self.graph
+        ]
+        native_start = time.perf_counter()
+        native_offset = native_start - started_at
+        remaining = -1.0 if deadline is None else max(0.0, deadline - native_start)
+        init_temp = -1.0 if self.config.initial_temperature is None else float(self.config.initial_temperature)
+        request = SearchInputV2(
+            len(source), cap, budget, self.flags,
+            *self.factors, remaining,
+            self.config.target_acceptance, init_temp, self.config.warm_start_reheat_ratio,
+            self.config.temperature_samples, self.config.free_update_interval,
+            int(is_warm_start),
+            source.ctypes.data_as(IntPointer),
+            *graph_ptrs,
+            randbelow, random_cb, record,
+        )
+        response = SearchOutputV2(
+            destination.ctypes.data_as(IntPointer), 0, 0, 0, 0.0, 0.0,
+            *(row.ctypes.data_as(IntPointer) for row in stats),
+        )
+        code = self.search(byref(request), byref(response))
+        if callback_errors:
+            raise callback_errors[0]
+        if code:
+            raise RuntimeError(f"Native search failed with status {code}.")
+        if not trace:
+            raise RuntimeError("Native search returned no initial trajectory point.")
+        move_stats = {
+            move: dict(zip(("attempted", "evaluated", "accepted"),
+                           stats[:, self.move_names.index(move)].tolist(), strict=True))
+            for move in self.selected_moves
+        }
+        return destination.astype(np.int64), {
+            "iterations": response.iterations,
+            "free_coordinate_updates": response.updates,
+            "trajectory": trace,
+            "moves": move_stats,
+            "elapsed_seconds": time.perf_counter() - stage_start,
+            "start_temperature": response.start_temperature,
+        }, response.value, bool(response.timed_out)
+
+
+def _supports_v2_native(library_path):
+    try:
+        lib = CDLL(str(Path(library_path).resolve(strict=True)))
+        return hasattr(lib, "compact_search_v2")
+    except OSError:
+        return False
+
+
+def allocate_stage_budgets(config, caps):
+    if config.method != "anneal":
+        return [0] * len(caps)
+    if config.warm_start_extra_iterations is not None:
+        return [config.max_iterations] + [config.warm_start_extra_iterations] * (len(caps) - 1)
+    if len(caps) == 1 or config.warm_start_budget_mode == "even":
+        each, remainder = divmod(config.max_iterations, len(caps))
+        return [each + int(index < remainder) for index in range(len(caps))]
+    if config.warm_start_budget_mode == "per-stage":
+        return [config.max_iterations] * len(caps)
+    # "frontloaded": give the base stage 60% of the budget and split 40% across extra layers.
+    if config.max_iterations == 0:
+        return [0] * len(caps)
+    base = max(1, int(round(config.max_iterations * 0.6)))
+    rem_budget = config.max_iterations - base
+    each, remainder = divmod(rem_budget, len(caps) - 1)
+    return [base] + [each + int(i < remainder) for i in range(len(caps) - 1)]
+
+
 def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="auto", native_library=None):
     """Return viewer JSON and metrics for every cap that reached initialization."""
     started_at = time.perf_counter() if started_at is None else started_at
@@ -585,7 +1238,27 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
     )
     if use_native and not library.is_file():
         raise FileNotFoundError(f"Native search library not found: {library}. Build it first.")
-    native = NativeSearch(objective, MOVES, library) if use_native else None
+    native_v2 = False
+    native = None
+    if use_native:
+        if _supports_v2_native(library):
+            native = NativeSearchV2(objective, MOVES, library)
+            native_v2 = True
+        else:
+            needs_v2 = (
+                config.gamma > 0
+                or config.initial_temperature is not None
+                or config.move_weights is not None
+            )
+            if needs_v2:
+                if backend == "native":
+                    raise ValueError(
+                        "Provided native library lacks compact_search_v2 required for gamma/custom T0/weights."
+                    )
+                use_native = False
+            else:
+                native = NativeSearch(objective, MOVES, library)
+
     initial = initial_coloring(problem, config.method)
     colors = int(initial.max()) + 1
     base_cap = min(config.layer_cap or colors, problem.n)
@@ -593,19 +1266,28 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
         raise ValueError(f"Cannot initialize at cap {base_cap}; {config.method} found {colors} colors.")
     last_cap = min(base_cap + config.warm_start_extra_layers, problem.n)
     caps = tuple(range(base_cap, last_cap + 1))
+    stage_budgets = allocate_stage_budgets(config, caps)
     iterations, stages = 0, []
     rng = random.Random(config.seed)
-    each, remainder = divmod(budget, len(caps))
     initial_metrics = objective.metrics(initial)
     preprocessing_seconds = time.perf_counter() - started_at
     layers = initial
-    for stage_index, cap in enumerate(caps):
+    for stage_index, (cap, stage_budget) in enumerate(zip(caps, stage_budgets, strict=True)):
         if stage_index and past_deadline(deadline):
             break
-        stage_budget = each + int(stage_index < remainder)
+        is_warm = stage_index > 0
         if native is None:
             layers, stage = search_stage(
                 objective, layers, cap, stage_budget, iterations, rng, started_at, deadline,
+                is_warm_start=is_warm,
+            )
+        elif native_v2:
+            best, stats, value, timed_out = native.run(
+                layers, cap, stage_budget, iterations, rng, started_at, deadline,
+                is_warm_start=is_warm,
+            )
+            layers, stage = finish_stage(
+                objective, layers, best, value, cap, stage_budget, deadline, stats, timed_out,
             )
         else:
             best, stats, value, timed_out = native.run(
@@ -616,6 +1298,21 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
             )
         stages.append(stage)
         iterations += stage["iterations"]
+
+    z_inverted = False
+    if config.should_z_align(iterations):
+        aligned, z_inverted = align_layers_z(problem, layers, face_areas=objective.face_areas)
+        if z_inverted:
+            check_layout(problem, aligned, stages[-1]["cap"])
+            aligned_metrics = objective.metrics(aligned)
+            aligned_value = objective.reported_value(aligned_metrics)
+            if not math.isclose(aligned_value, stages[-1]["optimized_value"], rel_tol=1e-10, abs_tol=1e-8):
+                raise RuntimeError("Z-inversion changed the objective value.")
+            layers = aligned
+            stages[-1]["layers"] = aligned.tolist()
+            stages[-1]["metrics"] = aligned_metrics
+            stages[-1]["optimized_value"] = aligned_value
+
     final = stages[-1]
     output = {
         "nodes": problem.data["nodes"],
@@ -642,6 +1339,7 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
         "planned_caps": caps,
         "stages": stages,
         "iterations": iterations,
+        "z_inverted": z_inverted,
         "preprocessing_seconds": preprocessing_seconds,
         "elapsed_seconds": time.perf_counter() - started_at,
         "termination_reason": "time_budget" if past_deadline(deadline) else final["termination_reason"],
@@ -693,17 +1391,30 @@ def parse_args(argv=None):
     parser.add_argument("--objective", choices=OBJECTIVES, default=defaults.objective)
     parser.add_argument("--alpha", type=float, default=defaults.alpha)
     parser.add_argument("--beta", type=float, default=defaults.beta)
+    parser.add_argument("--gamma", type=float, default=defaults.gamma,
+                        help="Weight for the 3D non-member pillar penetration penalty P(z).")
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--reg", type=float, default=defaults.reg)
     parser.add_argument("--max-iterations", type=int, default=defaults.max_iterations,
-                        help="Total proposals across all caps, including rejected and no-op moves.")
+                        help="Total proposals across all caps (or base stage when extra iterations/per-stage are used).")
     parser.add_argument("--time-budget", type=float, default=defaults.time_budget,
                         help="Cooperative wall-clock limit in seconds; 0 disables the deadline.")
     parser.add_argument("--layer-cap", type=int)
     parser.add_argument("--warm-start-extra-layers", choices=(0, 1, 2), type=int, default=0)
+    parser.add_argument("--warm-start-budget-mode", choices=WARM_START_BUDGET_MODES,
+                        default=defaults.warm_start_budget_mode)
+    parser.add_argument("--warm-start-extra-iterations", type=int, default=None)
+    parser.add_argument("--warm-start-reheat-ratio", type=float, default=defaults.warm_start_reheat_ratio)
     parser.add_argument("--moves", choices=MOVES, nargs="+", default=MOVES)
+    parser.add_argument("--move-weights", type=float, nargs="+", default=None)
     parser.add_argument("--optimize-free-edges", action=argparse.BooleanOptionalAction,
                         help="Refine unconstrained hyperedges (enabled by default for anneal).")
+    parser.add_argument("--z-align", action=argparse.BooleanOptionalAction, default=None,
+                        help="Invert z -> K-1-z at post-processing to place large/dense faces lower.")
+    parser.add_argument("--initial-temperature", type=float, default=None)
+    parser.add_argument("--target-acceptance", type=float, default=defaults.target_acceptance)
+    parser.add_argument("--temperature-samples", type=int, default=defaults.temperature_samples)
+    parser.add_argument("--free-update-interval", type=int, default=defaults.free_update_interval)
     return parser.parse_args(argv)
 
 
@@ -712,6 +1423,8 @@ def main(argv=None):
     settings = vars(args).copy()
     for key in ("input", "output", "report", "backend", "native_library"):
         del settings[key]
+    if settings["move_weights"] is not None:
+        settings["move_weights"] = tuple(settings["move_weights"])
     try:
         check_output_paths(args.input, args.output, args.report)
         config = Config(**{**settings, "moves": tuple(args.moves)})

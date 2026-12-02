@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {"id": 1, "x": 0, "y": 0, "label": "Shared fixture vertex"},
+    {"id": 2, "x": -1.5, "y": -1.1},
+    {"id": 3, "x": 1.5, "y": -1.1},
+    {"id": 4, "x": -1.5, "y": 1.1},
+    {"id": 5, "x": 1.5, "y": 1.1},
+    {"id": 6, "x": 0, "y": -1.1},
+    {"id": 7, "x": 0, "y": 1.1},
+    {"id": 8, "x": -0.55, "y": -0.5},
+    {"id": 9, "x": 0.55, "y": -0.5},
+    {"id": 10, "x": 0.55, "y": 0.5},
+    {"id": 11, "x": -0.55, "y": 0.5},
+    {"id": 12, "x": 4, "y": -1.3, "label": "Picking fixture vertex"},
+    {"id": 13, "x": 3.35, "y": -1.55, "label": "Single-layer fixture vertex"}
+  ],
+  "hyperedges": [
+    {"id": 10, "label": "Back plane", "nodes": [2, 3, 5, 4], "layer": 0},
+    {"id": 11, "label": "Front plane", "nodes": [2, 6, 3, 5, 7, 4], "layer": 2},
+    {"id": 12, "label": "Nonmember blocker", "nodes": [8, 9, 10, 11], "layer": 1},
+    {"id": 13, "label": "Layer 0 membership", "nodes": [1, 2], "layer": 0},
+    {"id": 14, "label": "Layer 2 membership", "nodes": [1, 3], "layer": 2},
+    {"id": 15, "label": "Repeated same-level membership", "nodes": [1, 1], "layer": 2},
+    {"id": 16, "label": "Pick me", "nodes": [12], "layer": 1},
+    {"id": 17, "label": "Duplicates do not produce a pillar", "nodes": [13, 13], "layer": 1}
+  ]
+}

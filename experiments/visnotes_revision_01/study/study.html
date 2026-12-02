@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>多層ハイパーグラフ可視化 読者評価実験</title>
+  <link rel="stylesheet" href="study.css">
+</head>
+<body>
+  <main class="container">
+    <header class="page-header">
+      <div>
+        <h1>多層ハイパーグラフ可視化 読者評価実験</h1>
+        <p class="subtitle">DBLP 共著ハイパーグラフを用いた共有頂点判定・柱追跡の読み取り評価</p>
+      </div>
+      <div class="header-meta" id="header-badge" hidden>
+        <span class="badge" id="participant-badge"></span>
+        <span class="badge badge-muted" id="group-badge"></span>
+      </div>
+    </header>
+
+    <!-- Stage 1: Instructions & Informed Consent -->
+    <section id="setup-section" class="card">
+      <h2>1. 実験の説明と参加同意</h2>
+      <div class="intro-grid">
+        <div class="intro-block">
+          <h3>実験の目的と流れ</h3>
+          <ul>
+            <li><strong>所要時間:</strong> 約 10〜15 分（練習 2 問 ＋ 本番 24 問）。</li>
+            <li><strong>課題 1（共有判定 16 問）:</strong> 2 つのハイパーエッジ（多角形 A・B）が共通の頂点（共著者）を持つかを判定し、根拠位置を図上でクリックします。</li>
+            <li><strong>課題 2（柱からの追跡 8 問）:</strong> 紫色の垂直柱の上にある<strong>白抜きの接触ソケット</strong>に接続する面を、候補 A〜D からすべて選びます。</li>
+            <li><strong>制限時間:</strong> 本番は 1 問につき最大 60 秒です。分からない場合は「不明」を選択できます。</li>
+          </ul>
+        </div>
+        <div class="intro-block">
+          <h3>図の見方（重要ポイント）</h3>
+          <ul>
+            <li><strong>色と線種:</strong> A（青・実線 ○）、B（橙・破線 □）、C（緑・点線）、D（茶・一点鎖線）で区別されます。</li>
+            <li><strong>2.5D 表示の手掛かり:</strong> 下段の<strong>底面 XY 射影</strong>と各層の<strong>水平層ガイド（共通 XY グリッド）</strong>を使って、異なる高さの頂点同士が同じ XY 座標にあるかを確認できます。</li>
+            <li><strong>追跡課題のソケット規則:</strong> 白抜きの丸ソケットは<strong>実際に柱と接続する層のみ</strong>に描かれます。途中の層で線や面が柱を横切っていても、そこに白抜きソケットがなければ接続していません。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="privacy-note">
+        <strong>匿名データと途中保存について:</strong> 氏名・メールアドレス等の個人情報は入力しないでください。回答はブラウザに自動保存され、途中で閉じた場合も同じ参加者 ID で続きから再開できます。実験終了後（または中断時）に JSON ファイルをダウンロードして担当者へ提出してください。
+      </div>
+
+      <form id="enrol-form" class="enrol-form">
+        <div class="form-row">
+          <label class="field">
+            <span>参加者 ID（英数字・ハイフン、例: <code>p01</code>）</span>
+            <input id="participant-input" type="text" required maxlength="40" pattern="[A-Za-z0-9_-]+" autocomplete="off" placeholder="p01">
+          </label>
+          <label class="field">
+            <span>割付群（ラテン方格）</span>
+            <select id="group-select">
+              <option value="auto" selected>自動（参加者 ID から決定）</option>
+              <option value="0">群 0</option>
+              <option value="1">群 1</option>
+              <option value="2">群 2</option>
+              <option value="3">群 3</option>
+            </select>
+          </label>
+        </div>
+
+        <p id="resume-notice" class="resume-notice" hidden></p>
+
+        <label class="consent-box">
+          <input id="consent-check" type="checkbox" required>
+          <span>上記の実験説明および匿名ログ記録・JSON 書き出しに同意して実験を開始します。</span>
+        </label>
+
+        <div class="actions">
+          <button id="start-btn" class="primary" type="submit">同意して練習へ進む</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Stage 2 & 3: Study Workspace -->
+    <section id="workspace-section" hidden>
+      <div class="status-bar card">
+        <div class="status-left">
+          <span class="phase-pill" id="phase-pill"></span>
+          <strong id="progress-label"></strong>
+          <span class="view-mode-tag" id="view-mode-label"></span>
+        </div>
+        <div class="status-right">
+          <span class="clock" id="clock-label" aria-live="off"></span>
+          <button id="export-btn" type="button" class="secondary">途中保存 / JSON 書き出し</button>
+        </div>
+      </div>
+
+      <!-- Between-trial / Practice transition card -->
+      <div id="transition-card" class="card transition-card" hidden>
+        <h2 id="transition-title"></h2>
+        <p id="transition-body"></p>
+        <div id="practice-feedback-box" class="feedback-box" hidden></div>
+        <div class="actions">
+          <button id="next-btn" class="primary" type="button">次の問題を表示</button>
+          <button id="complete-download-btn" class="primary" type="button" hidden>回答ログ JSON をダウンロード</button>
+          <button id="new-session-btn" class="secondary" type="button" hidden>別の参加者 ID で始める</button>
+        </div>
+      </div>
+
+      <!-- Active stimulus + response panel -->
+      <div id="trial-grid" class="trial-grid" hidden>
+        <figure class="stimulus-card">
+          <div class="stimulus-header">
+            <p id="instruction-text" class="instruction-text"></p>
+          </div>
+          <svg id="stimulus" viewBox="0 0 760 540" role="img" aria-label="課題の図" aria-describedby="instruction-text"></svg>
+        </figure>
+
+        <aside class="control-card">
+          <div id="legend-box" class="legend-box"></div>
+
+          <!-- Sharing Step 1: Membership Decision -->
+          <form id="decision-form" hidden>
+            <fieldset>
+              <legend>A・B は同じ頂点を共有しますか？</legend>
+              <label class="option-row"><input type="radio" name="decision" value="shared" required> 共有する</label>
+              <label class="option-row"><input type="radio" name="decision" value="disjoint"> 共有しない</label>
+              <label class="option-row"><input type="radio" name="decision" value="unknown"> 不明（分からない）</label>
+            </fieldset>
+            <button type="submit" class="primary full-width">判定を確定</button>
+          </form>
+
+          <!-- Sharing Step 2: Evidence Click Location -->
+          <form id="position-form" hidden>
+            <fieldset>
+              <legend>判定の根拠位置を指定</legend>
+              <p id="position-prompt" class="hint-text"></p>
+              <label class="option-row">
+                <input type="radio" name="position" value="point" id="position-point" required disabled>
+                <span id="position-point-label">図上をクリックして位置を選択</span>
+              </label>
+              <label class="option-row">
+                <input type="radio" name="position" value="none" id="position-none">
+                <span>この表示では二面が交差しない</span>
+              </label>
+              <label class="option-row">
+                <input type="radio" name="position" value="unknown">
+                <span>位置は不明</span>
+              </label>
+              <p class="sub-hint">図上をクリックするか、図を選択して矢印キーで微調整できます。</p>
+            </fieldset>
+            <button type="submit" class="primary full-width">位置を確定</button>
+          </form>
+
+          <!-- Tracing Task -->
+          <form id="tracing-form" hidden>
+            <fieldset>
+              <legend>紫の柱（白抜きソケット）に接続する面をすべて選択</legend>
+              <p class="hint-text">白抜き丸ソケットの層で接触している候補をすべてチェックしてください。</p>
+              <label class="option-row"><input type="checkbox" name="face" value="0"> <span class="swatch sw-a"></span> 候補 A（青・実線）</label>
+              <label class="option-row"><input type="checkbox" name="face" value="1"> <span class="swatch sw-b"></span> 候補 B（橙・破線）</label>
+              <label class="option-row"><input type="checkbox" name="face" value="2"> <span class="swatch sw-c"></span> 候補 C（緑・点線）</label>
+              <label class="option-row"><input type="checkbox" name="face" value="3"> <span class="swatch sw-d"></span> 候補 D（茶・一点鎖線）</label>
+            </fieldset>
+            <div class="actions stacked">
+              <button type="submit" class="primary full-width">選択した面を確定</button>
+              <button type="button" id="tracing-unsure-btn" class="secondary full-width">不明（スキップ）</button>
+            </div>
+          </form>
+        </aside>
+      </div>
+    </section>
+
+    <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+  </main>
+
+  <script type="module" src="study.js"></script>
+</body>
+</html>
