@@ -22,6 +22,10 @@ import sys
 
 import numpy as np
 
+from scipy.spatial import cKDTree
+from shapely.geometry import Point, Polygon
+from shapely.strtree import STRtree
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -29,7 +33,7 @@ if str(REPO_ROOT) not in sys.path:
 from experiments.tree_optimization_comparison_01.review_results import file_hash, overlap_pairs, read_json
 from experiments.visnotes_metrics import overlap_bounds
 from experiments.visnotes_revision_01.data.io_utils import write_json
-from solve_polygon_layout import PolygonProblem, measure, starrize
+from solve_polygon_layout import PolygonProblem, face_metrics, measure, starrize
 
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent
 
@@ -584,6 +588,212 @@ def build_cleaned_masuta(
         "meta_rows": meta_path,
         "stats": stats,
         "embed_info": embed_info,
+    }
+
+
+def _containment_pairs_strtree(dataset: dict) -> set[tuple[int, int]]:
+    nodes = dataset["nodes"]
+    xy = {n["id"]: (n["x"], n["y"]) for n in nodes}
+    node_ids = [n["id"] for n in nodes]
+    points = [Point(n["x"], n["y"]) for n in nodes]
+    polygons = []
+    poly_edge_ids = []
+    member_sets = []
+    for ei, edge in enumerate(dataset["hyperedges"]):
+        if len(edge["nodes"]) < 3:
+            continue
+        geom = Polygon([xy[nid] for nid in edge["nodes"]])
+        if not geom.is_valid:
+            geom = geom.buffer(0)
+        if not geom.is_empty:
+            polygons.append(geom)
+            poly_edge_ids.append(ei)
+            member_sets.append(set(edge["nodes"]))
+    if not polygons or not points:
+        return set()
+    tree = STRtree(points)
+    out: set[tuple[int, int]] = set()
+    for p_idx, n_idx in tree.query(polygons, predicate="covers").T:
+        nid = node_ids[int(n_idx)]
+        if nid not in member_sets[int(p_idx)]:
+            out.add((poly_edge_ids[int(p_idx)], nid))
+    return out
+
+
+def separate_coordinate_collisions(
+    dataset: dict,
+    *,
+    target_separation: float = 1e-4,
+    collision_threshold: float = 1e-9,
+) -> tuple[dict, dict]:
+    """Deterministically separate exact/near-exact XY vertex collisions with C invariant.
+
+    Finds clusters of vertices closer than collision_threshold and applies the
+    smallest symmetric perturbation around the cluster centroid that preserves
+    the exact overlap graph C, introduces 0 new non-member containments, and
+    keeps all polygon faces valid and non-degenerate.
+    """
+    if target_separation <= 0 or not math.isfinite(target_separation):
+        raise ValueError("target_separation must be finite and positive")
+
+    nodes = [dict(n) for n in dataset["nodes"]]
+    edges = [dict(e) for e in dataset["hyperedges"]]
+    coords = np.array([[n["x"], n["y"]] for n in nodes], dtype=float)
+    n_nodes = len(nodes)
+
+    base_overlaps = overlap_pairs(nodes, [e["nodes"] for e in edges])
+    base_containment = _containment_pairs_strtree(dataset)
+    base_prob = PolygonProblem(dataset)
+    base_shape = measure(base_prob, base_prob.initial, reorder=False)
+
+    # Identify connected components of vertices closer than collision_threshold.
+    visited = [False] * n_nodes
+    clusters: list[list[int]] = []
+    for i in range(n_nodes):
+        if visited[i]:
+            continue
+        diffs = np.linalg.norm(coords - coords[i], axis=1)
+        close = [int(j) for j in np.flatnonzero(diffs <= collision_threshold)]
+        if len(close) > 1:
+            for j in close:
+                visited[j] = True
+            clusters.append(sorted(close))
+
+    if not clusters:
+        return {"nodes": nodes, "hyperedges": edges}, {
+            "clusters_separated": 0,
+            "clusters": [],
+            "before_minimum_node_distance": base_shape["minimum_node_distance"],
+            "after_minimum_node_distance": base_shape["minimum_node_distance"],
+            "overlap_graph_c_invariant": True,
+            "added_nonmember_containments": 0,
+        }
+
+    # Deterministic minimal perturbation schedule: prefer smallest displacement,
+    # fewest regressed faces, and clean orientation.
+    angle_candidates = [330, 0, 30, 300, 315, 345, 15, 45, 60, 90, 270]
+    scale_candidates = [1.0, 0.5, 2.0, 0.25]
+    cluster_records = []
+
+    base_faces = {f["id"]: f for f in face_metrics(base_prob, base_prob.initial, reorder=False)}
+
+    for cluster in clusters:
+        cx = float(np.mean(coords[cluster, 0]))
+        cy = float(np.mean(coords[cluster, 1]))
+        chosen = None
+        for scale in scale_candidates:
+            sep = target_separation * scale
+            radius = 0.5 * sep if len(cluster) == 2 else sep / (2.0 * math.sin(math.pi / len(cluster)))
+            for ang_deg in angle_candidates:
+                trial_nodes = [dict(n) for n in nodes]
+                base_rad = math.radians(ang_deg)
+                for rank, idx in enumerate(cluster):
+                    theta = base_rad + (2.0 * math.pi * rank) / len(cluster)
+                    if len(cluster) == 2 and rank == 0:
+                        theta = base_rad + math.pi
+                    elif len(cluster) == 2 and rank == 1:
+                        theta = base_rad
+                    trial_nodes[idx]["x"] = float(cx + radius * math.cos(theta))
+                    trial_nodes[idx]["y"] = float(cy + radius * math.sin(theta))
+                trial_data = {"nodes": trial_nodes, "hyperedges": edges}
+                trial_prob = PolygonProblem(trial_data)
+                trial_shape = measure(trial_prob, trial_prob.initial, reorder=False)
+                if trial_shape["invalid_faces"] != 0 or trial_shape["degenerate_faces"] != 0:
+                    continue
+                if (trial_shape["minimum_node_distance"] or 0.0) <= 0.0:
+                    continue
+                trial_overlaps = overlap_pairs(trial_nodes, [e["nodes"] for e in edges])
+                if trial_overlaps != base_overlaps:
+                    continue
+                trial_cont = _containment_pairs_strtree(trial_data)
+                if trial_cont - base_containment:
+                    continue
+                trial_faces = face_metrics(trial_prob, trial_prob.initial, reorder=False)
+                regressed = sum(
+                    1
+                    for f in trial_faces
+                    if f["regularity_ratio"] > base_faces[f["id"]]["regularity_ratio"] + 1e-8
+                )
+                key = (
+                    scale,
+                    regressed,
+                    trial_shape["mean_regularity_ratio"] - base_shape["mean_regularity_ratio"],
+                )
+                if chosen is None or key < chosen[0]:
+                    chosen = (key, sep, radius, ang_deg, trial_nodes, trial_shape)
+            if chosen is not None:
+                break
+
+        if chosen is None:
+            raise RuntimeError(f"Failed to separate collision cluster {cluster} with C invariant")
+
+        _, sep, radius, ang_deg, trial_nodes, _ = chosen
+        for idx in cluster:
+            before_xy = [nodes[idx]["x"], nodes[idx]["y"]]
+            nodes[idx]["x"] = trial_nodes[idx]["x"]
+            nodes[idx]["y"] = trial_nodes[idx]["y"]
+            coords[idx, 0] = nodes[idx]["x"]
+            coords[idx, 1] = nodes[idx]["y"]
+            cluster_records.append({
+                "node_id": nodes[idx]["id"],
+                "label": nodes[idx]["label"],
+                "before_xy": before_xy,
+                "after_xy": [nodes[idx]["x"], nodes[idx]["y"]],
+                "displacement": math.hypot(nodes[idx]["x"] - before_xy[0], nodes[idx]["y"] - before_xy[1]),
+                "separation_distance": sep,
+                "angle_degrees": ang_deg,
+            })
+
+    # Re-starrize polygons if needed (confirming order invariance or preserving validity).
+    final_data = {"nodes": nodes, "hyperedges": edges}
+    final_prob = PolygonProblem(final_data)
+    final_shape = measure(final_prob, final_prob.initial, reorder=False)
+    final_overlaps = overlap_pairs(nodes, [e["nodes"] for e in edges])
+    final_cont = _containment_pairs_strtree(final_data)
+    if final_overlaps != base_overlaps:
+        raise RuntimeError("Separated dataset overlap graph C drifted from baseline")
+    if final_cont - base_containment:
+        raise RuntimeError("Collision separation introduced new non-member containment")
+    if (final_shape["minimum_node_distance"] or 0.0) <= 0.0:
+        raise RuntimeError("Collision separation failed to achieve minimum_node_distance > 0")
+
+    log = {
+        "strategy": "deterministic_symmetric_minimal_perturbation",
+        "target_separation": target_separation,
+        "clusters_separated": len(clusters),
+        "vertices_adjusted": cluster_records,
+        "before_minimum_node_distance": base_shape["minimum_node_distance"],
+        "after_minimum_node_distance": final_shape["minimum_node_distance"],
+        "before_shape_metrics": base_shape,
+        "after_shape_metrics": final_shape,
+        "overlap_graph_c_invariant": True,
+        "overlap_count": len(final_overlaps),
+        "before_nonmember_containment_count": len(base_containment),
+        "after_nonmember_containment_count": len(final_cont),
+        "added_nonmember_containments": 0,
+    }
+    return final_data, log
+
+
+def build_separated_masuta(
+    cleaned_path: Path = DEFAULT_OUTPUT_DIR / "cleaned_masuta.json",
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+    target_separation: float = 1e-4,
+) -> dict:
+    cleaned = read_json(cleaned_path)
+    separated, sep_log = separate_coordinate_collisions(cleaned, target_separation=target_separation)
+    sep_path = output_dir / "cleaned_masuta_separated.json"
+    log_path = output_dir / "masuta_collision_separation_log.json"
+    sep_sha = write_json(sep_path, separated)
+    sep_log["source_file"] = cleaned_path.name
+    sep_log["source_sha256"] = file_hash(cleaned_path)
+    sep_log["output_file"] = sep_path.name
+    sep_log["output_sha256"] = sep_sha
+    write_json(log_path, sep_log)
+    return {
+        "cleaned_masuta_separated": sep_path,
+        "separation_log": log_path,
+        "log": sep_log,
     }
 
 
