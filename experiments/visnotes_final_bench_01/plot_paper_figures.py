@@ -1138,10 +1138,25 @@ def generate_fig5_eval_scaling(
     mb1 = ax_b.bar(mx - mw, legacy_gap, mw, color=SLATE_LIGHT, label="Legacy EXT (Root LP ≈ 0)")
     mb2 = ax_b.bar(mx, enh_solver_gap, mw, color=OKABE_ORANGE, label="Enhanced CGL Solver Gap")
     mb3 = ax_b.bar(mx + mw, enh_cert_gap, mw, color=OKABE_BLUE, label="Enhanced CGL Cert Gap vs. SA")
-    for bars in (mb1, mb2, mb3):
-        for bar in bars:
+    for idx in range(len(milp_ds)):
+        for b_idx, bar in enumerate((mb1[idx], mb2[idx], mb3[idx])):
             hv = bar.get_height()
-            ax_b.text(bar.get_x() + bar.get_width() / 2.0, hv + 1.5, f"{hv:.1f}%", ha="center", va="bottom", fontsize=6.4, color=SLATE_DARK)
+            dx = 0.0
+            dy = 1.5
+            if b_idx == 1 and abs(mb2[idx].get_height() - mb3[idx].get_height()) < 5.0:
+                dy = 7.2
+                dx = -0.02
+            elif b_idx == 2 and abs(mb2[idx].get_height() - mb3[idx].get_height()) < 5.0:
+                dx = 0.04
+            ax_b.text(
+                bar.get_x() + bar.get_width() / 2.0 + dx,
+                hv + dy,
+                f"{hv:.1f}%",
+                ha="center",
+                va="bottom",
+                fontsize=6.3,
+                color=SLATE_DARK,
+            )
     ax_b.set_xticks(mx)
     ax_b.set_xticklabels([lbl for _, lbl in milp_ds], fontsize=7.6)
     ax_b.set_ylim(0.0, 134.0)
