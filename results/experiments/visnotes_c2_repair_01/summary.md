@@ -1,5 +1,7 @@
 # C2 Safe Local Shape Repair (`visnotes_c2_repair_01`)
 
+- esa 実験報告: https://vdslab.esa.io/posts/9336
+
 Qu et al. (2017) §4 の 4 原則に基づく 3 制約安全局所形状修復の検証結果。
 
 | Dataset | Faces | Moves | Time (s) | ΔC | K (Before→After) | Worsened | New Cont. | Removed Cont. | Mean Reg (Before→After) | Med Reg (Before→After) | Mean Perim (Before→After) | Med Min Angle (Before→After) |

@@ -2,6 +2,7 @@
 
 ## 1. 実験概要
 - Git commit: `b157a60c3cdaeff47d13b96f0017df1eb28ae23f`
+- esa 実験報告: https://vdslab.esa.io/posts/9335
 - 実行環境: Python `3.11.5`, SciPy `1.17.1` (HiGHS), Shapely `2.1.2`
 - 総実行時間: `669.72s`
 - 比較手法: `legacy_ext_g0`（旧 `EXT`・有効不等式なし・$\gamma=0$）、`ablation_ext_cuts_g025`（`EXT` + 有効不等式 + $\gamma=0.25$）、`enh_cgl_g025_incl`（`CGL` 累積順序変数 + 有効不等式 + Z 反転対称性破壊 + $\gamma=0.25$ `inclusive`）、`enh_cgl_g025_strict`（厳密内部貫通 $m_v < z_f < M_v$）、`enh_cgl_g025_proj4`（`proj35_4dir` 距離バイナリ線形化 $\lambda=1.0$）。
