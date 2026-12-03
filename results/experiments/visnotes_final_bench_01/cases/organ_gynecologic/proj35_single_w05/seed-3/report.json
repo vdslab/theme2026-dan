@@ -1,0 +1,732 @@
+{
+  "backend": "native",
+  "settings": {
+    "method": "anneal",
+    "objective": "hybrid",
+    "alpha": 0.25,
+    "beta": 0.005,
+    "seed": 3,
+    "reg": 1e-05,
+    "max_iterations": 20000,
+    "time_budget": 82.8,
+    "layer_cap": null,
+    "warm_start_extra_layers": 0,
+    "moves": [
+      "move",
+      "kempe",
+      "swap",
+      "shift"
+    ],
+    "optimize_free_edges": true,
+    "gamma": 0.25,
+    "z_align": false,
+    "initial_temperature": null,
+    "target_acceptance": 0.2,
+    "temperature_samples": 64,
+    "warm_start_budget_mode": "even",
+    "warm_start_extra_iterations": null,
+    "warm_start_reheat_ratio": 0.4,
+    "free_update_interval": 100,
+    "move_weights": null,
+    "penetration_mode": "inclusive",
+    "proj_weight": 0.5,
+    "proj_mode": "single"
+  },
+  "quadratic_metric": "l2_scaled_qp",
+  "problem_signature": "87e5d1600c945ed18159b2ed01fd1e176775b7ceda26822686a6bc808bd0133e",
+  "initial_layers": [
+    7,
+    5,
+    3,
+    0,
+    2,
+    3,
+    0,
+    12,
+    5,
+    8,
+    0,
+    5,
+    6,
+    3,
+    8,
+    4,
+    2,
+    0,
+    1,
+    0,
+    13,
+    4,
+    6,
+    1,
+    6,
+    7,
+    1,
+    9,
+    4,
+    2,
+    8,
+    6,
+    7,
+    9,
+    7,
+    8,
+    9,
+    0,
+    10,
+    11,
+    2
+  ],
+  "initial_metrics": {
+    "l1_regularized": 3519.03436,
+    "l1_shared_vertices": 3519.0,
+    "l2_regularized": 20069.21606,
+    "l2_shared_vertices": 20069.0,
+    "l2_scaled_qp": 306.39930962042865,
+    "height_min": 0.0,
+    "height_max": 13.0,
+    "height_range": 13.0,
+    "pillar_length": 361.0,
+    "overlap_violation_count": 0,
+    "order_violation_count": 0,
+    "max_order_violation": 0.0,
+    "used_layer_count": 14,
+    "layer_count": 14,
+    "pillar_square_sum": 3117,
+    "degree_span_square_sum": 21053,
+    "pillar_penetration_count": 39,
+    "strict_interior_penetration_count": 39,
+    "boundary_layer_coincidence_count": 0,
+    "proj35_penalty": 20.0,
+    "top5_constrained_hub_mean_span": 9.0,
+    "constrained_hubs": [
+      {
+        "node_id": 13,
+        "degree": 13,
+        "constrained_degree": 13,
+        "span": 9
+      },
+      {
+        "node_id": 8,
+        "degree": 12,
+        "constrained_degree": 12,
+        "span": 11
+      },
+      {
+        "node_id": 9,
+        "degree": 11,
+        "constrained_degree": 11,
+        "span": 9
+      },
+      {
+        "node_id": 17,
+        "degree": 11,
+        "constrained_degree": 11,
+        "span": 8
+      },
+      {
+        "node_id": 18,
+        "degree": 11,
+        "constrained_degree": 11,
+        "span": 8
+      }
+    ],
+    "proj35_az45_fp": 40
+  },
+  "initial_color_count": 14,
+  "dsatur_upper_bound": 14,
+  "clique_witness": [
+    7,
+    11,
+    12,
+    13,
+    14,
+    17,
+    18,
+    20,
+    21,
+    25,
+    29,
+    36,
+    38,
+    39
+  ],
+  "clique_lower_bound": 14,
+  "coloring_upper_bound": 14,
+  "proven_minimum_layers": 14,
+  "planned_caps": [
+    14
+  ],
+  "stages": [
+    {
+      "cap": 14,
+      "initial_layers": [
+        7,
+        5,
+        3,
+        0,
+        2,
+        3,
+        0,
+        12,
+        5,
+        8,
+        0,
+        5,
+        6,
+        3,
+        8,
+        4,
+        2,
+        0,
+        1,
+        0,
+        13,
+        4,
+        6,
+        1,
+        6,
+        7,
+        1,
+        9,
+        4,
+        2,
+        8,
+        6,
+        7,
+        9,
+        7,
+        8,
+        9,
+        0,
+        10,
+        11,
+        2
+      ],
+      "layers": [
+        1,
+        5,
+        4,
+        7,
+        7,
+        8,
+        6,
+        13,
+        5,
+        4,
+        3,
+        0,
+        1,
+        6,
+        5,
+        7,
+        7,
+        2,
+        3,
+        9,
+        12,
+        8,
+        1,
+        7,
+        6,
+        4,
+        5,
+        6,
+        4,
+        9,
+        6,
+        11,
+        9,
+        10,
+        10,
+        10,
+        7,
+        7,
+        10,
+        11,
+        7
+      ],
+      "iteration_budget": 20000,
+      "termination_reason": "iteration_budget",
+      "optimized_value": 311.2180450594044,
+      "metrics": {
+        "l1_regularized": 2723.0297000000005,
+        "l1_shared_vertices": 2723.0,
+        "l2_regularized": 11847.163979999998,
+        "l2_shared_vertices": 11847.0,
+        "l2_scaled_qp": 180.87218023761756,
+        "height_min": 0.0,
+        "height_max": 13.0,
+        "height_range": 13.0,
+        "pillar_length": 254.0,
+        "overlap_violation_count": 0,
+        "order_violation_count": 0,
+        "max_order_violation": 0.0,
+        "used_layer_count": 14,
+        "layer_count": 14,
+        "pillar_square_sum": 1672,
+        "degree_span_square_sum": 13301,
+        "pillar_penetration_count": 16,
+        "strict_interior_penetration_count": 16,
+        "boundary_layer_coincidence_count": 0,
+        "proj35_penalty": 8.0,
+        "top5_constrained_hub_mean_span": 8.4,
+        "constrained_hubs": [
+          {
+            "node_id": 13,
+            "degree": 13,
+            "constrained_degree": 13,
+            "span": 9
+          },
+          {
+            "node_id": 8,
+            "degree": 12,
+            "constrained_degree": 12,
+            "span": 8
+          },
+          {
+            "node_id": 9,
+            "degree": 11,
+            "constrained_degree": 11,
+            "span": 7
+          },
+          {
+            "node_id": 17,
+            "degree": 11,
+            "constrained_degree": 11,
+            "span": 9
+          },
+          {
+            "node_id": 18,
+            "degree": 11,
+            "constrained_degree": 11,
+            "span": 9
+          }
+        ],
+        "proj35_az45_fp": 16
+      },
+      "iterations": 20000,
+      "free_coordinate_updates": 48,
+      "trajectory": [
+        {
+          "iteration": 0,
+          "elapsed_seconds": 0.037100300026491284,
+          "optimized_value": 467.34982740510713,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 0,
+          "elapsed_seconds": 0.03711330002649128,
+          "optimized_value": 452.91467285596076,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 3,
+          "elapsed_seconds": 0.03754030002649129,
+          "optimized_value": 450.9891114072934,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 11,
+          "elapsed_seconds": 0.037579300026491284,
+          "optimized_value": 446.45855310365465,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 12,
+          "elapsed_seconds": 0.037586300026491284,
+          "optimized_value": 433.6856611888208,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 24,
+          "elapsed_seconds": 0.037627300026491284,
+          "optimized_value": 433.4146265202244,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 70,
+          "elapsed_seconds": 0.037801300026491284,
+          "optimized_value": 421.97764556444105,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 307,
+          "elapsed_seconds": 0.03863830002649128,
+          "optimized_value": 420.0254070979936,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 309,
+          "elapsed_seconds": 0.03864630002649128,
+          "optimized_value": 413.0482806159371,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 315,
+          "elapsed_seconds": 0.03866730002649128,
+          "optimized_value": 412.42232832876846,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 316,
+          "elapsed_seconds": 0.03867230002649128,
+          "optimized_value": 411.51393110250046,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 399,
+          "elapsed_seconds": 0.03895630002649129,
+          "optimized_value": 405.649539696062,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 400,
+          "elapsed_seconds": 0.03896330002649129,
+          "optimized_value": 404.7602400450686,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 401,
+          "elapsed_seconds": 0.038967300026491285,
+          "optimized_value": 399.5770558715851,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 402,
+          "elapsed_seconds": 0.03897230002649128,
+          "optimized_value": 397.88430760516763,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 405,
+          "elapsed_seconds": 0.038981300026491285,
+          "optimized_value": 394.89574421146807,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 409,
+          "elapsed_seconds": 0.03899330002649128,
+          "optimized_value": 394.3803911285767,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 701,
+          "elapsed_seconds": 0.039988300026491286,
+          "optimized_value": 377.1113443165059,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 702,
+          "elapsed_seconds": 0.03999230002649128,
+          "optimized_value": 376.06935444471924,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 707,
+          "elapsed_seconds": 0.04000630002649128,
+          "optimized_value": 367.72775777783886,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 736,
+          "elapsed_seconds": 0.04010330002649128,
+          "optimized_value": 362.2429823115044,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 972,
+          "elapsed_seconds": 0.040925300026491286,
+          "optimized_value": 358.10944218490937,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 1640,
+          "elapsed_seconds": 0.04314230002649128,
+          "optimized_value": 356.8764569421162,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 1940,
+          "elapsed_seconds": 0.044110300026491286,
+          "optimized_value": 355.26203858919513,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 1950,
+          "elapsed_seconds": 0.044150300026491285,
+          "optimized_value": 352.00249846565356,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 2029,
+          "elapsed_seconds": 0.044441300026491284,
+          "optimized_value": 351.07117856128684,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 2286,
+          "elapsed_seconds": 0.04530530002649129,
+          "optimized_value": 343.4376198851301,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 2308,
+          "elapsed_seconds": 0.045385300026491285,
+          "optimized_value": 341.57118298875423,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 3311,
+          "elapsed_seconds": 0.04869930002649128,
+          "optimized_value": 338.7697803212815,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 3322,
+          "elapsed_seconds": 0.04873230002649129,
+          "optimized_value": 338.72397893441547,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 3323,
+          "elapsed_seconds": 0.048736300026491285,
+          "optimized_value": 338.6476297782297,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 3328,
+          "elapsed_seconds": 0.048757300026491285,
+          "optimized_value": 336.8919058262418,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 3358,
+          "elapsed_seconds": 0.04886430002649128,
+          "optimized_value": 336.8766287736526,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 3876,
+          "elapsed_seconds": 0.050588300026491284,
+          "optimized_value": 329.97765754913723,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 4662,
+          "elapsed_seconds": 0.05313930002649128,
+          "optimized_value": 329.2410652181215,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 4678,
+          "elapsed_seconds": 0.053184300026491285,
+          "optimized_value": 326.439533543409,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 4754,
+          "elapsed_seconds": 0.05342230002649129,
+          "optimized_value": 325.2887080497464,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 4801,
+          "elapsed_seconds": 0.05356830002649128,
+          "optimized_value": 323.8936845231007,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 4939,
+          "elapsed_seconds": 0.05399130002649129,
+          "optimized_value": 323.80009694626887,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 4999,
+          "elapsed_seconds": 0.05418130002649128,
+          "optimized_value": 320.4336858513409,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5000,
+          "elapsed_seconds": 0.05418730002649129,
+          "optimized_value": 319.42986509964857,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5308,
+          "elapsed_seconds": 0.05517730002649128,
+          "optimized_value": 319.1035618211853,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5341,
+          "elapsed_seconds": 0.05530230002649128,
+          "optimized_value": 318.9737735151954,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5347,
+          "elapsed_seconds": 0.05531930002649128,
+          "optimized_value": 317.78673973514583,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5459,
+          "elapsed_seconds": 0.055675300026491285,
+          "optimized_value": 316.4852061520423,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5763,
+          "elapsed_seconds": 0.05669130002649128,
+          "optimized_value": 316.33636088134085,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5775,
+          "elapsed_seconds": 0.056730300026491286,
+          "optimized_value": 314.92417175825415,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5793,
+          "elapsed_seconds": 0.056799300026491285,
+          "optimized_value": 314.56729880214107,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5800,
+          "elapsed_seconds": 0.05682930002649128,
+          "optimized_value": 314.21615605753874,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 5893,
+          "elapsed_seconds": 0.05722730002649128,
+          "optimized_value": 313.80775257174787,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 6060,
+          "elapsed_seconds": 0.05780830002649129,
+          "optimized_value": 313.07493511470193,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 6130,
+          "elapsed_seconds": 0.058026300026491284,
+          "optimized_value": 311.96042431931505,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 8245,
+          "elapsed_seconds": 0.06507130002649128,
+          "optimized_value": 311.38598347791304,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 8330,
+          "elapsed_seconds": 0.06537230002649129,
+          "optimized_value": 311.30583105089755,
+          "used_layer_count": 14
+        },
+        {
+          "iteration": 8378,
+          "elapsed_seconds": 0.06552730002649129,
+          "optimized_value": 311.2180450594044,
+          "used_layer_count": 14
+        }
+      ],
+      "moves": {
+        "move": {
+          "attempted": 8011,
+          "evaluated": 7816,
+          "accepted": 535
+        },
+        "kempe": {
+          "attempted": 8035,
+          "evaluated": 8035,
+          "accepted": 635
+        },
+        "swap": {
+          "attempted": 1968,
+          "evaluated": 1968,
+          "accepted": 58
+        },
+        "shift": {
+          "attempted": 1986,
+          "evaluated": 1986,
+          "accepted": 70
+        }
+      },
+      "elapsed_seconds": 0.06636160000925884,
+      "start_temperature": 8.401354278088414
+    }
+  ],
+  "iterations": 20000,
+  "z_inverted": false,
+  "preprocessing_seconds": 0.03690659999847412,
+  "elapsed_seconds": 0.10418530000606552,
+  "termination_reason": "iteration_budget",
+  "optimized_value": 311.2180450594044,
+  "metrics": {
+    "l1_regularized": 2723.0297000000005,
+    "l1_shared_vertices": 2723.0,
+    "l2_regularized": 11847.163979999998,
+    "l2_shared_vertices": 11847.0,
+    "l2_scaled_qp": 180.87218023761756,
+    "height_min": 0.0,
+    "height_max": 13.0,
+    "height_range": 13.0,
+    "pillar_length": 254.0,
+    "overlap_violation_count": 0,
+    "order_violation_count": 0,
+    "max_order_violation": 0.0,
+    "used_layer_count": 14,
+    "layer_count": 14,
+    "pillar_square_sum": 1672,
+    "degree_span_square_sum": 13301,
+    "pillar_penetration_count": 16,
+    "strict_interior_penetration_count": 16,
+    "boundary_layer_coincidence_count": 0,
+    "proj35_penalty": 8.0,
+    "top5_constrained_hub_mean_span": 8.4,
+    "constrained_hubs": [
+      {
+        "node_id": 13,
+        "degree": 13,
+        "constrained_degree": 13,
+        "span": 9
+      },
+      {
+        "node_id": 8,
+        "degree": 12,
+        "constrained_degree": 12,
+        "span": 8
+      },
+      {
+        "node_id": 9,
+        "degree": 11,
+        "constrained_degree": 11,
+        "span": 7
+      },
+      {
+        "node_id": 17,
+        "degree": 11,
+        "constrained_degree": 11,
+        "span": 9
+      },
+      {
+        "node_id": 18,
+        "degree": 11,
+        "constrained_degree": 11,
+        "span": 9
+      }
+    ],
+    "proj35_az45_fp": 16
+  },
+  "input_path": "C:\\Users\\shink\\.gemini\\antigravity\\worktrees\\59c687dc-9f38-46e9-827d-0e66e06d5175\\swarm-bench-runner-736206e4\\experiments\\visnotes_revision_01\\data\\organ_gynecologic.json",
+  "input_sha256": "0d438ca1a45e28e05161ed4083c2b8a54dac383b937cd610f2a5698b5712a8a5"
+}
