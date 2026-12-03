@@ -275,12 +275,22 @@ def project_ortho(x: float, y: float, z: float, az_deg: float = 45.0, el_deg: fl
     return u, v
 
 
-def select_1hop(nodes_by_id: dict[int, dict], edges: list[dict], hub_id: int):
+def select_1hop(
+    nodes_by_id: dict[int, dict],
+    edges: list[dict],
+    hub_id: int,
+    pad_norm: float = 0.02,
+):
     focus_edges = [e for e in edges if hub_id in e["nodes"]]
     if not focus_edges:
         raise ValueError(f"Hub vertex V{hub_id} has no incident hyperedges.")
     focus_ids = {e["id"] for e in focus_edges}
     nbr_verts = {u for e in focus_edges for u in e["nodes"]}
+
+    all_xs = [float(n["x"]) for n in nodes_by_id.values()]
+    all_ys = [float(n["y"]) for n in nodes_by_id.values()]
+    xy_span = max(max(all_xs) - min(all_xs), max(all_ys) - min(all_ys)) or 1.0
+    pad = pad_norm * xy_span
 
     xs = [float(nodes_by_id[u]["x"]) for u in nbr_verts]
     ys = [float(nodes_by_id[u]["y"]) for u in nbr_verts]
@@ -296,7 +306,7 @@ def select_1hop(nodes_by_id: dict[int, dict], edges: list[dict], hub_id: int):
             continue
         exs = [float(nodes_by_id[u]["x"]) for u in e["nodes"]]
         eys = [float(nodes_by_id[u]["y"]) for u in e["nodes"]]
-        if max(exs) >= f_minx - 0.15 and min(exs) <= f_maxx + 0.15 and max(eys) >= f_miny - 0.15 and min(eys) <= f_maxy + 0.15:
+        if max(exs) >= f_minx - pad and min(exs) <= f_maxx + pad and max(eys) >= f_miny - pad and min(eys) <= f_maxy + pad:
             ctx_edges.append(e)
 
     focus_sorted = sorted(focus_edges, key=lambda e: (len(set(e["nodes"])), e["id"]))

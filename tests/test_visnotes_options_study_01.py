@@ -14,10 +14,17 @@ import numpy as np
 from experiments.tree_optimization_comparison_01.review_results import make_geometry
 from experiments.visnotes_metrics import projection_metrics, read_layout_metrics
 from experiments.visnotes_options_study_01.option1_focus_context import (
+    OPTION1_DATASETS,
     _rasterize_groups,
+    compute_subset_penetration,
+    evaluate_counterfactual_1hop,
+    local_overlap_bounds,
     measure_1hop_projection,
+    measure_hub_switch_z_consistency,
     select_1hop_viewer_style,
+    verify_xy_preservation,
 )
+from experiments.visnotes_revision_01.render.generate_fig1_teaser import select_1hop as teaser_select_1hop
 from experiments.visnotes_options_study_01.option2_objective_prototype import (
     Option2Condition,
     ProjectionAwareObjective,
@@ -245,6 +252,135 @@ class OptionsStudyTests(unittest.TestCase):
         self.assertEqual(c["both_overdraw_and_fp_first_lt90"], 35)
         self.assertEqual(c["both_overdraw_and_fp_winning_angles_lt90"], [35, 45])
         self.assertFalse(c["both_overdraw_and_fp_is_monotonic_lt90"])
+
+    def test_generate_fig1_teaser_1hop_matches_viewer_padding_on_dblp_v103(self):
+        _, source_path = DATASETS["dblp_tvcg"]
+        data = json.loads(source_path.read_text(encoding="utf-8"))
+        nodes_by_id = {n["id"]: n for n in data["nodes"]}
+        edges = data["hyperedges"]
+        xs = [float(n["x"]) for n in data["nodes"]]
+        ys = [float(n["y"]) for n in data["nodes"]]
+        xy_span = max(max(xs) - min(xs), max(ys) - min(ys)) or 1.0
+
+        t_focus, t_ctx, t_nbrs, _ = teaser_select_1hop(nodes_by_id, edges, hub_id=103)
+        o_focus_idx, o_ctx_idx, o_nbrs, _ = select_1hop_viewer_style(
+            nodes_by_id, edges, hub_id=103, xy_span=xy_span, pad_norm=0.02,
+        )
+        self.assertEqual([e["id"] for e in t_focus], [edges[i]["id"] for i in o_focus_idx])
+        self.assertEqual([e["id"] for e in t_ctx], [edges[i]["id"] for i in o_ctx_idx])
+        self.assertEqual(t_nbrs, o_nbrs)
+        self.assertEqual(len(t_focus), 12)
+        self.assertEqual(len(t_ctx), 75)
+        self.assertEqual(len(t_focus) + len(t_ctx), 87)
+
+        # Ensure padding scales with xy_span instead of legacy hardcoded 0.15
+        scaled = {
+            "nodes": [{**n, "x": float(n["x"]) * 100.0, "y": float(n["y"]) * 100.0} for n in data["nodes"]],
+            "hyperedges": edges,
+        }
+        s_nodes_by_id = {n["id"]: n for n in scaled["nodes"]}
+        s_focus, s_ctx, _, _ = teaser_select_1hop(s_nodes_by_id, edges, hub_id=103)
+        self.assertEqual([e["id"] for e in s_focus], [e["id"] for e in t_focus])
+        self.assertEqual([e["id"] for e in s_ctx], [e["id"] for e in t_ctx])
+
+    def test_hub_switch_z_consistency_global_vs_independent(self):
+        _, source_path = DATASETS["dblp_tvcg"]
+        geom = make_geometry(source_path, REG)
+        prob = prepare_problem(geom.data, reg=REG)
+        global_levels = [int(z) for z in initial_coloring(prob, "dsatur")]
+
+        hubs = OPTION1_DATASETS["dblp_tvcg"]
+        mm = measure_hub_switch_z_consistency(geom, global_levels, hubs, local_recolor_method="dsatur")
+        summary = mm["summary"]
+        self.assertGreater(summary["overlap_pair_count"], 0)
+        self.assertGreater(summary["context_overlap_pair_count"], 0)
+        self.assertEqual(summary["global_local_exact_z_match_rate"], 1.0)
+        self.assertEqual(summary["global_context_exact_z_match_rate"], 1.0)
+        self.assertEqual(summary["global_pairwise_order_match_rate"], 1.0)
+        self.assertEqual(summary["global_mean_abs_z_shift"], 0.0)
+        self.assertLess(summary["independent_local_mean_z_match_rate"], 1.0)
+        self.assertLess(summary["independent_context_mean_z_match_rate"], 1.0)
+        self.assertGreater(summary["independent_max_abs_z_shift"], 0)
+
+        v103 = next(h for h in mm["hub_stats"] if h["hub_id"] == 103)
+        self.assertEqual(v103["local_edge_count"], 87)
+        self.assertEqual(v103["local_clique_lb"], 10)
+        self.assertEqual(v103["local_dsatur_K"], 10)
+
+        mm_greedy = measure_hub_switch_z_consistency(geom, global_levels, hubs[:3], local_recolor_method="greedy-input")
+        self.assertLess(mm_greedy["summary"]["independent_local_mean_z_match_rate"], 1.0)
+
+    def test_evaluate_counterfactual_1hop_and_xy_preservation(self):
+        _, source_path = DATASETS["organ_urologic"]
+        geom = make_geometry(source_path, REG)
+        proj_ctx = prepare_projection_context(geom)
+        prob = prepare_problem(geom.data, reg=REG)
+
+        greedy_levels = [int(z) for z in initial_coloring(prob, "greedy-input")]
+        dsatur_levels = [int(z) for z in initial_coloring(prob, "dsatur")]
+        cap = max(dsatur_levels) + 1
+        precomp = precompute_dataset_penalties(geom, proj_ctx, cap, include_4dir=True)
+        cond4 = Option2Condition("proj35_4dir", mode="proj35_4dir_fp", weight=1.0, z_align=True)
+        proj4_layout, _, _ = solve_option2_case(
+            geom, prob, precomp, cond4, seed=0, max_iterations=150, time_budget=10.0,
+        )
+        proj4_levels = [int(e["layer"]) for e in proj4_layout["hyperedges"]]
+
+        layouts = {
+            "greedy-input": greedy_levels,
+            "base": dsatur_levels,
+            "proj35_4dir": proj4_levels,
+        }
+        payloads = {
+            name: {
+                "nodes": [dict(n) for n in geom.data["nodes"]],
+                "hyperedges": [{**e, "layer": int(lv[i])} for i, e in enumerate(geom.data["hyperedges"])],
+            }
+            for name, lv in layouts.items()
+        }
+
+        cf = evaluate_counterfactual_1hop(
+            geom,
+            proj_ctx,
+            layouts,
+            hub_id=OPTION1_DATASETS["organ_urologic"][0],
+            switch_hub_ids=OPTION1_DATASETS["organ_urologic"],
+            candidate_payloads=payloads,
+        )
+        self.assertEqual(len(cf["rows"]), 6)
+        for cond in ("greedy-input", "base", "proj35_4dir"):
+            r_full = cf["by_condition_scope"][(cond, "full")]
+            r_1hop = cf["by_condition_scope"][(cond, "1hop")]
+            for r in (r_full, r_1hop):
+                self.assertTrue(r["xy_preserved"])
+                self.assertTrue(r["membership_preserved"])
+                self.assertEqual(r["xy_preservation_pct"], 100.0)
+                self.assertEqual(r["max_xy_deviation"], 0.0)
+                self.assertEqual(r["overlap_violation_count"], 0)
+                self.assertEqual(r["az45_tp"] + r["az45_fp"], r["az45_crossing_pairs"])
+                self.assertGreaterEqual(r["penetration_count"], r["strict_internal_penetration_count"])
+                self.assertGreaterEqual(r["four_dir_max_fp"], r["four_dir_mean_fp"])
+                self.assertEqual(r["context_z_consistency_rate"], 1.0)
+            self.assertEqual(r_1hop["az_details"][45]["focus_fp"], 0)
+            self.assertLess(r_1hop["independent_relayout_z_match_rate"], 1.0)
+
+        # XY perturbation detection
+        perturbed = json.loads(json.dumps(payloads["proj35_4dir"]))
+        perturbed["nodes"][0]["x"] += 0.01
+        xy_bad = verify_xy_preservation(geom, perturbed)
+        self.assertFalse(xy_bad["xy_preserved"])
+        self.assertGreater(xy_bad["max_xy_deviation"], 0.009)
+        self.assertLess(xy_bad["xy_preservation_pct"], 100.0)
+
+        # Strict constraint check rejects overlapping layers
+        if geom.overlaps:
+            a, b = geom.overlaps[0]
+            bad_levels = list(dsatur_levels)
+            bad_levels[b] = bad_levels[a]
+            with self.assertRaisesRegex(ValueError, "overlap constraint violated"):
+                evaluate_counterfactual_1hop(
+                    geom, proj_ctx, {"bad": bad_levels}, hub_id=OPTION1_DATASETS["organ_urologic"][0],
+                )
 
 
 if __name__ == "__main__":
