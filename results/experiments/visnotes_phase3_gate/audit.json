@@ -1,0 +1,652 @@
+{
+  "experiment_id": "visnotes_phase3_gate",
+  "generated_utc": "2026-12-03T07:19:56.664126+00:00",
+  "plan_reference": "research_plan_revision.md §4.2 (2026-12-14 Go/No-Go Gate)",
+  "overall_decision": "GO_FOR_PHASE4_PENDING_PDF_AND_VIDEO",
+  "core_technical_criteria_1_to_4_passed": true,
+  "criterion_5_engineering_and_figures_passed": true,
+  "criterion_5_phase4_deliverables_passed": false,
+  "summary": "Criteria 1-4 and Criterion 5 engineering/viewer/figures/counterfactual checks PASS; Criterion 5 Phase 4 deliverables (6p PDF & 1-min video) remain pending until paper-writer and video-maker complete.",
+  "criteria": [
+    {
+      "id": "criterion_1_c1_cpp",
+      "title": "C1-C++ 達成（CSR 差分・STRtree・実用速度・max_dir FP 削減・TP/FP 分離統計）",
+      "status": "PASS",
+      "checks": {
+        "cpp_csr_proj_implemented": true,
+        "python_strtree_and_180deg_folding_implemented": true,
+        "all_compact_cases_used_native_backend": true,
+        "cleaned_masuta_search_le_2s": true,
+        "cleaned_masuta_max_dir_reduced": true,
+        "cross_dataset_max_dir_reduced": true,
+        "all_344_cases_have_tp_fp_and_4dir_stats": true,
+        "bench_report_outputs_tp_fp_and_4dir_tables": true
+      },
+      "metrics": {
+        "compact_case_count": 335,
+        "native_backend_case_count": 335,
+        "cases_with_tp_fp_and_4dir_stats": 344,
+        "cleaned_masuta_separated": {
+          "search_elapsed_median_s": 0.8581003999570385,
+          "preprocessing_median_s": 1.3984205999877304,
+          "wall_median_s": 4.188000000023749,
+          "base_3d_mean_fp": 1173.75,
+          "proj35_4dir_w10_mean_fp": 1107.75,
+          "base_3d_max_dir_fp": 1337.0,
+          "proj35_4dir_w10_max_dir_fp": 1244.0
+        },
+        "cross_dataset_nonzero_fp_count": 12,
+        "cross_dataset_nonzero_mean_fp_ratio_median": 0.9050153065377553,
+        "cross_dataset_nonzero_max_dir_fp_ratio_median": 0.893091859596714,
+        "cross_dataset_ge5_fp_count": 11,
+        "cross_dataset_ge5_mean_fp_ratio_median": 0.9158405399704703,
+        "cross_dataset_ge5_max_dir_fp_ratio_median": 0.9,
+        "per_input_base_vs_w10": [
+          {
+            "input": "cleaned_masuta_separated",
+            "base_mean_fp": 1173.75,
+            "w10_mean_fp": 1107.75,
+            "mean_fp_ratio": 0.9437699680511182,
+            "base_max_dir_fp": 1337.0,
+            "w10_max_dir_fp": 1244.0,
+            "max_dir_fp_ratio": 0.9304412864622289,
+            "base_P_z": 1371.0,
+            "w10_P_z": 1321.0,
+            "w10_search_median_s": 0.8581003999570385
+          },
+          {
+            "input": "organ_hematolymphoid",
+            "base_mean_fp": 7.75,
+            "w10_mean_fp": 7.5,
+            "mean_fp_ratio": 0.967741935483871,
+            "base_max_dir_fp": 10.0,
+            "w10_max_dir_fp": 9.0,
+            "max_dir_fp_ratio": 0.9,
+            "base_P_z": 2.0,
+            "w10_P_z": 2.0,
+            "w10_search_median_s": 0.05003809998743236
+          },
+          {
+            "input": "organ_urologic",
+            "base_mean_fp": 42.5,
+            "w10_mean_fp": 41.25,
+            "mean_fp_ratio": 0.9705882352941176,
+            "base_max_dir_fp": 49.0,
+            "w10_max_dir_fp": 49.0,
+            "max_dir_fp_ratio": 1.0,
+            "base_P_z": 13.0,
+            "w10_P_z": 13.0,
+            "w10_search_median_s": 0.06963689997792244
+          },
+          {
+            "input": "organ_gynecologic",
+            "base_mean_fp": 43.0,
+            "w10_mean_fp": 41.75,
+            "mean_fp_ratio": 0.9709302325581395,
+            "base_max_dir_fp": 53.0,
+            "w10_max_dir_fp": 55.0,
+            "max_dir_fp_ratio": 1.0377358490566038,
+            "base_P_z": 13.0,
+            "w10_P_z": 14.0,
+            "w10_search_median_s": 0.0762877999804914
+          },
+          {
+            "input": "dblp_tvcg",
+            "base_mean_fp": 679.0,
+            "w10_mean_fp": 604.0,
+            "mean_fp_ratio": 0.8895434462444771,
+            "base_max_dir_fp": 720.0,
+            "w10_max_dir_fp": 629.0,
+            "max_dir_fp_ratio": 0.8736111111111111,
+            "base_P_z": 19.0,
+            "w10_P_z": 19.0,
+            "w10_search_median_s": 0.2463153999997303
+          },
+          {
+            "input": "dblp_tpami",
+            "base_mean_fp": 0.0,
+            "w10_mean_fp": 0.0,
+            "mean_fp_ratio": null,
+            "base_max_dir_fp": 0.0,
+            "w10_max_dir_fp": 0.0,
+            "max_dir_fp_ratio": null,
+            "base_P_z": 0.0,
+            "w10_P_z": 0.0,
+            "w10_search_median_s": 0.08335560001432896
+          },
+          {
+            "input": "marseille_fixed",
+            "base_mean_fp": 649.75,
+            "w10_mean_fp": 581.0,
+            "mean_fp_ratio": 0.8941900731050404,
+            "base_max_dir_fp": 762.0,
+            "w10_max_dir_fp": 636.0,
+            "max_dir_fp_ratio": 0.8346456692913385,
+            "base_P_z": 0.0,
+            "w10_P_z": 0.0,
+            "w10_search_median_s": 0.12943970004562289
+          },
+          {
+            "input": "dblp_tor_2020",
+            "base_mean_fp": 2.5,
+            "w10_mean_fp": 1.75,
+            "mean_fp_ratio": 0.7,
+            "base_max_dir_fp": 5.0,
+            "w10_max_dir_fp": 3.0,
+            "max_dir_fp_ratio": 0.6,
+            "base_P_z": 0.0,
+            "w10_P_z": 0.0,
+            "w10_search_median_s": 0.09600510000018403
+          },
+          {
+            "input": "dblp_thms_2023",
+            "base_mean_fp": 481.0,
+            "w10_mean_fp": 376.75,
+            "mean_fp_ratio": 0.7832640332640333,
+            "base_max_dir_fp": 574.0,
+            "w10_max_dir_fp": 450.0,
+            "max_dir_fp_ratio": 0.7839721254355401,
+            "base_P_z": 14.0,
+            "w10_P_z": 11.0,
+            "w10_search_median_s": 0.4026058000163175
+          },
+          {
+            "input": "dblp_tpami_2020",
+            "base_mean_fp": 12490.5,
+            "w10_mean_fp": 11079.0,
+            "mean_fp_ratio": 0.8869941155278012,
+            "base_max_dir_fp": 13390.0,
+            "w10_max_dir_fp": 11866.0,
+            "max_dir_fp_ratio": 0.886183719193428,
+            "base_P_z": 1097.0,
+            "w10_P_z": 978.0,
+            "w10_search_median_s": 10.09271009999793
+          },
+          {
+            "input": "original",
+            "base_mean_fp": 1265.25,
+            "w10_mean_fp": 1180.75,
+            "mean_fp_ratio": 0.9332147796878087,
+            "base_max_dir_fp": 1391.0,
+            "w10_max_dir_fp": 1358.0,
+            "max_dir_fp_ratio": 0.9762760603882099,
+            "base_P_z": 1395.0,
+            "w10_P_z": 1384.0,
+            "w10_search_median_s": 1.0604483000352047
+          },
+          {
+            "input": "dblp_tvcg_c2_repaired",
+            "base_mean_fp": 769.75,
+            "w10_mean_fp": 673.25,
+            "mean_fp_ratio": 0.8746346216303995,
+            "base_max_dir_fp": 807.0,
+            "w10_max_dir_fp": 709.0,
+            "max_dir_fp_ratio": 0.8785625774473358,
+            "base_P_z": 17.0,
+            "w10_P_z": 17.0,
+            "w10_search_median_s": 0.28225229994859546
+          },
+          {
+            "input": "cleaned_masuta_separated_c2_repaired",
+            "base_mean_fp": 1185.25,
+            "w10_mean_fp": 1085.5,
+            "mean_fp_ratio": 0.9158405399704703,
+            "base_max_dir_fp": 1333.0,
+            "w10_max_dir_fp": 1258.0,
+            "max_dir_fp_ratio": 0.9437359339834959,
+            "base_P_z": 1366.0,
+            "w10_P_z": 1350.0,
+            "w10_search_median_s": 0.8964891000068747
+          }
+        ]
+      },
+      "evidence_paths": [
+        "native/compact_search.cpp",
+        "solve_layers_compact.py",
+        "results/experiments/visnotes_final_bench_01/summary.json",
+        "results/experiments/visnotes_final_bench_01/report.md"
+      ]
+    },
+    {
+      "id": "criterion_2_milp_exact",
+      "title": "MILP 強化達成（P(z) 線形化・有効不等式・root LP 非零化・gap <= 30%）",
+      "status": "PASS",
+      "checks": {
+        "visnotes_exact_has_cgl_penetration_and_clique_cuts": true,
+        "small_instances_exact_optimal_with_proj4": true,
+        "hematolymphoid_root_lp_nonzero_and_solver_and_cert_gap_le_30pct": true,
+        "urologic_and_gynecologic_cert_gap_le_30pct_within_90s": true,
+        "dblp_tpami_solver_and_cert_gap_le_5pct": true
+      },
+      "metrics": {
+        "total_probe_rows": 17,
+        "rows": [
+          {
+            "dataset": "four-path",
+            "E": 4,
+            "condition": "enh_cgl_g025_p4",
+            "root_lp_bound": 3.0000099998500023,
+            "lower_bound": 3.0000099998500023,
+            "milp_primal_ub": 3.0000099998500023,
+            "best_known_ub": 3.0000099998500023,
+            "solver_relative_gap": 0.0,
+            "certified_gap_vs_best_ub": 0.0,
+            "elapsed_seconds": 0.008130399975925684
+          },
+          {
+            "dataset": "five-cycle",
+            "E": 5,
+            "condition": "enh_cgl_g025_p4",
+            "root_lp_bound": 1.625,
+            "lower_bound": 3.749999999999992,
+            "milp_primal_ub": 3.75,
+            "best_known_ub": 3.75,
+            "solver_relative_gap": 0.0,
+            "certified_gap_vs_best_ub": 2.1316282072803005e-15,
+            "elapsed_seconds": 0.0860507000470534
+          },
+          {
+            "dataset": "six-mixed",
+            "E": 6,
+            "condition": "enh_cgl_g025_p4",
+            "root_lp_bound": 7.1666847219213015,
+            "lower_bound": 7.666692221796303,
+            "milp_primal_ub": 7.666692221796303,
+            "best_known_ub": 7.666692221796303,
+            "solver_relative_gap": 0.0,
+            "certified_gap_vs_best_ub": 0.0,
+            "elapsed_seconds": 0.030413300031796098
+          },
+          {
+            "dataset": "organ_hematolymphoid",
+            "E": 24,
+            "condition": "legacy_ext_g0",
+            "root_lp_bound": 0.0005839519266401975,
+            "lower_bound": 2.914029446836928,
+            "milp_primal_ub": 127.1106149367275,
+            "best_known_ub": 97.31406811353877,
+            "solver_relative_gap": 0.977074939647957,
+            "certified_gap_vs_best_ub": 0.9700554143575926,
+            "elapsed_seconds": 20.03050449996954
+          },
+          {
+            "dataset": "organ_hematolymphoid",
+            "E": 24,
+            "condition": "ablation_ext_cuts_g025",
+            "root_lp_bound": 78.72896090292434,
+            "lower_bound": 79.3030866349299,
+            "milp_primal_ub": 108.19778752335895,
+            "best_known_ub": 97.81406811353877,
+            "solver_relative_gap": 0.2670578960637785,
+            "certified_gap_vs_best_ub": 0.189246616929602,
+            "elapsed_seconds": 30.03984219999984
+          },
+          {
+            "dataset": "organ_hematolymphoid",
+            "E": 24,
+            "condition": "enh_cgl_g025_incl",
+            "root_lp_bound": 78.72896090292434,
+            "lower_bound": 80.98441981992781,
+            "milp_primal_ub": 102.98271856365966,
+            "best_known_ub": 97.81406811353877,
+            "solver_relative_gap": 0.2136151759327156,
+            "certified_gap_vs_best_ub": 0.1720575436457234,
+            "elapsed_seconds": 90.03290270001162
+          },
+          {
+            "dataset": "organ_hematolymphoid",
+            "E": 24,
+            "condition": "enh_cgl_g025_strict",
+            "root_lp_bound": 78.57370922721277,
+            "lower_bound": 79.08502915021401,
+            "milp_primal_ub": 106.8780468668514,
+            "best_known_ub": 97.81406811353877,
+            "solver_relative_gap": 0.2600475829126534,
+            "certified_gap_vs_best_ub": 0.1914759228865199,
+            "elapsed_seconds": 45.02123259997461
+          },
+          {
+            "dataset": "organ_hematolymphoid",
+            "E": 24,
+            "condition": "enh_cgl_g025_proj4",
+            "root_lp_bound": 84.47896090292434,
+            "lower_bound": 85.27410411297758,
+            "milp_primal_ub": 122.35480245227251,
+            "best_known_ub": 105.31406811353877,
+            "solver_relative_gap": 0.3030615277203047,
+            "certified_gap_vs_best_ub": 0.19028762595094287,
+            "elapsed_seconds": 45.06417510000756
+          },
+          {
+            "dataset": "organ_urologic",
+            "E": 31,
+            "condition": "legacy_ext_g0",
+            "root_lp_bound": 0.0014125558077226544,
+            "lower_bound": 4.301388832958102,
+            "milp_primal_ub": 253.83565035737675,
+            "best_known_ub": 186.9332078053373,
+            "solver_relative_gap": 0.9830545110091099,
+            "certified_gap_vs_best_ub": 0.9769897019183592,
+            "elapsed_seconds": 20.043331500026397
+          },
+          {
+            "dataset": "organ_urologic",
+            "E": 31,
+            "condition": "enh_cgl_g025_incl",
+            "root_lp_bound": 132.03214109619955,
+            "lower_bound": 133.17061949095333,
+            "milp_primal_ub": 206.70759954536751,
+            "best_known_ub": 190.23807565338177,
+            "solver_relative_gap": 0.35575723749844607,
+            "certified_gap_vs_best_ub": 0.29997914963357114,
+            "elapsed_seconds": 90.03294149995781
+          },
+          {
+            "dataset": "organ_urologic",
+            "E": 31,
+            "condition": "enh_cgl_g025_strict",
+            "root_lp_bound": 131.66208282572595,
+            "lower_bound": 132.9742022610226,
+            "milp_primal_ub": 232.37222156504305,
+            "best_known_ub": 190.23807565338177,
+            "solver_relative_gap": 0.4277563119658803,
+            "certified_gap_vs_best_ub": 0.3010116307983228,
+            "elapsed_seconds": 45.03408240003046
+          },
+          {
+            "dataset": "organ_urologic",
+            "E": 31,
+            "condition": "enh_cgl_g025_proj4",
+            "root_lp_bound": 162.2857752916983,
+            "lower_bound": 163.51482774272827,
+            "milp_primal_ub": 261.4637509253015,
+            "best_known_ub": 231.48807565338177,
+            "solver_relative_gap": 0.3746202372132777,
+            "certified_gap_vs_best_ub": 0.29363606621549315,
+            "elapsed_seconds": 30.071916899993084
+          },
+          {
+            "dataset": "organ_gynecologic",
+            "E": 41,
+            "condition": "legacy_ext_g0",
+            "root_lp_bound": 0.0032703335256991407,
+            "lower_bound": 6.74134052222925,
+            "milp_primal_ub": 614.4210703936782,
+            "best_known_ub": 291.02724800840303,
+            "solver_relative_gap": 0.9945010097197298,
+            "certified_gap_vs_best_ub": 0.9768360503411193,
+            "elapsed_seconds": 20.044704800006002
+          },
+          {
+            "dataset": "organ_gynecologic",
+            "E": 41,
+            "condition": "enh_cgl_g025_incl",
+            "root_lp_bound": 214.2451351800074,
+            "lower_bound": 214.41059067676412,
+            "milp_primal_ub": 427.4832497458023,
+            "best_known_ub": 296.7849939389498,
+            "solver_relative_gap": 0.4984384510205479,
+            "certified_gap_vs_best_ub": 0.27755582305192467,
+            "elapsed_seconds": 60.056534399976954
+          },
+          {
+            "dataset": "dblp_tpami",
+            "E": 126,
+            "condition": "legacy_ext_g0",
+            "root_lp_bound": 0.0,
+            "lower_bound": 0.0,
+            "milp_primal_ub": null,
+            "best_known_ub": 22.938319193812983,
+            "solver_relative_gap": null,
+            "certified_gap_vs_best_ub": 1.0,
+            "elapsed_seconds": 20.04459649999626
+          },
+          {
+            "dataset": "dblp_tpami",
+            "E": 126,
+            "condition": "enh_cgl_g025_incl",
+            "root_lp_bound": 22.284527450980374,
+            "lower_bound": 22.589922370090157,
+            "milp_primal_ub": 23.125804546519802,
+            "best_known_ub": 22.938319193812983,
+            "solver_relative_gap": 0.023172635493313064,
+            "certified_gap_vs_best_ub": 0.015188419900303642,
+            "elapsed_seconds": 60.07941619999474
+          },
+          {
+            "dataset": "dblp_tpami",
+            "E": 126,
+            "condition": "enh_cgl_g025_proj4",
+            "root_lp_bound": 22.284527450980374,
+            "lower_bound": 22.574999638908444,
+            "milp_primal_ub": 27.9069228966487,
+            "best_known_ub": 22.938319193812983,
+            "solver_relative_gap": 0.19106095206148865,
+            "certified_gap_vs_best_ub": 0.01583897895197722,
+            "elapsed_seconds": 45.07827769999858
+          }
+        ]
+      },
+      "evidence_paths": [
+        "experiments/visnotes_exact.py",
+        "results/experiments/visnotes_milp_probe_01/summary.json"
+      ]
+    },
+    {
+      "id": "criterion_3_public_freeze_and_bench",
+      "title": "公開データ凍結・計測完了（dblp_tvcg＋新規公開 3 件凍結・STRtree・全 344 件完走）",
+      "status": "PASS",
+      "checks": {
+        "required_public_datasets_present": true,
+        "new_hgpolyvis_datasets_frozen_verbatim_with_strtree_speedup": true,
+        "all_13_input_sha256_match_disk": true,
+        "benchmark_complete_and_sources_unchanged": true,
+        "all_344_cases_verified_with_zero_violations": true
+      },
+      "metrics": {
+        "manifest_input_count": 13,
+        "input_sha256_verified_count": 13,
+        "total_cases": 344,
+        "verified_cases": 344,
+        "elapsed_seconds": 2086.6560000000172,
+        "max_overlap_violation_count": 0,
+        "max_order_violation_count": 0,
+        "hgpolyvis_frozen_datasets": [
+          {
+            "dataset": "dblp_tor_2020.json",
+            "hyperedge_count": 232,
+            "vertex_count": 527,
+            "overlap_count": 28,
+            "xy_freeze_policy": "published_2d_coordinates_frozen_verbatim",
+            "sha256_match": true,
+            "strtree_seconds": 0.03941330005181953,
+            "bruteforce_seconds": 0.09370300004957244,
+            "speedup_vs_bruteforce": 2.3774461901534325
+          },
+          {
+            "dataset": "dblp_thms_2023.json",
+            "hyperedge_count": 635,
+            "vertex_count": 1754,
+            "overlap_count": 1164,
+            "xy_freeze_policy": "published_2d_coordinates_frozen_verbatim",
+            "sha256_match": true,
+            "strtree_seconds": 0.18928549997508526,
+            "bruteforce_seconds": 1.2472554999985732,
+            "speedup_vs_bruteforce": 6.58928180004672
+          },
+          {
+            "dataset": "dblp_tpami_2020.json",
+            "hyperedge_count": 947,
+            "vertex_count": 2054,
+            "overlap_count": 21127,
+            "xy_freeze_policy": "published_2d_coordinates_frozen_verbatim",
+            "sha256_match": true,
+            "strtree_seconds": 1.5139265000470914,
+            "bruteforce_seconds": 4.2012557000271045,
+            "speedup_vs_bruteforce": 2.7750724357466643
+          }
+        ]
+      },
+      "evidence_paths": [
+        "experiments/visnotes_revision_01/data/hgpolyvis_benchmarks_summary.json",
+        "results/experiments/visnotes_final_bench_01/manifest.json",
+        "results/experiments/visnotes_final_bench_01/summary.json"
+      ]
+    },
+    {
+      "id": "criterion_4_c2_safety",
+      "title": "C2 安全性実証完了（退化点分離＋3 制約修復で ΔC=0, ΔK=0, 悪化面=0, 新規包含=0）",
+      "status": "PASS",
+      "checks": {
+        "all_cases_passed_flag_true": true,
+        "all_4_targets_present": true,
+        "all_4_targets_satisfy_3_constraints_and_separation": true,
+        "repaired_layout_sha256_match_disk": true,
+        "repaired_inputs_verified_in_final_bench": true
+      },
+      "metrics": {
+        "targets": [
+          {
+            "dataset": "cleaned_masuta_separated",
+            "passed": true,
+            "c_added": 0,
+            "c_removed": 0,
+            "k_before": 40,
+            "k_after": 40,
+            "coloring_conflicts": 0,
+            "worsened_faces": 0,
+            "improved_faces": 115,
+            "added_nonmember_containments": 0,
+            "removed_nonmember_containments": 70,
+            "min_node_dist_before": 9.999999999999979e-05,
+            "min_node_dist_after": 9.999999999999979e-05,
+            "output_sha256_match": true
+          },
+          {
+            "dataset": "cleaned_masuta",
+            "passed": true,
+            "c_added": 0,
+            "c_removed": 0,
+            "k_before": 40,
+            "k_after": 40,
+            "coloring_conflicts": 0,
+            "worsened_faces": 0,
+            "improved_faces": 115,
+            "added_nonmember_containments": 0,
+            "removed_nonmember_containments": 62,
+            "min_node_dist_before": 0.0,
+            "min_node_dist_after": 9.999999999999979e-05,
+            "output_sha256_match": true
+          },
+          {
+            "dataset": "dblp_tvcg",
+            "passed": true,
+            "c_added": 0,
+            "c_removed": 0,
+            "k_before": 10,
+            "k_after": 10,
+            "coloring_conflicts": 0,
+            "worsened_faces": 0,
+            "improved_faces": 351,
+            "added_nonmember_containments": 0,
+            "removed_nonmember_containments": 89,
+            "min_node_dist_before": 0.29042751514860815,
+            "min_node_dist_after": 0.001850645432572477,
+            "output_sha256_match": true
+          },
+          {
+            "dataset": "original",
+            "passed": true,
+            "c_added": 0,
+            "c_removed": 0,
+            "k_before": 39,
+            "k_after": 39,
+            "coloring_conflicts": 0,
+            "worsened_faces": 0,
+            "improved_faces": 121,
+            "added_nonmember_containments": 0,
+            "removed_nonmember_containments": 59,
+            "min_node_dist_before": 0.0,
+            "min_node_dist_after": 0.00010000000000021103,
+            "output_sha256_match": true
+          }
+        ],
+        "final_bench_c2_repaired": {
+          "dblp_tvcg_c2_repaired_K": 10.0,
+          "dblp_tvcg_c2_repaired_w10_max_dir_fp": 709.0,
+          "cleaned_masuta_separated_c2_repaired_K": 40.0,
+          "cleaned_masuta_separated_c2_repaired_w10_max_dir_fp": 1258.0
+        }
+      },
+      "evidence_paths": [
+        "results/experiments/visnotes_c2_repair_01/summary.json",
+        "results/experiments/visnotes_final_bench_01/summary.json"
+      ]
+    },
+    {
+      "id": "criterion_5_c3_consistency",
+      "title": "C3 整合完了（pad=0.02 統一・Three.js 同梱・1-hop 反実仮想比較・6p PDF & 1分動画確認）",
+      "status": "PENDING_PHASE4_DELIVERABLES",
+      "engineering_and_figures_status": "PASS",
+      "phase4_deliverables_status": "PENDING",
+      "checks": {
+        "pad_002_xy_span_unified": true,
+        "dblp_tvcg_1hop_87_edges_consistent": true,
+        "viewer_offline_no_external_urls": true,
+        "viewer_importmap_points_to_vendor_three": true,
+        "vendor_three_bundle_complete": true,
+        "c3_counterfactual_xy100_and_mental_map_verified": true,
+        "paper_figures_1_to_5_and_viewer_screenshots_exist": true,
+        "six_page_paper_pdf_present": false,
+        "one_minute_supplemental_video_present": false
+      },
+      "metrics": {
+        "three_version": "0.180.0",
+        "dblp_tvcg_hub103_local_edges": 87,
+        "dblp_tvcg_mental_map_w10": {
+          "pair_count": 15,
+          "overlap_pair_count": 15,
+          "context_overlap_pair_count": 15,
+          "global_local_exact_z_match_rate": 1.0,
+          "global_context_exact_z_match_rate": 1.0,
+          "global_pairwise_order_match_rate": 1.0,
+          "global_mean_abs_z_shift": 0.0,
+          "global_max_abs_z_shift": 0,
+          "independent_local_mean_z_match_rate": 0.4375020415206787,
+          "independent_local_weighted_z_match_rate": 0.6198910081743869,
+          "independent_context_mean_z_match_rate": 0.4348610022889846,
+          "independent_context_weighted_z_match_rate": 0.5986159169550173,
+          "independent_pairwise_order_match_rate": 0.7497986923052147,
+          "independent_mean_abs_z_shift": 0.8256130790190735,
+          "independent_max_abs_z_shift": 5
+        },
+        "cleaned_masuta_separated_mental_map_w10": {
+          "pair_count": 10,
+          "overlap_pair_count": 10,
+          "context_overlap_pair_count": 10,
+          "global_local_exact_z_match_rate": 1.0,
+          "global_context_exact_z_match_rate": 1.0,
+          "global_pairwise_order_match_rate": 1.0,
+          "global_mean_abs_z_shift": 0.0,
+          "global_max_abs_z_shift": 0,
+          "independent_local_mean_z_match_rate": 0.7661853094419651,
+          "independent_local_weighted_z_match_rate": 0.7775503241214603,
+          "independent_context_mean_z_match_rate": 0.7890425731329556,
+          "independent_context_weighted_z_match_rate": 0.800390625,
+          "independent_pairwise_order_match_rate": 0.974676251668776,
+          "independent_mean_abs_z_shift": 0.5134766291368134,
+          "independent_max_abs_z_shift": 34
+        },
+        "paper_pdf_path": null,
+        "supplemental_video_path": null
+      },
+      "evidence_paths": [
+        "viewer_visnotes.html",
+        "viewer_visnotes.js",
+        "vendor/three/package.json",
+        "results/experiments/visnotes_final_bench_01/c3_counterfactual.json",
+        "results/experiments/visnotes_final_bench_01/figures/"
+      ]
+    }
+  ]
+}
