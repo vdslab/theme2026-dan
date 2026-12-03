@@ -49,3 +49,62 @@ class NativeCompactSearchTests(unittest.TestCase):
             factory.return_value.randrange.side_effect = KeyboardInterrupt
             with self.assertRaises(KeyboardInterrupt):
                 solve(shared_vertex_path(), Config(max_iterations=10), backend="native")
+
+    def test_proj35_4dir_and_single_match_reference_python_and_native(self):
+        data = shared_vertex_path()
+        for proj_mode, z_align in (("4dir", True), ("single", False)):
+            for pw in (0.5, 1.0):
+                with self.subTest(proj_mode=proj_mode, proj_weight=pw):
+                    cfg = Config(
+                        gamma=0.25,
+                        proj_weight=pw,
+                        proj_mode=proj_mode,
+                        max_iterations=300,
+                        seed=11,
+                        warm_start_extra_layers=1,
+                        z_align=z_align,
+                    )
+                    layout_n, rep_n = solve(data, cfg, backend="native")
+                    layout_p, rep_p = solve(data, cfg, backend="python")
+                    self.assertEqual(layout_n, layout_p)
+                    self.assertEqual(rep_n["metrics"], rep_p["metrics"])
+                    self.assertAlmostEqual(rep_n["optimized_value"], rep_p["optimized_value"], places=10)
+                    self.assertEqual(rep_n["metrics"]["overlap_violation_count"], 0)
+
+    def test_penetration_mode_strict_matches_native_and_python(self):
+        data = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 4.0, "y": 0.0},
+                {"id": 2, "x": 4.0, "y": 4.0},
+                {"id": 3, "x": 0.0, "y": 4.0},
+                {"id": 4, "x": 2.0, "y": 2.0},
+                {"id": 5, "x": 1.5, "y": 5.0},
+                {"id": 6, "x": 2.5, "y": 5.0},
+                {"id": 7, "x": 1.0, "y": 1.0},
+            ],
+            "hyperedges": [
+                {"id": 0, "nodes": [0, 1, 2, 3]},
+                {"id": 1, "nodes": [4, 5, 6]},
+                {"id": 2, "nodes": [4, 7]},
+            ],
+        }
+        for mode in ("inclusive", "strict"):
+            cfg = Config(
+                gamma=1.5,
+                penetration_mode=mode,
+                proj_weight=0.5,
+                proj_mode="4dir",
+                max_iterations=250,
+                seed=5,
+            )
+            out_n, rep_n = solve(data, cfg, backend="native")
+            out_p, rep_p = solve(data, cfg, backend="python")
+            self.assertEqual(out_n, out_p)
+            self.assertEqual(rep_n["metrics"], rep_p["metrics"])
+            self.assertAlmostEqual(rep_n["optimized_value"], rep_p["optimized_value"], places=10)
+            m = rep_n["metrics"]
+            self.assertEqual(
+                m["pillar_penetration_count"],
+                m["strict_interior_penetration_count"] + m["boundary_layer_coincidence_count"],
+            )
