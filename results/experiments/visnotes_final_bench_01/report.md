@@ -7,6 +7,7 @@
 ## 2. 実験条件・入力・再現コマンド
 
 - **Git コミット**: `87a39ab331801aef8904278b594f724d5ab8cd79`
+- **esa 実験報告**: https://vdslab.esa.io/posts/9337
 - **実行環境**: Python `3.11.5`, NumPy `2.4.6`, SciPy `1.17.1`, Shapely `2.1.2` (GEOS `3.13.1`)
 - **スレッド制限**: `{'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1', 'BLIS_NUM_THREADS': '1', 'NUMEXPR_NUM_THREADS': '1'}`（逐次実行）
 - **共通設定**: `reg = 1e-05`, `max_iterations = 20000`, `default_case_budget = 90.0s`, `total_budget = 3600.0s`, `smoke = False`
