@@ -14,6 +14,7 @@ import numpy as np
 from experiments.tree_optimization_comparison_01.review_results import make_geometry
 from experiments.visnotes_metrics import projection_metrics, read_layout_metrics
 from experiments.visnotes_options_study_01.option1_focus_context import (
+    _rasterize_groups,
     measure_1hop_projection,
     select_1hop_viewer_style,
 )
@@ -21,11 +22,18 @@ from experiments.visnotes_options_study_01.option2_objective_prototype import (
     Option2Condition,
     ProjectionAwareObjective,
     precompute_dataset_penalties,
+    projected_fp_by_azimuth,
     solve_option2_case,
 )
 from experiments.visnotes_options_study_01.option3_angle_spacing_sweep import (
+    compute_critical_thresholds,
     projected_crossing_counts_with_spacing,
     projection_metrics_with_spacing,
+)
+from experiments.visnotes_options_study_01.run_experiment import (
+    BENCH_SUMMARY,
+    build_report,
+    generate_figures,
 )
 from experiments.visnotes_revision_bench_01.run_experiment import (
     DATASETS,
@@ -33,7 +41,7 @@ from experiments.visnotes_revision_bench_01.run_experiment import (
     prepare_projection_context,
     projected_crossing_counts,
 )
-from solve_layers_compact import Config, initial_coloring
+from solve_layers_compact import Config, ShiftCosts, initial_coloring, search_stage
 from solve_layers_tree import prepare_problem
 
 
@@ -88,9 +96,15 @@ class OptionsStudyTests(unittest.TestCase):
         self.assertEqual(res["hub_span"], 2)
         self.assertEqual(
             res["union_crossing_pairs"],
-            res["focus_crossing_pairs"] + res["fc_cross_crossing_pairs"],
+            res["focus_crossing_pairs"] + res["fc_cross_crossing_pairs"] + res["context_crossing_pairs"],
         )
         self.assertGreaterEqual(res["zoomed_union_overdraw_px"], res["zoomed_focus_overdraw_px"])
+
+    def test_option1_rasterize_90deg_zero_pillar_height(self):
+        from shapely.geometry import Polygon
+        poly = Polygon([(0.0, 0.0), (1.0, 0.0), (0.5, 1.0)])
+        res90 = _rasterize_groups([(poly, True)], (0.5, 0.5), 1.0, 1.0, [0], [0], 45.0, 90.0, 1.0)
+        self.assertEqual(res90["height_in_pixels"], 0.0)
 
     def test_option2_coordinate_and_component_deltas_match_exact_value(self):
         _, source_path = DATASETS["organ_hematolymphoid"]
@@ -99,18 +113,19 @@ class OptionsStudyTests(unittest.TestCase):
         prob = prepare_problem(geom.data, reg=REG)
         init = initial_coloring(prob, "anneal")
         cap = int(init.max()) + 1
-        precomp = precompute_dataset_penalties(geom, proj_ctx, cap)
+        precomp = precompute_dataset_penalties(geom, proj_ctx, cap, include_4dir=True)
 
         for cond in (
             Option2Condition("sep", mode="sep_ov2d", weight=1.0, sep_target=2),
             Option2Condition("prox", mode="sep_prox03", weight=0.5, sep_target=3),
             Option2Condition("proj", mode="proj35_fp", weight=1.0, z_align=False),
+            Option2Condition("proj4", mode="proj35_4dir_fp", weight=1.0, z_align=True),
         ):
             cfg = Config(method="anneal", objective="hybrid", alpha=0.25, gamma=0.25, reg=REG, z_align=cond.z_align)
             obj = ProjectionAwareObjective(prob, cfg, cond, precomp)
             targets = np.arange(cap, dtype=np.int64)
             base_val = obj.value(init)
-            # Test coordinate_deltas on all free edges (or first few edges)
+            # Test coordinate_deltas on all free edges
             for edge in range(prob.n):
                 if prob.adjacency[edge]:
                     continue
@@ -129,6 +144,32 @@ class OptionsStudyTests(unittest.TestCase):
                     cand[record["comp"]] = t
                     expected_delta = obj.value(cand) - base_val
                     self.assertAlmostEqual(deltas[idx], expected_delta, places=8)
+
+        # Verify proj35_4dir_fp matches 4-azimuth mean FP and is Z-inversion invariant
+        cfg4 = Config(method="anneal", objective="hybrid", alpha=0.25, gamma=0.25, reg=REG, z_align=True)
+        cond4 = Option2Condition("proj4", mode="proj35_4dir_fp", weight=1.0, z_align=True)
+        obj4 = ProjectionAwareObjective(prob, cfg4, cond4, precomp)
+        az_fps = projected_fp_by_azimuth(proj_ctx, init)
+        self.assertAlmostEqual(obj4.extra_penalty(init), sum(az_fps.values()) / 4.0, places=8)
+        inverted = (cap - 1) - init
+        self.assertAlmostEqual(obj4.value(init), obj4.value(inverted), places=8)
+
+    def test_option2_gamma0_disables_shift_cache_safely(self):
+        import time
+        _, source_path = DATASETS["organ_hematolymphoid"]
+        geom = make_geometry(source_path, REG)
+        proj_ctx = prepare_projection_context(geom)
+        prob = prepare_problem(geom.data, reg=REG)
+        init = initial_coloring(prob, "anneal")
+        cap = int(init.max()) + 1
+        precomp = precompute_dataset_penalties(geom, proj_ctx, cap, include_4dir=False)
+        cond = Option2Condition("proj35_gamma0", mode="proj35_fp", weight=1.0, z_align=False, gamma=0.0)
+        cfg = Config(method="anneal", objective="hybrid", alpha=0.25, gamma=0.0, reg=REG, z_align=False, max_iterations=300)
+        obj = ProjectionAwareObjective(prob, cfg, cond, precomp)
+        self.assertFalse(ShiftCosts.supported(obj, cap))
+        layers, stage = search_stage(obj, init, cap, 300, 0, random.Random(0), time.perf_counter(), None)
+        self.assertEqual(len(layers), prob.n)
+        self.assertAlmostEqual(stage["optimized_value"], obj.value(layers), places=8)
 
     def test_solve_option2_case_zero_violations_and_reproducible(self):
         _, source_path = DATASETS["organ_hematolymphoid"]
@@ -174,6 +215,36 @@ class OptionsStudyTests(unittest.TestCase):
         c90_a = projected_crossing_counts_with_spacing(proj_ctx, levels, elevation=90, spacing_mult=0.5)
         c90_b = projected_crossing_counts_with_spacing(proj_ctx, levels, elevation=90, spacing_mult=3.0)
         self.assertEqual(c90_a, c90_b)
+
+    def test_option3_compute_critical_thresholds_detects_non_monotonic(self):
+        els = (35, 45, 55, 60, 75, 90)
+        # Proposed beats greedy-input at 35, 45 then loses at 55, 60, 75
+        prop_ov = {35: 90, 45: 95, 55: 110, 60: 115, 75: 120, 90: 100}
+        prop_fp = {35: 10, 45: 12, 55: 18, 60: 20, 75: 22, 90: 25}
+        base_ov = {35: 100, 45: 100, 55: 100, 60: 100, 75: 100, 90: 100}
+        base_fp = {35: 15, 45: 15, 55: 15, 60: 15, 75: 15, 90: 25}
+        agg = []
+        for el in els:
+            for cond, ov, fp in (
+                ("greedy-input", base_ov[el], base_fp[el]),
+                ("dsatur", base_ov[el], base_fp[el]),
+                ("proposed_gamma025", prop_ov[el], prop_fp[el]),
+            ):
+                agg.append({
+                    "dataset": "syn",
+                    "spacing_mult": 1.0,
+                    "elevation_deg": el,
+                    "condition": cond,
+                    "overdraw_pixel_count": {"median": float(ov)},
+                    "projected_crossing_pairs": {"median": float(fp)},
+                    "projected_crossing_fp": {"median": float(fp)},
+                    "projected_pillar_length_px": {"median": float(0 if el == 90 else 10)},
+                })
+        crits = compute_critical_thresholds(agg, elevations=els, datasets=("syn",), spacing_mults=(1.0,))
+        c = crits[0]
+        self.assertEqual(c["both_overdraw_and_fp_first_lt90"], 35)
+        self.assertEqual(c["both_overdraw_and_fp_winning_angles_lt90"], [35, 45])
+        self.assertFalse(c["both_overdraw_and_fp_is_monotonic_lt90"])
 
 
 if __name__ == "__main__":

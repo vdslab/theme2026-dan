@@ -162,6 +162,59 @@ def projected_crossing_counts_with_spacing(
     }
 
 
+def compute_critical_thresholds(
+    aggregated: list[dict],
+    elevations: tuple[int, ...] = ELEVATIONS,
+    datasets: tuple[str, ...] = OPTION3_DATASETS,
+    spacing_mults: tuple[float, ...] = SPACING_MULTS,
+) -> list[dict]:
+    """Identify beating elevation lists, monotonicity, and first-beating angles vs baselines."""
+    agg_lookup = {
+        (r["dataset"], r["spacing_mult"], r["elevation_deg"], r["condition"]): r
+        for r in aggregated
+    }
+    sorted_els = tuple(sorted(elevations))
+    non_90_els = tuple(el for el in sorted_els if el < 90)
+    critical_thresholds: list[dict] = []
+    for dataset_name in datasets:
+        for sp in spacing_mults:
+            for baseline in ("greedy-input", "dsatur"):
+                crit = {
+                    "dataset": dataset_name,
+                    "spacing_mult": sp,
+                    "baseline": baseline,
+                }
+                for mkey in ("overdraw_pixel_count", "projected_crossing_pairs", "projected_crossing_fp", "projected_pillar_length_px"):
+                    beating_angles = [
+                        el for el in sorted_els
+                        if agg_lookup[(dataset_name, sp, el, "proposed_gamma025")][mkey]["median"]
+                        <= agg_lookup[(dataset_name, sp, el, baseline)][mkey]["median"]
+                    ]
+                    non_90_beating = [el for el in beating_angles if el < 90]
+                    is_mono = bool(non_90_beating) and non_90_beating == [
+                        el for el in non_90_els if el >= non_90_beating[0]
+                    ]
+                    crit[f"{mkey}_first_angle_incl90"] = min(beating_angles) if beating_angles else None
+                    crit[f"{mkey}_first_angle_lt90"] = min(non_90_beating) if non_90_beating else None
+                    crit[f"{mkey}_winning_angles_lt90"] = non_90_beating
+                    crit[f"{mkey}_is_monotonic_lt90"] = is_mono
+                both_lt90 = [
+                    el for el in non_90_els
+                    if agg_lookup[(dataset_name, sp, el, "proposed_gamma025")]["overdraw_pixel_count"]["median"]
+                    <= agg_lookup[(dataset_name, sp, el, baseline)]["overdraw_pixel_count"]["median"]
+                    and agg_lookup[(dataset_name, sp, el, "proposed_gamma025")]["projected_crossing_fp"]["median"]
+                    <= agg_lookup[(dataset_name, sp, el, baseline)]["projected_crossing_fp"]["median"]
+                ]
+                both_is_mono = bool(both_lt90) and both_lt90 == [
+                    el for el in non_90_els if el >= both_lt90[0]
+                ]
+                crit["both_overdraw_and_fp_first_lt90"] = min(both_lt90) if both_lt90 else None
+                crit["both_overdraw_and_fp_winning_angles_lt90"] = both_lt90
+                crit["both_overdraw_and_fp_is_monotonic_lt90"] = both_is_mono
+                critical_thresholds.append(crit)
+    return critical_thresholds
+
+
 def run_option3(
     output_dir: Path,
     bench_cases_dir: Path = BENCH_CASES,
@@ -251,35 +304,13 @@ def run_option3(
                     aggregated.append(entry)
                     agg_lookup[(dataset_name, sp, el, cond_name)] = entry
 
-    # Identify critical elevation where proposed_gamma025 <= baseline (or beats both baselines)
-    critical_thresholds: list[dict] = []
-    for dataset_name in datasets:
-        for sp in spacing_mults:
-            for baseline in ("greedy-input", "dsatur"):
-                crit = {
-                    "dataset": dataset_name,
-                    "spacing_mult": sp,
-                    "baseline": baseline,
-                }
-                for mkey in ("overdraw_pixel_count", "projected_crossing_pairs", "projected_crossing_fp", "projected_pillar_length_px"):
-                    beating_angles = [
-                        el for el in elevations
-                        if agg_lookup[(dataset_name, sp, el, "proposed_gamma025")][mkey]["median"]
-                        <= agg_lookup[(dataset_name, sp, el, baseline)][mkey]["median"]
-                    ]
-                    non_90_beating = [el for el in beating_angles if el < 90]
-                    crit[f"{mkey}_first_angle_incl90"] = min(beating_angles) if beating_angles else None
-                    crit[f"{mkey}_first_angle_lt90"] = min(non_90_beating) if non_90_beating else None
-                both_lt90 = [
-                    el for el in elevations
-                    if el < 90
-                    and agg_lookup[(dataset_name, sp, el, "proposed_gamma025")]["overdraw_pixel_count"]["median"]
-                    <= agg_lookup[(dataset_name, sp, el, baseline)]["overdraw_pixel_count"]["median"]
-                    and agg_lookup[(dataset_name, sp, el, "proposed_gamma025")]["projected_crossing_fp"]["median"]
-                    <= agg_lookup[(dataset_name, sp, el, baseline)]["projected_crossing_fp"]["median"]
-                ]
-                crit["both_overdraw_and_fp_first_lt90"] = min(both_lt90) if both_lt90 else None
-                critical_thresholds.append(crit)
+    # Identify winning angle sets, monotonicity, and first-beating elevation
+    critical_thresholds = compute_critical_thresholds(
+        aggregated,
+        elevations=elevations,
+        datasets=datasets,
+        spacing_mults=spacing_mults,
+    )
 
     if rows:
         csv_path = output_dir / "option3_results.csv"

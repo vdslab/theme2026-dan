@@ -13,6 +13,7 @@ from time import monotonic, perf_counter
 
 import numpy as np
 import shapely
+from shapely import STRtree
 from shapely.affinity import affine_transform, translate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +26,7 @@ from experiments.tree_optimization_comparison_01.review_results import (
     make_geometry,
     read_json,
 )
-from experiments.visnotes_metrics import read_layout_metrics
+from experiments.visnotes_metrics import check_report_metrics, read_layout_metrics
 from experiments.visnotes_revision_bench_01.run_experiment import (
     AZIMUTH,
     DATASETS,
@@ -59,7 +60,7 @@ OPTION2_DATASETS: tuple[str, ...] = (
 @dataclass(frozen=True)
 class Option2Condition:
     name: str
-    mode: str  # "none", "sep_ov2d", "sep_prox03", "proj35_fp"
+    mode: str  # "none", "sep_ov2d", "sep_prox03", "proj35_fp", "proj35_4dir_fp"
     weight: float
     sep_target: int = 2
     moves: tuple[str, ...] = ("move", "kempe", "swap", "shift")
@@ -78,11 +79,49 @@ OPTION2_CONDITIONS: tuple[Option2Condition, ...] = (
     Option2Condition("proj35_w10", mode="proj35_fp", weight=1.0, moves=("move", "kempe", "swap", "shift"), z_align=False),
     Option2Condition("proj35_w20", mode="proj35_fp", weight=2.0, moves=("move", "kempe", "swap", "shift"), z_align=False),
     Option2Condition("proj35_w10_noshift", mode="proj35_fp", weight=1.0, moves=("move", "kempe", "swap"), z_align=False),
+    Option2Condition("proj35_4dir_w05", mode="proj35_4dir_fp", weight=0.5, moves=("move", "kempe", "swap", "shift"), z_align=True),
+    Option2Condition("proj35_4dir_w10", mode="proj35_4dir_fp", weight=1.0, moves=("move", "kempe", "swap", "shift"), z_align=True),
 )
 
 
-def precompute_dataset_penalties(geom, proj_ctx: dict, cap: int) -> dict:
-    """Precompute non-sharing separation pairs and exact 35-deg delta-z conflict table once per dataset."""
+def _oblique_table_for_azimuth(faces: list, a_idx: np.ndarray, b_idx: np.ndarray, nonshare: np.ndarray, cap: int, azimuth: float) -> np.ndarray:
+    """Compute boolean conflict table [n_pairs, 2*cap-1] for one azimuth at 35-deg elevation."""
+    if len(faces) < 2 or not np.any(nonshare):
+        return np.zeros((len(a_idx), 2 * cap - 1), dtype=bool)
+    yaw, pitch = math.radians(azimuth), math.radians(35.0)
+    z_step_norm = math.cos(pitch) / 100.0
+    a, b = -math.sin(yaw), math.cos(yaw)
+    d, e = -math.cos(yaw) * math.sin(pitch), -math.sin(yaw) * math.sin(pitch)
+    base_polys = [affine_transform(poly, [a, b, d, e, 0.0, 0.0]) for _, poly in faces]
+    bounds = np.array([p.bounds for p in base_polys])
+    u_min, v_min, u_max, v_max = bounds[:, 0], bounds[:, 1], bounds[:, 2], bounds[:, 3]
+    max_shift = max(0, cap - 1) * z_step_norm
+    uv_ov = (
+        (u_min[a_idx] <= u_max[b_idx])
+        & (u_min[b_idx] <= u_max[a_idx])
+        & (v_min[a_idx] <= v_max[b_idx] + max_shift)
+        & (v_min[b_idx] <= v_max[a_idx] + max_shift)
+        & nonshare
+    )
+    cand = np.flatnonzero(uv_ov)
+    table = np.zeros((len(a_idx), 2 * cap - 1), dtype=bool)
+    if not len(cand):
+        return table
+    shapes = np.asarray(base_polys, dtype=object)
+    for dz in range(-(cap - 1), cap):
+        sh = dz * z_step_norm
+        mask = (v_min[a_idx[cand]] + sh <= v_max[b_idx[cand]]) & (v_min[b_idx[cand]] <= v_max[a_idx[cand]] + sh)
+        sub = cand[mask]
+        if len(sub):
+            pa = [translate(shapes[i], yoff=sh) for i in a_idx[sub]]
+            pb = shapes[b_idx[sub]]
+            inter = shapely.intersection(pa, pb)
+            table[sub, dz + (cap - 1)] = shapely.area(inter) > PROJ_AREA_EPS
+    return table
+
+
+def precompute_dataset_penalties(geom, proj_ctx: dict, cap: int, include_4dir: bool = True) -> dict:
+    """Precompute non-sharing separation pairs and exact 35-deg delta-z conflict tables once per dataset."""
     faces = proj_ctx["faces"]
     a_idx, b_idx, truth = proj_ctx["a_idx"], proj_ctx["b_idx"], proj_ctx["truth"]
     face_eids = np.array([eid for eid, _ in faces], dtype=np.int64)
@@ -102,43 +141,30 @@ def precompute_dataset_penalties(geom, proj_ctx: dict, cap: int) -> dict:
         sep_ov2d = (empty, empty)
         sep_prox03 = (empty, empty)
 
-    # Precompute 35-deg oblique conflict table for non-sharing face pairs
-    yaw, pitch = math.radians(AZIMUTH), math.radians(35.0)
-    z_step_norm = math.cos(pitch) / 100.0
-    a, b = -math.sin(yaw), math.cos(yaw)
-    d, e = -math.cos(yaw) * math.sin(pitch), -math.sin(yaw) * math.sin(pitch)
-    base_polys = [affine_transform(poly, [a, b, d, e, 0.0, 0.0]) for _, poly in faces]
-    if len(base_polys) >= 2:
-        bounds = np.array([p.bounds for p in base_polys])
-        u_min, v_min, u_max, v_max = bounds[:, 0], bounds[:, 1], bounds[:, 2], bounds[:, 3]
-        max_shift = max(0, cap - 1) * z_step_norm
-        uv_ov = (
-            (u_min[a_idx] <= u_max[b_idx])
-            & (u_min[b_idx] <= u_max[a_idx])
-            & (v_min[a_idx] <= v_max[b_idx] + max_shift)
-            & (v_min[b_idx] <= v_max[a_idx] + max_shift)
-            & nonshare
+    # Precompute 35-deg oblique conflict table for non-sharing face pairs (az=45 deg)
+    t45 = _oblique_table_for_azimuth(faces, a_idx, b_idx, nonshare, cap, AZIMUTH)
+    keep1 = t45.any(axis=1)
+    proj_a = face_eids[a_idx[keep1]]
+    proj_b = face_eids[b_idx[keep1]]
+    proj_table = t45[keep1]
+
+    if include_4dir:
+        # Exact 180-deg reflection symmetry: t(225)[dz] == t(45)[-dz], t(315)[dz] == t(135)[-dz].
+        t135 = _oblique_table_for_azimuth(faces, a_idx, b_idx, nonshare, cap, 135.0)
+        counts4 = (
+            t45.astype(np.int64)
+            + t45[:, ::-1].astype(np.int64)
+            + t135.astype(np.int64)
+            + t135[:, ::-1].astype(np.int64)
         )
-        ca, cb = a_idx[uv_ov], b_idx[uv_ov]
-        table = np.zeros((len(ca), 2 * cap - 1), dtype=bool)
-        shapes = np.asarray(base_polys, dtype=object)
-        for dz in range(-(cap - 1), cap):
-            sh = dz * z_step_norm
-            mask = (v_min[ca] + sh <= v_max[cb]) & (v_min[cb] <= v_max[ca] + sh)
-            idx = np.flatnonzero(mask)
-            if len(idx):
-                pa = [translate(shapes[i], yoff=sh) for i in ca[idx]]
-                pb = shapes[cb[idx]]
-                inter = shapely.intersection(pa, pb)
-                table[idx, dz + (cap - 1)] = shapely.area(inter) > PROJ_AREA_EPS
-        keep = table.any(axis=1)
-        proj_a = face_eids[ca[keep]]
-        proj_b = face_eids[cb[keep]]
-        proj_table = table[keep]
+        keep4 = counts4.any(axis=1)
+        proj4_a = face_eids[a_idx[keep4]]
+        proj4_b = face_eids[b_idx[keep4]]
+        proj4_table = counts4[keep4]
     else:
-        proj_a = np.empty(0, dtype=np.int64)
-        proj_b = np.empty(0, dtype=np.int64)
-        proj_table = np.zeros((0, 2 * cap - 1), dtype=bool)
+        proj4_a = np.empty(0, dtype=np.int64)
+        proj4_b = np.empty(0, dtype=np.int64)
+        proj4_table = np.zeros((0, 2 * cap - 1), dtype=np.int64)
 
     return {
         "cap": cap,
@@ -147,12 +173,52 @@ def precompute_dataset_penalties(geom, proj_ctx: dict, cap: int) -> dict:
         "proj_a": proj_a,
         "proj_b": proj_b,
         "proj_table": proj_table,
+        "proj4_a": proj4_a,
+        "proj4_b": proj4_b,
+        "proj4_table": proj4_table,
         "proj_offset": cap - 1,
     }
 
 
+def projected_fp_by_azimuth(
+    proj_ctx: dict,
+    levels: tuple[int, ...] | list[int],
+    azimuths: tuple[float, ...] = (45.0, 135.0, 225.0, 315.0),
+    elevation: float = 35.0,
+) -> dict[int, int]:
+    """Compute exact non-sharing projected false-crossing counts across multiple camera azimuths."""
+    faces = proj_ctx["faces"]
+    n_faces = len(faces)
+    if n_faces < 2:
+        return {int(az): 0 for az in azimuths}
+    pitch = math.radians(elevation)
+    z_step_norm = 0.0 if elevation == 90 else math.cos(pitch) / 100.0
+    bottom = min(levels)
+    out: dict[int, int] = {}
+    for az in azimuths:
+        yaw = math.radians(az)
+        a, b = -math.sin(yaw), math.cos(yaw)
+        d, e = -math.cos(yaw) * math.sin(pitch), -math.sin(yaw) * math.sin(pitch)
+        shapes = np.asarray(
+            [affine_transform(poly, [a, b, d, e, 0.0, (levels[idx] - bottom) * z_step_norm]) for idx, poly in faces],
+            dtype=object,
+        )
+        overlap = np.zeros((n_faces, n_faces), dtype=bool)
+        left, right = STRtree(shapes).query(shapes, predicate="intersects")
+        keep = left < right
+        left, right = left[keep], right[keep]
+        if len(left):
+            inter = shapely.intersection(shapes[left], shapes[right])
+            overlap[left, right] = shapely.area(inter) > PROJ_AREA_EPS
+        hit = overlap[proj_ctx["a_idx"], proj_ctx["b_idx"]]
+        out[int(az)] = int(np.count_nonzero(hit & (~proj_ctx["truth"])))
+    return out
+
+
 class ProjectionAwareObjective(Objective):
     """Prototype extension of solve_layers_compact.Objective with extra penalty terms."""
+
+    supports_shift_cache = False
 
     def __init__(self, problem, config: Config, cond: Option2Condition, precomp: dict):
         super().__init__(problem, config)
@@ -184,6 +250,14 @@ class ProjectionAwareObjective(Objective):
             for row, (ea, eb) in enumerate(zip(self.proj_a, self.proj_b)):
                 self.edge_proj_pos[int(ea)].append((int(eb), row, True))
                 self.edge_proj_pos[int(eb)].append((int(ea), row, False))
+        elif self.mode == "proj35_4dir_fp":
+            self.proj_a = precomp["proj4_a"]
+            self.proj_b = precomp["proj4_b"]
+            self.proj_table = precomp["proj4_table"]
+            self.proj_rows = np.arange(len(self.proj_a), dtype=np.int64)
+            for row, (ea, eb) in enumerate(zip(self.proj_a, self.proj_b)):
+                self.edge_proj_pos[int(ea)].append((int(eb), row, True))
+                self.edge_proj_pos[int(eb)].append((int(ea), row, False))
         elif self.mode != "none":
             raise ValueError(f"Unknown Option2 mode: {self.mode!r}")
 
@@ -196,6 +270,9 @@ class ProjectionAwareObjective(Objective):
         if self.mode == "proj35_fp" and len(self.proj_a):
             dz = layers[self.proj_a] - layers[self.proj_b] + self.proj_offset
             return self.extra_weight * float(np.count_nonzero(self.proj_table[self.proj_rows, dz]))
+        if self.mode == "proj35_4dir_fp" and len(self.proj_a):
+            dz = layers[self.proj_a] - layers[self.proj_b] + self.proj_offset
+            return self.extra_weight * 0.25 * float(self.proj_table[self.proj_rows, dz].sum())
         return 0.0
 
     def value(self, layers: np.ndarray) -> float:
@@ -219,6 +296,15 @@ class ProjectionAwareObjective(Objective):
                 new_dz = (targets - ol if is_left else ol - targets) + self.proj_offset
                 new_hit = self.proj_table[row, new_dz].astype(np.int64)
                 deltas += self.extra_weight * (new_hit - old_hit)
+        elif self.mode == "proj35_4dir_fp" and self.edge_proj_pos[edge]:
+            scale = 0.25 * self.extra_weight
+            for other, row, is_left in self.edge_proj_pos[edge]:
+                ol = int(layers[other])
+                old_dz = (old - ol if is_left else ol - old) + self.proj_offset
+                old_cnt = int(self.proj_table[row, old_dz])
+                new_dz = (targets - ol if is_left else ol - targets) + self.proj_offset
+                new_cnt = self.proj_table[row, new_dz].astype(np.int64)
+                deltas += scale * (new_cnt - old_cnt)
         return deltas
 
     def component_shift_deltas(self, layers: np.ndarray, record: dict, targets: np.ndarray, total_layer_sum: int) -> np.ndarray:
@@ -340,6 +426,7 @@ def run_option2(
     deadline = started + total_budget
     rows: list[dict] = []
 
+    need_4dir = any(c.mode == "proj35_4dir_fp" for c in conditions)
     for dataset_name in datasets:
         _, source_path = DATASETS[dataset_name]
         geom = make_geometry(source_path, REG)
@@ -347,7 +434,7 @@ def run_option2(
         prob = prepare_problem(geom.data, reg=REG)
         init = initial_coloring(prob, "anneal")
         cap = int(init.max()) + 1
-        precomp = precompute_dataset_penalties(geom, proj_ctx, cap)
+        precomp = precompute_dataset_penalties(geom, proj_ctx, cap, include_4dir=need_4dir)
 
         for cond in conditions:
             for seed in seeds:
@@ -377,6 +464,7 @@ def run_option2(
 
                 # Cross-check report metrics vs independent metrics
                 rep_m = report["metrics"]
+                check_report_metrics(rep_m, verified_metrics, f"option2/{dataset_name}/{cond.name}/{tag}", check_spans=True)
                 for key in ("used_layer_count", "pillar_length", "pillar_penetration_count", "overlap_violation_count"):
                     if rep_m[key] != verified_metrics[key]:
                         raise ValueError(f"Metric mismatch for {key}: {rep_m[key]} != {verified_metrics[key]}")
@@ -387,6 +475,10 @@ def run_option2(
 
                 projs = compute_all_projections(geom, proj_ctx, levels, (35, 75))
                 p35, p75 = projs["35"], projs["75"]
+                az_fps = projected_fp_by_azimuth(proj_ctx, levels)
+                if az_fps[45] != p35["projected_crossing_fp"]:
+                    raise ValueError(f"45-deg FP mismatch: {az_fps[45]} != {p35['projected_crossing_fp']}")
+                mean_4dir_fp = (az_fps[45] + az_fps[135] + az_fps[225] + az_fps[315]) / 4.0
                 wall = monotonic() - t0
                 record = {
                     "dataset": dataset_name,
@@ -417,6 +509,11 @@ def run_option2(
                     "proj35_crossing_tp": p35["projected_crossing_tp"],
                     "proj35_crossing_fp": p35["projected_crossing_fp"],
                     "proj35_pillar_px": p35["projected_pillar_length_px"],
+                    "proj35_az45_fp": az_fps[45],
+                    "proj35_az135_fp": az_fps[135],
+                    "proj35_az225_fp": az_fps[225],
+                    "proj35_az315_fp": az_fps[315],
+                    "proj35_4dir_mean_fp": mean_4dir_fp,
                     "proj75_overdraw_px": p75["overdraw_pixel_count"],
                     "proj75_crossing_pairs": p75["projected_crossing_pairs"],
                     "proj75_crossing_fp": p75["projected_crossing_fp"],
@@ -427,8 +524,8 @@ def run_option2(
                 rows.append(record)
                 print(
                     f"[opt2 {dataset_name}/{cond.name}/seed-{seed}] K={record['K']} B={record['B']} "
-                    f"P={record['P_z']} 35(ov={record['proj35_overdraw_px']}, fp={record['proj35_crossing_fp']}) "
-                    f"{wall:.2f}s",
+                    f"P={record['P_z']} 35(ov={record['proj35_overdraw_px']}, fp45={record['proj35_crossing_fp']}, "
+                    f"fp4dir={record['proj35_4dir_mean_fp']:.1f}) {wall:.2f}s",
                     flush=True,
                 )
 
@@ -445,6 +542,11 @@ def run_option2(
         "proj35_crossing_pairs",
         "proj35_crossing_fp",
         "proj35_pillar_px",
+        "proj35_az45_fp",
+        "proj35_az135_fp",
+        "proj35_az225_fp",
+        "proj35_az315_fp",
+        "proj35_4dir_mean_fp",
         "proj75_overdraw_px",
         "proj75_crossing_pairs",
         "proj75_crossing_fp",

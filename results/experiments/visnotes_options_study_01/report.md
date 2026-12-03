@@ -7,174 +7,319 @@
 
 ## 2. 実験条件と来歴
 
-- **Git コミット**: `ee9867054569929a30b2cb8f2ef679f004d101a1`
+- **Git コミット**: `212330f066ca8bb5756f13f81f293d06beb715b6`
+- **esa 実験報告**: https://vdslab.esa.io/posts/9330
 - **実行環境**: Python 3.11.5, NumPy 2.4.6, SciPy 1.17.1, Shapely 2.1.2 (GEOS 3.13.1)
-- **再実行コマンド**: `C:\Users\shink\evico\layered-hyper-graph-visualization\.venv\Scripts\python.exe -B experiments/visnotes_options_study_01/run_experiment.py --total-budget 1500`
+- **再実行コマンド**: `C:\Users\shink\evico\layered-hyper-graph-visualization\.venv\Scripts\python.exe -B experiments/visnotes_options_study_01/run_experiment.py --total-budget 2400`
 
 ## 3. 案 1：1-hop Focus+Context 局所視界での 35° 投影指標
 
-保存済み配置（`greedy-input`, `dsatur`, `proposed_gamma025` 5 seeds 中央値）に対し、`viewer_visnotes.js` と同等の 1-hop Focus+Context 抽出（`pad = 0.02 * xy_span`）を適用し、Focus 辺集合内 (`Focus`)、Focus–Context 間 (`F-C`)、局所和集合 (`Union`) における 35° 投影指標を計測した。
+### 3.1 保存済みベースライン vs 提案法の 1-hop 局所比較および全体指標との対比
 
-| データセット | ハブ | 条件 | Focus/Ctx 辺 | ハブスパン | Focus 過描画 px (拡大) | Union 過描画 px (拡大) | Focus 内 FP | F–C 間 FP | Union 交差対 / FP | ハブ投影柱長 px (拡大) |
-| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `dblp_tvcg` | `V103` (Min_Chen) | `greedy-input` | 12/75 | 9 | 5588 | 37411 | 0 | 30 | 300 / 179 | 115.8 |
-| `dblp_tvcg` | `V103` (Min_Chen) | `dsatur` | 12/75 | 6 | 5209 | 39021 | 0 | 53 | 311 / 208 | 77.2 |
-| `dblp_tvcg` | `V103` (Min_Chen) | `proposed_gamma025` | 12/75 | 4 [2..5] | 5118 [4505..5677] | 37505 [34760..38688] | 0 | 49 [32..65] | 303 / 181 | 51.5 |
-| `dblp_tvcg` | `V48` (Kwan-Liu_Ma) | `greedy-input` | 20/159 | 4 | 1909 | 41886 | 0 | 87 | 586 / 396 | 39.4 |
-| `dblp_tvcg` | `V48` (Kwan-Liu_Ma) | `dsatur` | 20/159 | 4 | 1529 | 42465 | 0 | 84 | 577 / 405 | 39.4 |
-| `dblp_tvcg` | `V48` (Kwan-Liu_Ma) | `proposed_gamma025` | 20/159 | 7 [5..7] | 2899 [1561..4080] | 42900 [42567..44673] | 0 | 86 [72..94] | 604 / 403 | 69.0 |
-| `dblp_tvcg` | `V162` (Daniel_Weiskopf) | `greedy-input` | 18/145 | 8 | 2829 | 36505 | 0 | 74 | 594 / 402 | 69.3 |
-| `dblp_tvcg` | `V162` (Daniel_Weiskopf) | `dsatur` | 18/145 | 8 | 2685 | 36878 | 0 | 85 | 588 / 425 | 69.3 |
-| `dblp_tvcg` | `V162` (Daniel_Weiskopf) | `proposed_gamma025` | 18/145 | 7 [7..8] | 2974 [2945..3018] | 37280 [36396..38614] | 0 | 77 [73..87] | 577 / 384 | 60.6 |
-| `dblp_tvcg` | `V120` (David_H._Laidlaw) | `greedy-input` | 13/37 | 4 | 2879 | 22642 | 0 | 15 | 107 / 43 | 51.1 |
-| `dblp_tvcg` | `V120` (David_H._Laidlaw) | `dsatur` | 13/37 | 3 | 2988 | 22575 | 0 | 10 | 92 / 41 | 38.3 |
-| `dblp_tvcg` | `V120` (David_H._Laidlaw) | `proposed_gamma025` | 13/37 | 4 [3..4] | 2322 [1633..3334] | 23877 [22711..25586] | 0 | 16 [4..17] | 85 / 36 | 51.1 |
-| `dblp_tvcg` | `V29` (Huamin_Qu) | `greedy-input` | 11/120 | 7 | 2818 | 45794 | 0 | 77 | 410 / 300 | 76.0 |
-| `dblp_tvcg` | `V29` (Huamin_Qu) | `dsatur` | 11/120 | 7 | 3157 | 44664 | 0 | 78 | 412 / 304 | 76.0 |
-| `dblp_tvcg` | `V29` (Huamin_Qu) | `proposed_gamma025` | 11/120 | 6 [5..7] | 2162 [1818..2849] | 44759 [42567..49962] | 0 | 69 [60..71] | 426 / 296 | 65.2 |
-| `dblp_tvcg` | `V232` (Thomas_Ertl) | `greedy-input` | 11/113 | 8 | 2901 | 33111 | 0 | 51 | 367 / 218 | 89.7 |
-| `dblp_tvcg` | `V232` (Thomas_Ertl) | `dsatur` | 11/113 | 9 | 2057 | 35465 | 0 | 55 | 364 / 231 | 101.0 |
-| `dblp_tvcg` | `V232` (Thomas_Ertl) | `proposed_gamma025` | 11/113 | 7 [5..8] | 3848 [3357..4190] | 34364 [33645..39034] | 0 | 38 [33..48] | 395 / 222 | 78.5 |
-| `organ_hematolymphoid` | `V7` (Diffuse large B-cell lymphoma) | `greedy-input` | 12/12 | 8 | 17184 | 24960 | 0 | 7 | 129 / 7 | 25.5 |
-| `organ_hematolymphoid` | `V7` (Diffuse large B-cell lymphoma) | `dsatur` | 12/12 | 9 | 16702 | 23770 | 0 | 7 | 134 / 8 | 28.7 |
-| `organ_hematolymphoid` | `V7` (Diffuse large B-cell lymphoma) | `proposed_gamma025` | 12/12 | 9 | 16684 [16106..16684] | 24859 [24006..24859] | 0 | 9 [7..9] | 118 / 10 | 28.7 |
-| `organ_hematolymphoid` | `V0` (Follicular lymphoma) | `greedy-input` | 9/15 | 7 | 23765 | 40212 | 0 | 5 | 129 / 7 | 28.4 |
-| `organ_hematolymphoid` | `V0` (Follicular lymphoma) | `dsatur` | 9/15 | 9 | 23729 | 38256 | 0 | 5 | 134 / 8 | 36.5 |
-| `organ_hematolymphoid` | `V0` (Follicular lymphoma) | `proposed_gamma025` | 9/15 | 7 [6..7] | 23696 [23696..24492] | 40020 [38663..40020] | 0 | 7 [5..7] | 118 / 10 | 28.4 |
-| `organ_hematolymphoid` | `V9` (Myeloid sarcoma) | `greedy-input` | 9/15 | 5 | 21420 | 40183 | 0 | 3 | 129 / 7 | 20.3 |
-| `organ_hematolymphoid` | `V9` (Myeloid sarcoma) | `dsatur` | 9/15 | 5 | 20699 | 38265 | 0 | 4 | 134 / 8 | 20.3 |
-| `organ_hematolymphoid` | `V9` (Myeloid sarcoma) | `proposed_gamma025` | 9/15 | 6 [5..6] | 21089 [21089..21488] | 40029 [38656..40029] | 0 | 6 [4..6] | 118 / 10 | 24.3 |
-| `organ_urologic` | `V1` (Infiltrating urothelial carcinoma) | `greedy-input` | 8/17 | 8 | 20290 | 58147 | 0 | 17 | 122 / 33 | 44.7 |
-| `organ_urologic` | `V1` (Infiltrating urothelial carcinoma) | `dsatur` | 8/17 | 9 | 20142 | 55803 | 0 | 18 | 124 / 35 | 50.3 |
-| `organ_urologic` | `V1` (Infiltrating urothelial carcinoma) | `proposed_gamma025` | 8/17 | 7 | 18660 [16508..19285] | 54620 [49596..56268] | 0 | 19 [15..20] | 126 / 33 | 39.1 |
-| `organ_urologic` | `V5` (Micropapillary urothelial carcinoma) | `greedy-input` | 8/17 | 8 | 20290 | 58147 | 0 | 17 | 122 / 33 | 44.7 |
-| `organ_urologic` | `V5` (Micropapillary urothelial carcinoma) | `dsatur` | 8/17 | 9 | 20142 | 55803 | 0 | 18 | 124 / 35 | 50.3 |
-| `organ_urologic` | `V5` (Micropapillary urothelial carcinoma) | `proposed_gamma025` | 8/17 | 7 | 18660 [16508..19285] | 54620 [49596..56268] | 0 | 19 [15..20] | 126 / 33 | 39.1 |
-| `organ_urologic` | `V11` (Clear cell renal cell carcinoma) | `greedy-input` | 8/23 | 9 | 9859 | 29664 | 0 | 23 | 165 / 45 | 33.8 |
-| `organ_urologic` | `V11` (Clear cell renal cell carcinoma) | `dsatur` | 8/23 | 7 | 10630 | 29320 | 0 | 23 | 167 / 45 | 26.3 |
-| `organ_urologic` | `V11` (Clear cell renal cell carcinoma) | `proposed_gamma025` | 8/23 | 6 | 11660 [10242..12209] | 27798 [25457..29318] | 0 | 23 [21..25] | 164 / 40 | 22.6 |
-| `organ_gynecologic` | `V13` (Endometrioid carcinoma) | `greedy-input` | 13/26 | 11 | 12666 | 21823 | 0 | 15 | 203 / 33 | 56.8 |
-| `organ_gynecologic` | `V13` (Endometrioid carcinoma) | `dsatur` | 13/26 | 9 | 11899 | 22399 | 0 | 12 | 215 / 38 | 46.5 |
-| `organ_gynecologic` | `V13` (Endometrioid carcinoma) | `proposed_gamma025` | 13/26 | 9 [9..10] | 11184 [10616..13651] | 21082 [20441..22747] | 0 | 15 [9..20] | 210 / 29 | 46.5 |
-| `organ_gynecologic` | `V8` (Adult granulosa cell tumor) | `greedy-input` | 12/29 | 15 | 6217 | 24244 | 0 | 21 | 205 / 35 | 81.4 |
-| `organ_gynecologic` | `V8` (Adult granulosa cell tumor) | `dsatur` | 12/29 | 11 | 8999 | 24711 | 0 | 17 | 217 / 40 | 59.7 |
-| `organ_gynecologic` | `V8` (Adult granulosa cell tumor) | `proposed_gamma025` | 12/29 | 11 [8..11] | 8595 [8352..8683] | 23307 [22613..25116] | 0 | 9 [6..39] | 214 / 29 | 59.7 |
-| `organ_gynecologic` | `V9` (Wolffian tumor) | `greedy-input` | 11/30 | 13 | 12967 | 25332 | 0 | 27 | 205 / 35 | 72.1 |
-| `organ_gynecologic` | `V9` (Wolffian tumor) | `dsatur` | 11/30 | 9 | 14511 | 25815 | 0 | 18 | 217 / 40 | 49.9 |
-| `organ_gynecologic` | `V9` (Wolffian tumor) | `proposed_gamma025` | 11/30 | 7 [7..8] | 13788 [13074..14691] | 24377 [23619..26251] | 0 | 13 [12..36] | 214 / 29 | 38.8 |
-| `cleaned_masuta` | `V90` (Clear cell carcinoma) | `greedy-input` | 29/296 | 40 | 26435 | 80259 | 0 | 195 | 1531 / 860 | 295.0 |
-| `cleaned_masuta` | `V90` (Clear cell carcinoma) | `dsatur` | 29/296 | 36 | 22787 | 80002 | 0 | 228 | 1575 / 877 | 265.5 |
-| `cleaned_masuta` | `V90` (Clear cell carcinoma) | `proposed_gamma025` | 29/296 | 28 [27..35] | 23252 [21152..23878] | 72711 [70481..73020] | 0 | 224 [204..233] | 1842 / 964 | 206.5 |
-| `cleaned_masuta` | `V181` (Leiomyosarcoma) | `greedy-input` | 22/321 | 38 | 31091 | 92272 | 0 | 263 | 1590 / 916 | 300.4 |
-| `cleaned_masuta` | `V181` (Leiomyosarcoma) | `dsatur` | 22/321 | 33 | 31003 | 91986 | 0 | 302 | 1630 / 928 | 260.9 |
-| `cleaned_masuta` | `V181` (Leiomyosarcoma) | `proposed_gamma025` | 22/321 | 32 [28..32] | 29317 [26940..29609] | 83684 [81167..83928] | 0 | 318 [269..337] | 1924 / 1039 | 253.0 |
+保存済み配置（`greedy-input`, `dsatur`, `proposed_gamma025` 5 seeds 中央値）に対し、`viewer_visnotes.js` と同等の 1-hop Focus+Context 抽出（`pad = 0.02 * xy_span`）を適用し、Focus 辺集合内 (`Focus`)、Focus–Context 間 (`F-C`)、局所和集合 (`Union`) の 35° 投影指標と全体 35° 投影指標を対比した。
+
+| データセット | ハブ | 条件 | Focus/Ctx 辺 | 全体 35° (ov / cr / fp) | ハブスパン | Focus 過描画 (拡大) | Union 過描画 (拡大) | Focus 内 FP | F–C 間 FP | Union 交差対 / FP | ハブ投影柱長 (拡大) |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `dblp_tvcg` | `V103` (Min_Chen) | `greedy-input` | 12/75 | 7826 / 1061 / 632 | 9 | 5588 | 37411 | 0 | 30 | 300 / 179 | 115.8 |
+| `dblp_tvcg` | `V103` (Min_Chen) | `dsatur` | 12/75 | 7932 / 1053 / 659 | 6 | 5209 | 39021 | 0 | 53 | 311 / 208 | 77.2 |
+| `dblp_tvcg` | `V103` (Min_Chen) | `proposed_gamma025` | 12/75 | 8124 / 1081 / 661 | 4 [2..5] | 5118 [4505..5677] | 37505 [34760..38688] | 0 | 49 [32..65] | 303 / 181 | 51.5 |
+| `dblp_tvcg` | `V48` (Kwan-Liu_Ma) | `greedy-input` | 20/159 | 7826 / 1061 / 632 | 4 | 1909 | 41886 | 0 | 87 | 586 / 396 | 39.4 |
+| `dblp_tvcg` | `V48` (Kwan-Liu_Ma) | `dsatur` | 20/159 | 7932 / 1053 / 659 | 4 | 1529 | 42465 | 0 | 84 | 577 / 405 | 39.4 |
+| `dblp_tvcg` | `V48` (Kwan-Liu_Ma) | `proposed_gamma025` | 20/159 | 8124 / 1081 / 661 | 7 [5..7] | 2899 [1561..4080] | 42900 [42567..44673] | 0 | 86 [72..94] | 604 / 403 | 69.0 |
+| `dblp_tvcg` | `V162` (Daniel_Weiskopf) | `greedy-input` | 18/145 | 7826 / 1061 / 632 | 8 | 2829 | 36505 | 0 | 74 | 594 / 402 | 69.3 |
+| `dblp_tvcg` | `V162` (Daniel_Weiskopf) | `dsatur` | 18/145 | 7932 / 1053 / 659 | 8 | 2685 | 36878 | 0 | 85 | 588 / 425 | 69.3 |
+| `dblp_tvcg` | `V162` (Daniel_Weiskopf) | `proposed_gamma025` | 18/145 | 8124 / 1081 / 661 | 7 [7..8] | 2974 [2945..3018] | 37280 [36396..38614] | 0 | 77 [73..87] | 577 / 384 | 60.6 |
+| `dblp_tvcg` | `V120` (David_H._Laidlaw) | `greedy-input` | 13/37 | 7826 / 1061 / 632 | 4 | 2879 | 22642 | 0 | 15 | 107 / 43 | 51.1 |
+| `dblp_tvcg` | `V120` (David_H._Laidlaw) | `dsatur` | 13/37 | 7932 / 1053 / 659 | 3 | 2988 | 22575 | 0 | 10 | 92 / 41 | 38.3 |
+| `dblp_tvcg` | `V120` (David_H._Laidlaw) | `proposed_gamma025` | 13/37 | 8124 / 1081 / 661 | 4 [3..4] | 2322 [1633..3334] | 23877 [22711..25586] | 0 | 16 [4..17] | 85 / 36 | 51.1 |
+| `dblp_tvcg` | `V29` (Huamin_Qu) | `greedy-input` | 11/120 | 7826 / 1061 / 632 | 7 | 2818 | 45794 | 0 | 77 | 410 / 300 | 76.0 |
+| `dblp_tvcg` | `V29` (Huamin_Qu) | `dsatur` | 11/120 | 7932 / 1053 / 659 | 7 | 3157 | 44664 | 0 | 78 | 412 / 304 | 76.0 |
+| `dblp_tvcg` | `V29` (Huamin_Qu) | `proposed_gamma025` | 11/120 | 8124 / 1081 / 661 | 6 [5..7] | 2162 [1818..2849] | 44759 [42567..49962] | 0 | 69 [60..71] | 426 / 296 | 65.2 |
+| `dblp_tvcg` | `V232` (Thomas_Ertl) | `greedy-input` | 11/113 | 7826 / 1061 / 632 | 8 | 2901 | 33111 | 0 | 51 | 367 / 218 | 89.7 |
+| `dblp_tvcg` | `V232` (Thomas_Ertl) | `dsatur` | 11/113 | 7932 / 1053 / 659 | 9 | 2057 | 35465 | 0 | 55 | 364 / 231 | 101.0 |
+| `dblp_tvcg` | `V232` (Thomas_Ertl) | `proposed_gamma025` | 11/113 | 8124 / 1081 / 661 | 7 [5..8] | 3848 [3357..4190] | 34364 [33645..39034] | 0 | 38 [33..48] | 395 / 222 | 78.5 |
+| `organ_hematolymphoid` | `V7` (Diffuse large B-cell lymphoma) | `greedy-input` | 12/12 | 24226 / 129 / 7 | 8 | 17184 | 24960 | 0 | 7 | 129 / 7 | 25.5 |
+| `organ_hematolymphoid` | `V7` (Diffuse large B-cell lymphoma) | `dsatur` | 12/12 | 23054 / 134 / 8 | 9 | 16702 | 23770 | 0 | 7 | 134 / 8 | 28.7 |
+| `organ_hematolymphoid` | `V7` (Diffuse large B-cell lymphoma) | `proposed_gamma025` | 12/12 | 24117 / 118 / 10 | 9 | 16684 [16106..16684] | 24859 [24006..24859] | 0 | 9 [7..9] | 118 / 10 | 28.7 |
+| `organ_hematolymphoid` | `V0` (Follicular lymphoma) | `greedy-input` | 9/15 | 24226 / 129 / 7 | 7 | 23765 | 40212 | 0 | 5 | 129 / 7 | 28.4 |
+| `organ_hematolymphoid` | `V0` (Follicular lymphoma) | `dsatur` | 9/15 | 23054 / 134 / 8 | 9 | 23729 | 38256 | 0 | 5 | 134 / 8 | 36.5 |
+| `organ_hematolymphoid` | `V0` (Follicular lymphoma) | `proposed_gamma025` | 9/15 | 24117 / 118 / 10 | 7 [6..7] | 23696 [23696..24492] | 40020 [38663..40020] | 0 | 7 [5..7] | 118 / 10 | 28.4 |
+| `organ_hematolymphoid` | `V9` (Myeloid sarcoma) | `greedy-input` | 9/15 | 24226 / 129 / 7 | 5 | 21420 | 40183 | 0 | 3 | 129 / 7 | 20.3 |
+| `organ_hematolymphoid` | `V9` (Myeloid sarcoma) | `dsatur` | 9/15 | 23054 / 134 / 8 | 5 | 20699 | 38265 | 0 | 4 | 134 / 8 | 20.3 |
+| `organ_hematolymphoid` | `V9` (Myeloid sarcoma) | `proposed_gamma025` | 9/15 | 24117 / 118 / 10 | 6 [5..6] | 21089 [21089..21488] | 40029 [38656..40029] | 0 | 6 [4..6] | 118 / 10 | 24.3 |
+| `organ_urologic` | `V1` (Infiltrating urothelial carcinoma) | `greedy-input` | 8/17 | 20763 / 165 / 45 | 8 | 20290 | 58147 | 0 | 17 | 122 / 33 | 44.7 |
+| `organ_urologic` | `V1` (Infiltrating urothelial carcinoma) | `dsatur` | 8/17 | 20516 / 167 / 45 | 9 | 20142 | 55803 | 0 | 18 | 124 / 35 | 50.3 |
+| `organ_urologic` | `V1` (Infiltrating urothelial carcinoma) | `proposed_gamma025` | 8/17 | 19452 / 164 / 40 | 7 | 18660 [16508..19285] | 54620 [49596..56268] | 0 | 19 [15..20] | 126 / 33 | 39.1 |
+| `organ_urologic` | `V5` (Micropapillary urothelial carcinoma) | `greedy-input` | 8/17 | 20763 / 165 / 45 | 8 | 20290 | 58147 | 0 | 17 | 122 / 33 | 44.7 |
+| `organ_urologic` | `V5` (Micropapillary urothelial carcinoma) | `dsatur` | 8/17 | 20516 / 167 / 45 | 9 | 20142 | 55803 | 0 | 18 | 124 / 35 | 50.3 |
+| `organ_urologic` | `V5` (Micropapillary urothelial carcinoma) | `proposed_gamma025` | 8/17 | 19452 / 164 / 40 | 7 | 18660 [16508..19285] | 54620 [49596..56268] | 0 | 19 [15..20] | 126 / 33 | 39.1 |
+| `organ_urologic` | `V11` (Clear cell renal cell carcinoma) | `greedy-input` | 8/23 | 20763 / 165 / 45 | 9 | 9859 | 29664 | 0 | 23 | 165 / 45 | 33.8 |
+| `organ_urologic` | `V11` (Clear cell renal cell carcinoma) | `dsatur` | 8/23 | 20516 / 167 / 45 | 7 | 10630 | 29320 | 0 | 23 | 167 / 45 | 26.3 |
+| `organ_urologic` | `V11` (Clear cell renal cell carcinoma) | `proposed_gamma025` | 8/23 | 19452 / 164 / 40 | 6 | 11660 [10242..12209] | 27798 [25457..29318] | 0 | 23 [21..25] | 164 / 40 | 22.6 |
+| `organ_gynecologic` | `V13` (Endometrioid carcinoma) | `greedy-input` | 13/26 | 8156 / 205 / 35 | 11 | 12666 | 21823 | 0 | 15 | 203 / 33 | 56.8 |
+| `organ_gynecologic` | `V13` (Endometrioid carcinoma) | `dsatur` | 13/26 | 8310 / 217 / 40 | 9 | 11899 | 22399 | 0 | 12 | 215 / 38 | 46.5 |
+| `organ_gynecologic` | `V13` (Endometrioid carcinoma) | `proposed_gamma025` | 13/26 | 7826 / 214 / 29 | 9 [9..10] | 11184 [10616..13651] | 21082 [20441..22747] | 0 | 15 [9..20] | 210 / 29 | 46.5 |
+| `organ_gynecologic` | `V8` (Adult granulosa cell tumor) | `greedy-input` | 12/29 | 8156 / 205 / 35 | 15 | 6217 | 24244 | 0 | 21 | 205 / 35 | 81.4 |
+| `organ_gynecologic` | `V8` (Adult granulosa cell tumor) | `dsatur` | 12/29 | 8310 / 217 / 40 | 11 | 8999 | 24711 | 0 | 17 | 217 / 40 | 59.7 |
+| `organ_gynecologic` | `V8` (Adult granulosa cell tumor) | `proposed_gamma025` | 12/29 | 7826 / 214 / 29 | 11 [8..11] | 8595 [8352..8683] | 23307 [22613..25116] | 0 | 9 [6..39] | 214 / 29 | 59.7 |
+| `organ_gynecologic` | `V9` (Wolffian tumor) | `greedy-input` | 11/30 | 8156 / 205 / 35 | 13 | 12967 | 25332 | 0 | 27 | 205 / 35 | 72.1 |
+| `organ_gynecologic` | `V9` (Wolffian tumor) | `dsatur` | 11/30 | 8310 / 217 / 40 | 9 | 14511 | 25815 | 0 | 18 | 217 / 40 | 49.9 |
+| `organ_gynecologic` | `V9` (Wolffian tumor) | `proposed_gamma025` | 11/30 | 7826 / 214 / 29 | 7 [7..8] | 13788 [13074..14691] | 24377 [23619..26251] | 0 | 13 [12..36] | 214 / 29 | 38.8 |
+| `cleaned_masuta` | `V90` (Clear cell carcinoma) | `greedy-input` | 29/296 | 14624 / 1590 / 916 | 40 | 26435 | 80259 | 0 | 195 | 1531 / 860 | 295.0 |
+| `cleaned_masuta` | `V90` (Clear cell carcinoma) | `dsatur` | 29/296 | 14562 / 1630 / 928 | 36 | 22787 | 80002 | 0 | 228 | 1575 / 877 | 265.5 |
+| `cleaned_masuta` | `V90` (Clear cell carcinoma) | `proposed_gamma025` | 29/296 | 13263 / 1924 / 1039 | 28 [27..35] | 23252 [21152..23878] | 72711 [70481..73020] | 0 | 224 [204..233] | 1842 / 964 | 206.5 |
+| `cleaned_masuta` | `V181` (Leiomyosarcoma) | `greedy-input` | 22/321 | 14624 / 1590 / 916 | 38 | 31091 | 92272 | 0 | 263 | 1590 / 916 | 300.4 |
+| `cleaned_masuta` | `V181` (Leiomyosarcoma) | `dsatur` | 22/321 | 14562 / 1630 / 928 | 33 | 31003 | 91986 | 0 | 302 | 1630 / 928 | 260.9 |
+| `cleaned_masuta` | `V181` (Leiomyosarcoma) | `proposed_gamma025` | 22/321 | 13263 / 1924 / 1039 | 32 [28..32] | 29317 [26940..29609] | 83684 [81167..83928] | 0 | 318 [269..337] | 1924 / 1039 | 253.0 |
+
+### 3.2 案 1 × 案 2 クロス検証（`proj35_w05` / `proj35_w10` / `proj35_4dir_w10` の 1-hop 局所指標）
+
+| データセット | ハブ | 条件 | ハブスパン | Focus 過描画 (拡大) | Union 過描画 (拡大) | F–C 間 FP | Union FP | ハブ投影柱長 (拡大) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `dblp_tvcg` | `V103` | `greedy-input` | 9 | 5588 | 37411 | 30 | 179 | 115.8 |
+| `dblp_tvcg` | `V103` | `proposed_gamma025` | 4 [2..5] | 5118 | 37505 | 49 | 181 | 51.5 |
+| `dblp_tvcg` | `V103` | `proj35_w05` | 4 [4..5] | 5276 | 35954 | 31 | 148 | 51.5 |
+| `dblp_tvcg` | `V103` | `proj35_w10` | 4 [3..6] | 4234 | 36702 | 31 | 127 | 51.5 |
+| `dblp_tvcg` | `V103` | `proj35_4dir_w10` | 4 [3..5] | 4636 | 37367 | 39 | 173 | 51.5 |
+| `dblp_tvcg` | `V48` | `greedy-input` | 4 | 1909 | 41886 | 87 | 396 | 39.4 |
+| `dblp_tvcg` | `V48` | `proposed_gamma025` | 7 [5..7] | 2899 | 42900 | 86 | 403 | 69.0 |
+| `dblp_tvcg` | `V48` | `proj35_w05` | 5 [4..8] | 3034 | 43137 | 64 | 339 | 49.3 |
+| `dblp_tvcg` | `V48` | `proj35_w10` | 7 [6..8] | 3135 | 43032 | 64 | 304 | 69.0 |
+| `dblp_tvcg` | `V48` | `proj35_4dir_w10` | 6 [4..7] | 4023 | 42225 | 80 | 387 | 59.2 |
+| `dblp_tvcg` | `V162` | `greedy-input` | 8 | 2829 | 36505 | 74 | 402 | 69.3 |
+| `dblp_tvcg` | `V162` | `proposed_gamma025` | 7 [7..8] | 2974 | 37280 | 77 | 384 | 60.6 |
+| `dblp_tvcg` | `V162` | `proj35_w05` | 7 [6..8] | 3216 | 37023 | 66 | 331 | 60.6 |
+| `dblp_tvcg` | `V162` | `proj35_w10` | 7 [6..8] | 3199 | 37261 | 52 | 298 | 60.6 |
+| `dblp_tvcg` | `V162` | `proj35_4dir_w10` | 8 [6..8] | 2893 | 38595 | 72 | 382 | 69.3 |
+| `dblp_tvcg` | `V120` | `greedy-input` | 4 | 2879 | 22642 | 15 | 43 | 51.1 |
+| `dblp_tvcg` | `V120` | `proposed_gamma025` | 4 [3..4] | 2322 | 23877 | 16 | 36 | 51.1 |
+| `dblp_tvcg` | `V120` | `proj35_w05` | 3 [3..4] | 2362 | 22423 | 15 | 30 | 38.3 |
+| `dblp_tvcg` | `V120` | `proj35_w10` | 4 [3..5] | 3115 | 22984 | 4 | 27 | 51.1 |
+| `dblp_tvcg` | `V120` | `proj35_4dir_w10` | 3 [3..4] | 2770 | 23236 | 13 | 38 | 38.3 |
+| `dblp_tvcg` | `V29` | `greedy-input` | 7 | 2818 | 45794 | 77 | 300 | 76.0 |
+| `dblp_tvcg` | `V29` | `proposed_gamma025` | 6 [5..7] | 2162 | 44759 | 69 | 296 | 65.2 |
+| `dblp_tvcg` | `V29` | `proj35_w05` | 5 [4..7] | 2542 | 46899 | 55 | 246 | 54.3 |
+| `dblp_tvcg` | `V29` | `proj35_w10` | 6 [4..7] | 3035 | 44657 | 52 | 214 | 65.2 |
+| `dblp_tvcg` | `V29` | `proj35_4dir_w10` | 5 [4..6] | 2168 | 44756 | 71 | 263 | 54.3 |
+| `dblp_tvcg` | `V232` | `greedy-input` | 8 | 2901 | 33111 | 51 | 218 | 89.7 |
+| `dblp_tvcg` | `V232` | `proposed_gamma025` | 7 [5..8] | 3848 | 34364 | 38 | 222 | 78.5 |
+| `dblp_tvcg` | `V232` | `proj35_w05` | 5 [5..7] | 4076 | 36220 | 40 | 192 | 56.1 |
+| `dblp_tvcg` | `V232` | `proj35_w10` | 6 [5..7] | 3806 | 36480 | 32 | 165 | 67.3 |
+| `dblp_tvcg` | `V232` | `proj35_4dir_w10` | 6 [5..8] | 3730 | 38205 | 51 | 223 | 67.3 |
+| `organ_hematolymphoid` | `V7` | `greedy-input` | 8 | 17184 | 24960 | 7 | 7 | 25.5 |
+| `organ_hematolymphoid` | `V7` | `proposed_gamma025` | 9 | 16684 | 24859 | 9 | 10 | 28.7 |
+| `organ_hematolymphoid` | `V7` | `proj35_w05` | 9 | 16684 | 24859 | 9 | 9 | 28.7 |
+| `organ_hematolymphoid` | `V7` | `proj35_w10` | 9 [7..9] | 16685 | 24626 | 7 | 8 | 28.7 |
+| `organ_hematolymphoid` | `V7` | `proj35_4dir_w10` | 9 | 16610 | 24718 | 9 | 9 | 28.7 |
+| `organ_hematolymphoid` | `V0` | `greedy-input` | 7 | 23765 | 40212 | 5 | 7 | 28.4 |
+| `organ_hematolymphoid` | `V0` | `proposed_gamma025` | 7 [6..7] | 23696 | 40020 | 7 | 10 | 28.4 |
+| `organ_hematolymphoid` | `V0` | `proj35_w05` | 6 [6..7] | 24454 | 40020 | 6 | 9 | 24.3 |
+| `organ_hematolymphoid` | `V0` | `proj35_w10` | 6 [6..7] | 24701 | 39673 | 5 | 8 | 24.3 |
+| `organ_hematolymphoid` | `V0` | `proj35_4dir_w10` | 7 [6..7] | 23947 | 39801 | 7 | 9 | 28.4 |
+| `organ_hematolymphoid` | `V9` | `greedy-input` | 5 | 21420 | 40183 | 3 | 7 | 20.3 |
+| `organ_hematolymphoid` | `V9` | `proposed_gamma025` | 6 [5..6] | 21089 | 40029 | 6 | 10 | 24.3 |
+| `organ_hematolymphoid` | `V9` | `proj35_w05` | 5 [5..6] | 21089 | 40029 | 4 | 9 | 20.3 |
+| `organ_hematolymphoid` | `V9` | `proj35_w10` | 5 [5..6] | 21524 | 39668 | 4 | 8 | 20.3 |
+| `organ_hematolymphoid` | `V9` | `proj35_4dir_w10` | 6 [5..6] | 21089 | 39822 | 5 | 9 | 24.3 |
+| `organ_urologic` | `V1` | `greedy-input` | 8 | 20290 | 58147 | 17 | 33 | 44.7 |
+| `organ_urologic` | `V1` | `proposed_gamma025` | 7 | 18660 | 54620 | 19 | 33 | 39.1 |
+| `organ_urologic` | `V1` | `proj35_w05` | 7 | 18781 | 54820 | 18 | 30 | 39.1 |
+| `organ_urologic` | `V1` | `proj35_w10` | 7 | 18492 | 55400 | 18 | 31 | 39.1 |
+| `organ_urologic` | `V1` | `proj35_4dir_w10` | 7 | 18113 | 54620 | 18 | 32 | 39.1 |
+| `organ_urologic` | `V5` | `greedy-input` | 8 | 20290 | 58147 | 17 | 33 | 44.7 |
+| `organ_urologic` | `V5` | `proposed_gamma025` | 7 | 18660 | 54620 | 19 | 33 | 39.1 |
+| `organ_urologic` | `V5` | `proj35_w05` | 7 | 18781 | 54820 | 18 | 30 | 39.1 |
+| `organ_urologic` | `V5` | `proj35_w10` | 7 | 18492 | 55400 | 18 | 31 | 39.1 |
+| `organ_urologic` | `V5` | `proj35_4dir_w10` | 7 | 18113 | 54620 | 18 | 32 | 39.1 |
+| `organ_urologic` | `V11` | `greedy-input` | 9 | 9859 | 29664 | 23 | 45 | 33.8 |
+| `organ_urologic` | `V11` | `proposed_gamma025` | 6 | 11660 | 27798 | 23 | 40 | 22.6 |
+| `organ_urologic` | `V11` | `proj35_w05` | 6 [5..7] | 11660 | 28145 | 23 | 38 | 22.6 |
+| `organ_urologic` | `V11` | `proj35_w10` | 6 [6..7] | 11891 | 28159 | 23 | 38 | 22.6 |
+| `organ_urologic` | `V11` | `proj35_4dir_w10` | 6 | 11578 | 26968 | 23 | 40 | 22.6 |
+| `organ_gynecologic` | `V13` | `greedy-input` | 11 | 12666 | 21823 | 15 | 33 | 56.8 |
+| `organ_gynecologic` | `V13` | `proposed_gamma025` | 9 [9..10] | 11184 | 21082 | 15 | 29 | 46.5 |
+| `organ_gynecologic` | `V13` | `proj35_w05` | 8 [8..9] | 10913 | 23199 | 6 | 11 | 41.3 |
+| `organ_gynecologic` | `V13` | `proj35_w10` | 8 [8..9] | 10919 | 22090 | 6 | 14 | 41.3 |
+| `organ_gynecologic` | `V13` | `proj35_4dir_w10` | 9 | 11149 | 22277 | 15 | 24 | 46.5 |
+| `organ_gynecologic` | `V8` | `greedy-input` | 15 | 6217 | 24244 | 21 | 35 | 81.4 |
+| `organ_gynecologic` | `V8` | `proposed_gamma025` | 11 [8..11] | 8595 | 23307 | 9 | 29 | 59.7 |
+| `organ_gynecologic` | `V8` | `proj35_w05` | 11 [8..11] | 8525 | 25640 | 5 | 11 | 59.7 |
+| `organ_gynecologic` | `V8` | `proj35_w10` | 11 [8..11] | 8788 | 24427 | 6 | 14 | 59.7 |
+| `organ_gynecologic` | `V8` | `proj35_4dir_w10` | 10 [9..12] | 8424 | 24639 | 9 | 24 | 54.3 |
+| `organ_gynecologic` | `V9` | `greedy-input` | 13 | 12967 | 25332 | 27 | 35 | 72.1 |
+| `organ_gynecologic` | `V9` | `proposed_gamma025` | 7 [7..8] | 13788 | 24377 | 13 | 29 | 38.8 |
+| `organ_gynecologic` | `V9` | `proj35_w05` | 7 [7..8] | 14220 | 26804 | 8 | 11 | 38.8 |
+| `organ_gynecologic` | `V9` | `proj35_w10` | 8 [7..8] | 14220 | 25529 | 9 | 14 | 44.4 |
+| `organ_gynecologic` | `V9` | `proj35_4dir_w10` | 7 [7..8] | 14162 | 25756 | 12 | 24 | 38.8 |
+| `cleaned_masuta` | `V90` | `greedy-input` | 40 | 26435 | 80259 | 195 | 860 | 295.0 |
+| `cleaned_masuta` | `V90` | `proposed_gamma025` | 28 [27..35] | 23252 | 72711 | 224 | 964 | 206.5 |
+| `cleaned_masuta` | `V90` | `proj35_w05` | 31 [27..32] | 21913 | 75235 | 195 | 791 | 228.6 |
+| `cleaned_masuta` | `V90` | `proj35_w10` | 30 [25..33] | 21168 | 77839 | 171 | 720 | 221.3 |
+| `cleaned_masuta` | `V90` | `proj35_4dir_w10` | 29 [25..30] | 21979 | 74444 | 212 | 827 | 213.9 |
+| `cleaned_masuta` | `V181` | `greedy-input` | 38 | 31091 | 92272 | 263 | 916 | 300.4 |
+| `cleaned_masuta` | `V181` | `proposed_gamma025` | 32 [28..32] | 29317 | 83684 | 318 | 1039 | 253.0 |
+| `cleaned_masuta` | `V181` | `proj35_w05` | 32 [28..34] | 30216 | 86671 | 254 | 835 | 253.0 |
+| `cleaned_masuta` | `V181` | `proj35_w10` | 35 [28..36] | 29275 | 89532 | 258 | 750 | 276.7 |
+| `cleaned_masuta` | `V181` | `proj35_4dir_w10` | 31 [29..35] | 31280 | 85605 | 269 | 865 | 245.1 |
 
 ## 4. 案 2：目的関数へのペナルティ項追加および `no-shift` のトレードオフ
 
-Python プロトタイプ評価器（全件 20,000 試行、`reg=1e-5`、5 seeds `0..4`、独立 `STRtree` 検証にて全件制約違反 `0` 確認済み）による 3D 指標と 35°/75° 投影指標のトレードオフ（中央値）。
+### 4.1 3D 指標および 35°/75° 投影指標の比較（`visnotes_revision_bench_01` ベースライン対比）
+
+Python プロトタイプ評価器（全件 20,000 試行、`reg=1e-5`、5 seeds `0..4`、独立 `STRtree` 検証にて全件制約違反 `0` 確認済み）による 3D 指標と 35°/75° 投影指標のトレードオフ（中央値）。先頭 2 行に `visnotes_revision_bench_01` の `greedy-input` / `dsatur` 参照値を併記した。
 
 | データセット | 条件 | Shift | Z-align | $K$ | $B$ | $F_{\mathrm{scaled}}$ | $P(z)$ | 35° overdraw | 35° 交差対 | 35° FP | 75° overdraw | 75° FP | 実行時間 (s) |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `dblp_tvcg` | `base_py` | Y | Y | 10 | 386 [378..393] | 375.7 | 19 [13..20] | 8124 | 1081 | 661 [608..675] | 12927 | 626 | 3.70 |
-| `dblp_tvcg` | `base_noshift` | N | Y | 10 | 376 [374..384] | 347.7 | 13 [10..16] | 8111 | 1064 | 655 [639..725] | 12938 | 621 | 2.79 |
-| `dblp_tvcg` | `sep_ov2d_w10` | Y | Y | 10 | 403 [397..410] | 391.5 | 13 [7..15] | 8080 | 1090 | 667 [651..701] | 12842 | 627 | 3.25 |
-| `dblp_tvcg` | `sep_ov2d_w10_noshift` | N | Y | 10 | 399 [391..423] | 378.1 | 13 [9..15] | 8101 | 1082 | 649 [633..677] | 12856 | 617 | 3.29 |
-| `dblp_tvcg` | `sep_prox03_w05` | Y | Y | 10 | 476 [467..494] | 526.4 | 18 [13..23] | 7995 | 1142 | 730 [678..757] | 13070 | 651 | 3.73 |
-| `dblp_tvcg` | `proj35_w05` | Y | N | 10 | 412 [401..426] | 392.7 | 18 [13..20] | 7887 | 969 | 521 [503..539] | 12889 | 626 | 4.87 |
-| `dblp_tvcg` | `proj35_w10` | Y | N | 10 | 419 [416..455] | 428.2 | 17 [15..21] | 7725 | 880 | 447 [413..462] | 12803 | 619 | 5.00 |
-| `dblp_tvcg` | `proj35_w20` | Y | N | 10 | 499 [494..506] | 541.4 | 28 [27..31] | 7523 | 822 | 384 [336..387] | 12934 | 615 | 4.91 |
-| `dblp_tvcg` | `proj35_w10_noshift` | N | N | 10 | 446 [423..454] | 413.2 | 26 [20..28] | 7887 | 891 | 444 [421..449] | 12866 | 612 | 4.95 |
-| `cleaned_masuta` | `base_py` | Y | Y | 40 | 5406 [5177..5509] | 3552.0 | 1371 [1309..1411] | 13279 | 1859 | 1011 [926..1049] | 12639 | 2059 | 6.58 |
-| `cleaned_masuta` | `base_noshift` | N | Y | 40 | 5524 [5320..5606] | 3810.4 | 1402 [1327..1494] | 13399 | 1765 | 958 [861..1001] | 12941 | 2053 | 6.52 |
-| `cleaned_masuta` | `sep_ov2d_w10` | Y | Y | 40 | 5444 [5356..5574] | 3626.5 | 1390 [1367..1475] | 13585 | 1848 | 985 [912..1121] | 12804 | 2145 | 7.12 |
-| `cleaned_masuta` | `sep_ov2d_w10_noshift` | N | Y | 40 | 5466 [5447..5613] | 3701.0 | 1422 [1309..1453] | 13354 | 1811 | 975 [822..1052] | 12882 | 2053 | 6.72 |
-| `cleaned_masuta` | `sep_prox03_w05` | Y | Y | 40 | 5474 [5390..5527] | 3600.8 | 1394 [1301..1445] | 13684 | 1809 | 979 [911..1035] | 12760 | 2089 | 7.00 |
-| `cleaned_masuta` | `proj35_w05` | Y | N | 40 | 5485 [5431..5514] | 3715.3 | 1375 [1305..1385] | 13718 | 1638 | 835 [771..948] | 12972 | 2019 | 8.35 |
-| `cleaned_masuta` | `proj35_w10` | Y | N | 40 | 5511 [5470..5554] | 3856.6 | 1370 [1313..1428] | 14172 | 1574 | 750 [691..827] | 13331 | 2029 | 7.86 |
-| `cleaned_masuta` | `proj35_w20` | Y | N | 40 | 5685 [5643..5837] | 3961.5 | 1420 [1355..1486] | 14107 | 1457 | 631 [623..663] | 13388 | 1945 | 7.73 |
-| `cleaned_masuta` | `proj35_w10_noshift` | N | N | 40 | 5599 [5321..5666] | 3865.2 | 1378 [1281..1408] | 13933 | 1569 | 752 [669..828] | 13089 | 2028 | 7.63 |
-| `organ_hematolymphoid` | `base_py` | Y | Y | 10 | 80 | 73.0 | 2 | 24117 | 118 | 10 [8..10] | 40041 | 8 | 0.69 |
-| `organ_hematolymphoid` | `base_noshift` | N | Y | 10 | 81 [80..84] | 72.1 | 2 [2..3] | 23849 | 118 | 10 [8..11] | 39862 | 8 | 0.68 |
-| `organ_hematolymphoid` | `sep_ov2d_w10` | Y | Y | 10 | 80 [80..85] | 69.3 | 2 | 23468 | 123 | 8 [8..10] | 40172 | 8 | 0.79 |
-| `organ_hematolymphoid` | `sep_ov2d_w10_noshift` | N | Y | 10 | 80 [80..83] | 69.3 | 2 [2..4] | 23468 | 123 | 8 [8..11] | 39971 | 8 | 0.78 |
-| `organ_hematolymphoid` | `sep_prox03_w05` | Y | Y | 10 | 80 [80..86] | 69.3 | 2 [1..2] | 23295 | 123 | 8 [8..11] | 39971 | 8 | 0.80 |
-| `organ_hematolymphoid` | `proj35_w05` | Y | N | 10 | 80 | 69.3 | 2 | 24117 | 117 | 9 [8..10] | 40172 | 8 | 0.80 |
-| `organ_hematolymphoid` | `proj35_w10` | Y | N | 10 | 80 [80..86] | 69.5 | 2 | 23889 | 120 | 8 [7..8] | 40208 | 8 | 0.87 |
-| `organ_hematolymphoid` | `proj35_w20` | Y | N | 10 | 85 [80..86] | 70.3 | 2 [1..2] | 24197 | 113 | 7 [6..8] | 40210 | 8 | 0.79 |
-| `organ_hematolymphoid` | `proj35_w10_noshift` | N | N | 10 | 80 | 69.3 | 2 | 24278 | 114 | 9 [8..9] | 40000 | 9 | 0.77 |
-| `organ_urologic` | `base_py` | Y | Y | 10 | 169 [166..170] | 84.2 | 14 [13..15] | 19918 | 161 | 40 [37..45] | 31344 | 48 | 0.76 |
-| `organ_urologic` | `base_noshift` | N | Y | 10 | 166 [165..172] | 84.0 | 13 [13..15] | 18981 | 161 | 37 [37..46] | 31148 | 46 | 0.75 |
-| `organ_urologic` | `sep_ov2d_w10` | Y | Y | 10 | 166 [165..168] | 85.8 | 15 [13..17] | 19381 | 171 | 44 [37..46] | 31027 | 47 | 1.03 |
-| `organ_urologic` | `sep_ov2d_w10_noshift` | N | Y | 10 | 165 [165..172] | 89.0 | 15 [13..15] | 19491 | 172 | 41 [40..46] | 31031 | 48 | 1.06 |
-| `organ_urologic` | `sep_prox03_w05` | Y | Y | 10 | 170 [168..175] | 85.6 | 15 [14..17] | 19634 | 176 | 46 [40..46] | 31238 | 47 | 1.03 |
-| `organ_urologic` | `proj35_w05` | Y | N | 10 | 169 [166..171] | 83.7 | 15 [13..16] | 19724 | 157 | 38 [35..44] | 31158 | 47 | 1.13 |
-| `organ_urologic` | `proj35_w10` | Y | N | 10 | 169 [167..175] | 86.8 | 13 [13..15] | 19720 | 160 | 38 [36..43] | 31334 | 47 | 1.11 |
-| `organ_urologic` | `proj35_w20` | Y | N | 10 | 171 [168..173] | 89.4 | 14 [13..16] | 19380 | 160 | 36 [35..36] | 31215 | 48 | 1.24 |
-| `organ_urologic` | `proj35_w10_noshift` | N | N | 10 | 172 [167..175] | 83.8 | 13 [11..14] | 19674 | 161 | 37 [36..40] | 31157 | 45 | 1.15 |
-| `organ_gynecologic` | `base_py` | Y | Y | 14 | 251 [248..254] | 178.5 | 13 [13..15] | 7826 | 214 | 29 [20..59] | 12330 | 46 | 1.00 |
-| `organ_gynecologic` | `base_noshift` | N | Y | 14 | 253 [247..254] | 176.9 | 14 [12..17] | 8350 | 192 | 16 [12..24] | 12361 | 42 | 0.95 |
-| `organ_gynecologic` | `sep_ov2d_w10` | Y | Y | 14 | 249 [246..256] | 181.9 | 13 [12..15] | 8360 | 203 | 24 [10..28] | 12304 | 44 | 1.25 |
-| `organ_gynecologic` | `sep_ov2d_w10_noshift` | N | Y | 14 | 256 [248..260] | 172.2 | 14 [12..18] | 8541 | 190 | 18 [10..31] | 12393 | 41 | 1.12 |
-| `organ_gynecologic` | `sep_prox03_w05` | Y | Y | 14 | 253 [251..255] | 171.6 | 14 [13..15] | 8158 | 212 | 30 [21..50] | 12228 | 48 | 1.11 |
-| `organ_gynecologic` | `proj35_w05` | Y | N | 14 | 252 [248..257] | 171.9 | 16 [16..17] | 8595 | 181 | 11 [11..17] | 12519 | 38 | 1.28 |
-| `organ_gynecologic` | `proj35_w10` | Y | N | 14 | 256 [248..257] | 165.0 | 17 [14..18] | 8201 | 179 | 14 [8..15] | 12424 | 41 | 1.28 |
-| `organ_gynecologic` | `proj35_w20` | Y | N | 14 | 257 [256..268] | 168.1 | 19 [15..19] | 8890 | 167 | 7 [5..8] | 12538 | 37 | 1.43 |
-| `organ_gynecologic` | `proj35_w10_noshift` | N | N | 14 | 256 [256..260] | 159.8 | 19 [18..19] | 8559 | 174 | 8 [7..38] | 12538 | 37 | 1.04 |
+| `dblp_tvcg` | `greedy-input` (ref) | - | - | 10 | 704 | 860.6 | 81 | 7826 | 1061 | 632 | 12962 | 640 | 0.40 |
+| `dblp_tvcg` | `dsatur` (ref) | - | - | 10 | 675 | 703.3 | 79 | 7932 | 1053 | 659 | 12971 | 636 | 0.58 |
+| `dblp_tvcg` | `base_py` | Y | Y | 10 | 386 [378..393] | 375.7 | 19 [13..20] | 8124 | 1081 | 661 [608..675] | 12927 | 626 | 1.96 |
+| `dblp_tvcg` | `base_noshift` | N | Y | 10 | 376 [374..384] | 347.7 | 13 [10..16] | 8111 | 1064 | 655 [639..725] | 12938 | 621 | 1.94 |
+| `dblp_tvcg` | `sep_ov2d_w10` | Y | Y | 10 | 403 [397..410] | 391.5 | 13 [7..15] | 8080 | 1090 | 667 [651..701] | 12842 | 627 | 2.17 |
+| `dblp_tvcg` | `sep_ov2d_w10_noshift` | N | Y | 10 | 399 [391..423] | 378.1 | 13 [9..15] | 8101 | 1082 | 649 [633..677] | 12856 | 617 | 2.19 |
+| `dblp_tvcg` | `sep_prox03_w05` | Y | Y | 10 | 476 [467..494] | 526.4 | 18 [13..23] | 7995 | 1142 | 730 [678..757] | 13070 | 651 | 2.50 |
+| `dblp_tvcg` | `proj35_w05` | Y | N | 10 | 412 [401..426] | 392.7 | 18 [13..20] | 7887 | 969 | 521 [503..539] | 12889 | 626 | 3.45 |
+| `dblp_tvcg` | `proj35_w10` | Y | N | 10 | 419 [416..455] | 428.2 | 17 [15..21] | 7725 | 880 | 447 [413..462] | 12803 | 619 | 3.43 |
+| `dblp_tvcg` | `proj35_w20` | Y | N | 10 | 499 [494..506] | 541.4 | 28 [27..31] | 7523 | 822 | 384 [336..387] | 12934 | 615 | 3.49 |
+| `dblp_tvcg` | `proj35_w10_noshift` | N | N | 10 | 446 [423..454] | 413.2 | 26 [20..28] | 7887 | 891 | 444 [421..449] | 12866 | 612 | 3.48 |
+| `dblp_tvcg` | `proj35_4dir_w05` | Y | Y | 10 | 387 [381..397] | 337.0 | 15 [10..19] | 8015 | 1067 | 634 [603..661] | 12908 | 626 | 4.75 |
+| `dblp_tvcg` | `proj35_4dir_w10` | Y | Y | 10 | 402 [395..405] | 400.2 | 19 [14..26] | 7835 | 1041 | 599 [577..620] | 12752 | 626 | 4.67 |
+| `cleaned_masuta` | `greedy-input` (ref) | - | - | 45 | 9180 | 9060.7 | 2158 | 14624 | 1590 | 916 | 13644 | 2020 | 1.15 |
+| `cleaned_masuta` | `dsatur` (ref) | - | - | 40 | 9142 | 8640.5 | 2439 | 14562 | 1630 | 928 | 13825 | 2073 | 1.24 |
+| `cleaned_masuta` | `base_py` | Y | Y | 40 | 5406 [5177..5509] | 3552.0 | 1371 [1309..1411] | 13279 | 1859 | 1011 [926..1049] | 12639 | 2059 | 4.48 |
+| `cleaned_masuta` | `base_noshift` | N | Y | 40 | 5524 [5320..5606] | 3810.4 | 1402 [1327..1494] | 13399 | 1765 | 958 [861..1001] | 12941 | 2053 | 4.47 |
+| `cleaned_masuta` | `sep_ov2d_w10` | Y | Y | 40 | 5444 [5356..5574] | 3626.5 | 1390 [1367..1475] | 13585 | 1848 | 985 [912..1121] | 12804 | 2145 | 6.11 |
+| `cleaned_masuta` | `sep_ov2d_w10_noshift` | N | Y | 40 | 5466 [5447..5613] | 3701.0 | 1422 [1309..1453] | 13354 | 1811 | 975 [822..1052] | 12882 | 2053 | 6.12 |
+| `cleaned_masuta` | `sep_prox03_w05` | Y | Y | 40 | 5474 [5390..5527] | 3600.8 | 1394 [1301..1445] | 13684 | 1809 | 979 [911..1035] | 12760 | 2089 | 7.07 |
+| `cleaned_masuta` | `proj35_w05` | Y | N | 40 | 5485 [5431..5514] | 3715.3 | 1375 [1305..1385] | 13718 | 1638 | 835 [771..948] | 12972 | 2019 | 8.75 |
+| `cleaned_masuta` | `proj35_w10` | Y | N | 40 | 5511 [5470..5554] | 3856.6 | 1370 [1313..1428] | 14172 | 1574 | 750 [691..827] | 13331 | 2029 | 8.60 |
+| `cleaned_masuta` | `proj35_w20` | Y | N | 40 | 5685 [5643..5837] | 3961.5 | 1420 [1355..1486] | 14107 | 1457 | 631 [623..663] | 13388 | 1945 | 8.73 |
+| `cleaned_masuta` | `proj35_w10_noshift` | N | N | 40 | 5599 [5321..5666] | 3865.2 | 1378 [1281..1408] | 13933 | 1569 | 752 [669..828] | 13089 | 2028 | 8.70 |
+| `cleaned_masuta` | `proj35_4dir_w05` | Y | Y | 40 | 5447 [5392..5690] | 3665.2 | 1356 [1318..1483] | 13606 | 1805 | 971 [884..1107] | 12703 | 2070 | 11.85 |
+| `cleaned_masuta` | `proj35_4dir_w10` | Y | Y | 40 | 5347 [5229..5457] | 3653.6 | 1307 [1289..1338] | 13554 | 1729 | 865 [822..923] | 12885 | 2064 | 12.11 |
+| `organ_hematolymphoid` | `greedy-input` (ref) | - | - | 10 | 116 | 100.1 | 4 | 24226 | 129 | 7 | 40354 | 8 | 0.02 |
+| `organ_hematolymphoid` | `dsatur` (ref) | - | - | 10 | 117 | 119.7 | 10 | 23054 | 134 | 8 | 39986 | 8 | 0.03 |
+| `organ_hematolymphoid` | `base_py` | Y | Y | 10 | 80 | 73.0 | 2 | 24117 | 118 | 10 [8..10] | 40041 | 8 | 0.79 |
+| `organ_hematolymphoid` | `base_noshift` | N | Y | 10 | 81 [80..84] | 72.1 | 2 [2..3] | 23849 | 118 | 10 [8..11] | 39862 | 8 | 0.87 |
+| `organ_hematolymphoid` | `sep_ov2d_w10` | Y | Y | 10 | 80 [80..85] | 69.3 | 2 | 23468 | 123 | 8 [8..10] | 40172 | 8 | 0.86 |
+| `organ_hematolymphoid` | `sep_ov2d_w10_noshift` | N | Y | 10 | 80 [80..83] | 69.3 | 2 [2..4] | 23468 | 123 | 8 [8..11] | 39971 | 8 | 0.88 |
+| `organ_hematolymphoid` | `sep_prox03_w05` | Y | Y | 10 | 80 [80..86] | 69.3 | 2 [1..2] | 23295 | 123 | 8 [8..11] | 39971 | 8 | 0.91 |
+| `organ_hematolymphoid` | `proj35_w05` | Y | N | 10 | 80 | 69.3 | 2 | 24117 | 117 | 9 [8..10] | 40172 | 8 | 0.84 |
+| `organ_hematolymphoid` | `proj35_w10` | Y | N | 10 | 80 [80..86] | 69.5 | 2 | 23889 | 120 | 8 [7..8] | 40208 | 8 | 0.84 |
+| `organ_hematolymphoid` | `proj35_w20` | Y | N | 10 | 85 [80..86] | 70.3 | 2 [1..2] | 24197 | 113 | 7 [6..8] | 40210 | 8 | 0.90 |
+| `organ_hematolymphoid` | `proj35_w10_noshift` | N | N | 10 | 80 | 69.3 | 2 | 24278 | 114 | 9 [8..9] | 40000 | 9 | 0.89 |
+| `organ_hematolymphoid` | `proj35_4dir_w05` | Y | Y | 10 | 80 [80..81] | 70.4 | 2 [2..3] | 23821 | 121 | 10 [8..10] | 40012 | 8 | 0.87 |
+| `organ_hematolymphoid` | `proj35_4dir_w10` | Y | Y | 10 | 80 [80..81] | 73.0 | 2 | 23972 | 118 | 9 [8..10] | 39971 | 8 | 0.93 |
+| `organ_urologic` | `greedy-input` (ref) | - | - | 10 | 249 | 159.4 | 28 | 20763 | 165 | 45 | 31308 | 47 | 0.03 |
+| `organ_urologic` | `dsatur` (ref) | - | - | 10 | 221 | 152.1 | 39 | 20516 | 167 | 45 | 31387 | 47 | 0.04 |
+| `organ_urologic` | `base_py` | Y | Y | 10 | 169 [166..170] | 84.2 | 14 [13..15] | 19918 | 161 | 40 [37..45] | 31344 | 48 | 0.95 |
+| `organ_urologic` | `base_noshift` | N | Y | 10 | 166 [165..172] | 84.0 | 13 [13..15] | 18981 | 161 | 37 [37..46] | 31148 | 46 | 0.90 |
+| `organ_urologic` | `sep_ov2d_w10` | Y | Y | 10 | 166 [165..168] | 85.8 | 15 [13..17] | 19381 | 171 | 44 [37..46] | 31027 | 47 | 1.04 |
+| `organ_urologic` | `sep_ov2d_w10_noshift` | N | Y | 10 | 165 [165..172] | 89.0 | 15 [13..15] | 19491 | 172 | 41 [40..46] | 31031 | 48 | 0.90 |
+| `organ_urologic` | `sep_prox03_w05` | Y | Y | 10 | 170 [168..175] | 85.6 | 15 [14..17] | 19634 | 176 | 46 [40..46] | 31238 | 47 | 0.92 |
+| `organ_urologic` | `proj35_w05` | Y | N | 10 | 169 [166..171] | 83.7 | 15 [13..16] | 19724 | 157 | 38 [35..44] | 31158 | 47 | 0.96 |
+| `organ_urologic` | `proj35_w10` | Y | N | 10 | 169 [167..175] | 86.8 | 13 [13..15] | 19720 | 160 | 38 [36..43] | 31334 | 47 | 0.93 |
+| `organ_urologic` | `proj35_w20` | Y | N | 10 | 171 [168..173] | 89.4 | 14 [13..16] | 19380 | 160 | 36 [35..36] | 31215 | 48 | 0.93 |
+| `organ_urologic` | `proj35_w10_noshift` | N | N | 10 | 172 [167..175] | 83.8 | 13 [11..14] | 19674 | 161 | 37 [36..40] | 31157 | 45 | 0.90 |
+| `organ_urologic` | `proj35_4dir_w05` | Y | Y | 10 | 167 [166..169] | 86.6 | 14 [13..17] | 19931 | 161 | 40 [36..44] | 31344 | 47 | 0.96 |
+| `organ_urologic` | `proj35_4dir_w10` | Y | Y | 10 | 166 [165..174] | 84.2 | 13 [12..15] | 18887 | 163 | 40 [37..46] | 30999 | 47 | 0.97 |
+| `organ_gynecologic` | `greedy-input` (ref) | - | - | 16 | 495 | 474.3 | 45 | 8156 | 205 | 35 | 12290 | 46 | 0.05 |
+| `organ_gynecologic` | `dsatur` (ref) | - | - | 14 | 361 | 306.4 | 39 | 8310 | 217 | 40 | 12486 | 49 | 0.05 |
+| `organ_gynecologic` | `base_py` | Y | Y | 14 | 251 [248..254] | 178.5 | 13 [13..15] | 7826 | 214 | 29 [20..59] | 12330 | 46 | 0.83 |
+| `organ_gynecologic` | `base_noshift` | N | Y | 14 | 253 [247..254] | 176.9 | 14 [12..17] | 8350 | 192 | 16 [12..24] | 12361 | 42 | 0.80 |
+| `organ_gynecologic` | `sep_ov2d_w10` | Y | Y | 14 | 249 [246..256] | 181.9 | 13 [12..15] | 8360 | 203 | 24 [10..28] | 12304 | 44 | 0.93 |
+| `organ_gynecologic` | `sep_ov2d_w10_noshift` | N | Y | 14 | 256 [248..260] | 172.2 | 14 [12..18] | 8541 | 190 | 18 [10..31] | 12393 | 41 | 0.92 |
+| `organ_gynecologic` | `sep_prox03_w05` | Y | Y | 14 | 253 [251..255] | 171.6 | 14 [13..15] | 8158 | 212 | 30 [21..50] | 12228 | 48 | 0.94 |
+| `organ_gynecologic` | `proj35_w05` | Y | N | 14 | 252 [248..257] | 171.9 | 16 [16..17] | 8595 | 181 | 11 [11..17] | 12519 | 38 | 0.98 |
+| `organ_gynecologic` | `proj35_w10` | Y | N | 14 | 256 [248..257] | 165.0 | 17 [14..18] | 8201 | 179 | 14 [8..15] | 12424 | 41 | 1.03 |
+| `organ_gynecologic` | `proj35_w20` | Y | N | 14 | 257 [256..268] | 168.1 | 19 [15..19] | 8890 | 167 | 7 [5..8] | 12538 | 37 | 1.92 |
+| `organ_gynecologic` | `proj35_w10_noshift` | N | N | 14 | 256 [256..260] | 159.8 | 19 [18..19] | 8559 | 174 | 8 [7..38] | 12538 | 37 | 2.00 |
+| `organ_gynecologic` | `proj35_4dir_w05` | Y | Y | 14 | 249 [247..255] | 180.9 | 13 [12..15] | 7985 | 202 | 23 [17..59] | 12402 | 46 | 2.04 |
+| `organ_gynecologic` | `proj35_4dir_w10` | Y | Y | 14 | 247 [246..254] | 182.0 | 14 [12..15] | 8269 | 203 | 24 [20..56] | 12228 | 45 | 1.85 |
+
+### 4.2 35° 仰角における方位角感度（`az = 45° / 135° / 225° / 315°` 偽交差数 `fp` 中央値）
+
+| データセット | 条件 | $B$ | $P(z)$ | az=45° FP | az=135° FP | az=225° FP | az=315° FP | 4方位平均 FP |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `dblp_tvcg` | `base_py` | 386 | 19 | 661 | 651 | 691 | 688 | 679.0 |
+| `dblp_tvcg` | `proj35_w05` | 412 | 18 | 521 | 664 | 737 | 675 | 654.2 |
+| `dblp_tvcg` | `proj35_w10` | 419 | 17 | 447 | 653 | 800 | 641 | 632.0 |
+| `dblp_tvcg` | `proj35_4dir_w05` | 387 | 15 | 634 | 629 | 614 | 634 | 626.8 |
+| `dblp_tvcg` | `proj35_4dir_w10` | 402 | 19 | 599 | 604 | 629 | 586 | 604.0 |
+| `cleaned_masuta` | `base_py` | 5406 | 1371 | 1011 | 1265 | 1124 | 1265 | 1173.8 |
+| `cleaned_masuta` | `proj35_w05` | 5485 | 1375 | 835 | 1202 | 1155 | 1330 | 1120.8 |
+| `cleaned_masuta` | `proj35_w10` | 5511 | 1370 | 750 | 1273 | 1135 | 1235 | 1105.0 |
+| `cleaned_masuta` | `proj35_4dir_w05` | 5447 | 1356 | 971 | 1211 | 1086 | 1272 | 1144.2 |
+| `cleaned_masuta` | `proj35_4dir_w10` | 5347 | 1307 | 865 | 1204 | 1042 | 1237 | 1078.2 |
+| `organ_hematolymphoid` | `base_py` | 80 | 2 | 10 | 5 | 8 | 8 | 7.8 |
+| `organ_hematolymphoid` | `proj35_w05` | 80 | 2 | 9 | 7 | 8 | 6 | 7.5 |
+| `organ_hematolymphoid` | `proj35_w10` | 80 | 2 | 8 | 8 | 10 | 6 | 7.8 |
+| `organ_hematolymphoid` | `proj35_4dir_w05` | 80 | 2 | 10 | 6 | 8 | 7 | 7.5 |
+| `organ_hematolymphoid` | `proj35_4dir_w10` | 80 | 2 | 9 | 6 | 8 | 7 | 7.5 |
+| `organ_urologic` | `base_py` | 169 | 14 | 40 | 49 | 43 | 42 | 43.0 |
+| `organ_urologic` | `proj35_w05` | 169 | 15 | 38 | 46 | 43 | 44 | 43.0 |
+| `organ_urologic` | `proj35_w10` | 169 | 13 | 38 | 50 | 44 | 40 | 43.0 |
+| `organ_urologic` | `proj35_4dir_w05` | 167 | 14 | 40 | 47 | 42 | 43 | 42.5 |
+| `organ_urologic` | `proj35_4dir_w10` | 166 | 13 | 40 | 42 | 41 | 45 | 41.2 |
+| `organ_gynecologic` | `base_py` | 251 | 13 | 29 | 49 | 51 | 44 | 43.0 |
+| `organ_gynecologic` | `proj35_w05` | 252 | 16 | 11 | 44 | 64 | 49 | 43.8 |
+| `organ_gynecologic` | `proj35_w10` | 256 | 17 | 14 | 42 | 70 | 50 | 44.5 |
+| `organ_gynecologic` | `proj35_4dir_w05` | 249 | 13 | 23 | 52 | 52 | 39 | 42.2 |
+| `organ_gynecologic` | `proj35_4dir_w10` | 247 | 14 | 24 | 51 | 50 | 42 | 41.8 |
 
 ## 5. 案 3：カメラ仰角・層間隔スイープによる最適動作領域
 
-### 5.1 臨界仰角サマリー（`proposed_gamma025` 中央値がベースライン以下になる最小仰角）
+### 5.1 勝利仰角集合サマリー（`proposed_gamma025` 中央値がベースライン以下になる `<90°` 仰角と単調性）
 
-| データセット | 層間隔倍率 | 比較対象 | overdraw 臨界角 | 交差対 臨界角 | FP 臨界角 (<90°) | 両立臨界角 (<90°) | 柱長 px (35°/60°/75°) |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| `dblp_tvcg` | 0.5× | `greedy-input` | 35° (incl 90: 35°) | 45° | 45° | 45° | 607 / 371 / 192 |
-| `dblp_tvcg` | 0.5× | `dsatur` | 45° (incl 90: 45°) | 75° | 55° | 55° | 607 / 371 / 192 |
-| `dblp_tvcg` | 1.0× | `greedy-input` | 60° (incl 90: 60°) | 60° | 60° | 60° | 1214 / 741 / 384 |
-| `dblp_tvcg` | 1.0× | `dsatur` | 60° (incl 90: 60°) | - | 75° | 75° | 1214 / 741 / 384 |
-| `dblp_tvcg` | 2.0× | `greedy-input` | 75° (incl 90: 75°) | 75° | 75° | 75° | 2428 / 1482 / 767 |
-| `dblp_tvcg` | 2.0× | `dsatur` | 75° (incl 90: 75°) | - | 45° | - | 2428 / 1482 / 767 |
-| `dblp_tvcg` | 3.0× | `greedy-input` | - (incl 90: 90°) | - | - | - | 3643 / 2223 / 1151 |
-| `dblp_tvcg` | 3.0× | `dsatur` | 75° (incl 90: 75°) | - | - | - | 3643 / 2223 / 1151 |
-| `cleaned_masuta` | 0.5× | `greedy-input` | 35° (incl 90: 35°) | - | - | - | 8499 / 5188 / 2685 |
-| `cleaned_masuta` | 0.5× | `dsatur` | 35° (incl 90: 35°) | - | - | - | 8499 / 5188 / 2685 |
-| `cleaned_masuta` | 1.0× | `greedy-input` | 35° (incl 90: 35°) | - | - | - | 16999 / 10376 / 5371 |
-| `cleaned_masuta` | 1.0× | `dsatur` | 35° (incl 90: 35°) | - | - | - | 16999 / 10376 / 5371 |
-| `cleaned_masuta` | 2.0× | `greedy-input` | 35° (incl 90: 35°) | - | 35° | 35° | 33997 / 20751 / 10742 |
-| `cleaned_masuta` | 2.0× | `dsatur` | 35° (incl 90: 35°) | - | 35° | 35° | 33997 / 20751 / 10742 |
-| `cleaned_masuta` | 3.0× | `greedy-input` | 45° (incl 90: 45°) | - | 35° | 45° | 50996 / 31127 / 16113 |
-| `cleaned_masuta` | 3.0× | `dsatur` | 45° (incl 90: 45°) | - | 35° | 45° | 50996 / 31127 / 16113 |
-| `organ_hematolymphoid` | 0.5× | `greedy-input` | 35° (incl 90: 35°) | 35° | 35° | 35° | 126 / 77 / 40 |
-| `organ_hematolymphoid` | 0.5× | `dsatur` | - (incl 90: 90°) | 35° | 35° | - | 126 / 77 / 40 |
-| `organ_hematolymphoid` | 1.0× | `greedy-input` | 35° (incl 90: 35°) | 35° | 45° | 45° | 252 / 154 / 80 |
-| `organ_hematolymphoid` | 1.0× | `dsatur` | - (incl 90: 90°) | 35° | 45° | - | 252 / 154 / 80 |
-| `organ_hematolymphoid` | 2.0× | `greedy-input` | 55° (incl 90: 55°) | 35° | 75° | 75° | 503 / 307 / 159 |
-| `organ_hematolymphoid` | 2.0× | `dsatur` | - (incl 90: 90°) | 35° | 35° | - | 503 / 307 / 159 |
-| `organ_hematolymphoid` | 3.0× | `greedy-input` | 75° (incl 90: 75°) | 35° | 75° | 75° | 755 / 461 / 239 |
-| `organ_hematolymphoid` | 3.0× | `dsatur` | - (incl 90: 90°) | 35° | 35° | - | 755 / 461 / 239 |
-| `organ_urologic` | 0.5× | `greedy-input` | 35° (incl 90: 35°) | 55° | 75° | 75° | 266 / 162 / 84 |
-| `organ_urologic` | 0.5× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 266 / 162 / 84 |
-| `organ_urologic` | 1.0× | `greedy-input` | 35° (incl 90: 35°) | 35° | 35° | 35° | 532 / 324 / 168 |
-| `organ_urologic` | 1.0× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 532 / 324 / 168 |
-| `organ_urologic` | 2.0× | `greedy-input` | 35° (incl 90: 35°) | 55° | 35° | 35° | 1063 / 649 / 336 |
-| `organ_urologic` | 2.0× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 1063 / 649 / 336 |
-| `organ_urologic` | 3.0× | `greedy-input` | 35° (incl 90: 35°) | 45° | 35° | 35° | 1595 / 973 / 504 |
-| `organ_urologic` | 3.0× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 1595 / 973 / 504 |
-| `organ_gynecologic` | 0.5× | `greedy-input` | 35° (incl 90: 35°) | 35° | 35° | 35° | 395 / 241 / 125 |
-| `organ_gynecologic` | 0.5× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 395 / 241 / 125 |
-| `organ_gynecologic` | 1.0× | `greedy-input` | 35° (incl 90: 35°) | 55° | 35° | 35° | 790 / 482 / 249 |
-| `organ_gynecologic` | 1.0× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 790 / 482 / 249 |
-| `organ_gynecologic` | 2.0× | `greedy-input` | 55° (incl 90: 55°) | 75° | 35° | 55° | 1579 / 964 / 499 |
-| `organ_gynecologic` | 2.0× | `dsatur` | 45° (incl 90: 45°) | 55° | 35° | 45° | 1579 / 964 / 499 |
-| `organ_gynecologic` | 3.0× | `greedy-input` | 60° (incl 90: 60°) | 75° | 35° | 60° | 2369 / 1446 / 748 |
-| `organ_gynecologic` | 3.0× | `dsatur` | 55° (incl 90: 55°) | 75° | 35° | 55° | 2369 / 1446 / 748 |
-| `marseille_fixed` | 0.5× | `greedy-input` | - (incl 90: 90°) | 35° | 35° | - | 521 / 318 / 164 |
-| `marseille_fixed` | 0.5× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 521 / 318 / 164 |
-| `marseille_fixed` | 1.0× | `greedy-input` | 35° (incl 90: 35°) | 55° | 35° | 35° | 1041 / 636 / 329 |
-| `marseille_fixed` | 1.0× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 1041 / 636 / 329 |
-| `marseille_fixed` | 2.0× | `greedy-input` | 55° (incl 90: 55°) | 75° | 35° | 55° | 2082 / 1271 / 658 |
-| `marseille_fixed` | 2.0× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 2082 / 1271 / 658 |
-| `marseille_fixed` | 3.0× | `greedy-input` | - (incl 90: 90°) | - | 35° | - | 3124 / 1907 / 987 |
-| `marseille_fixed` | 3.0× | `dsatur` | 35° (incl 90: 35°) | 35° | 35° | 35° | 3124 / 1907 / 987 |
+| データセット | 層間隔倍率 | 比較対象 | overdraw 勝利角 (<90°) | 交差対 勝利角 (<90°) | FP 勝利角 (<90°) | 両立勝利角 (<90°) [単調] | 柱長 px (35°/60°/75°) |
+| --- | ---: | --- | --- | --- | --- | --- | --- |
+| `dblp_tvcg` | 0.5× | `greedy-input` | 35°,45°,55°,60°,75° | 45°,55°,60°,75° | 45°,55°,60°,75° | 45°,55°,60°,75° (単調) | 607 / 371 / 192 |
+| `dblp_tvcg` | 0.5× | `dsatur` | 45°,55°,60° | 75° | 55°,60°,75° | 55°,60° (非単調) | 607 / 371 / 192 |
+| `dblp_tvcg` | 1.0× | `greedy-input` | 60°,75° | 60°,75° | 60°,75° | 60°,75° (単調) | 1214 / 741 / 384 |
+| `dblp_tvcg` | 1.0× | `dsatur` | 60°,75° | - | 75° | 75° (単調) | 1214 / 741 / 384 |
+| `dblp_tvcg` | 2.0× | `greedy-input` | 75° | 75° | 75° | 75° (単調) | 2428 / 1482 / 767 |
+| `dblp_tvcg` | 2.0× | `dsatur` | 75° | - | 45°,55° | - | 2428 / 1482 / 767 |
+| `dblp_tvcg` | 3.0× | `greedy-input` | - | - | - | - | 3643 / 2223 / 1151 |
+| `dblp_tvcg` | 3.0× | `dsatur` | 75° | - | - | - | 3643 / 2223 / 1151 |
+| `cleaned_masuta` | 0.5× | `greedy-input` | 35°,45°,55°,60°,75° | - | - | - | 8499 / 5188 / 2685 |
+| `cleaned_masuta` | 0.5× | `dsatur` | 35°,45°,55°,60°,75° | - | - | - | 8499 / 5188 / 2685 |
+| `cleaned_masuta` | 1.0× | `greedy-input` | 35°,45°,55°,60°,75° | - | - | - | 16999 / 10376 / 5371 |
+| `cleaned_masuta` | 1.0× | `dsatur` | 35°,45°,55°,60°,75° | - | - | - | 16999 / 10376 / 5371 |
+| `cleaned_masuta` | 2.0× | `greedy-input` | 35°,45°,55°,60°,75° | - | 35° | 35° (非単調) | 33997 / 20751 / 10742 |
+| `cleaned_masuta` | 2.0× | `dsatur` | 35°,45°,55°,60°,75° | - | 35° | 35° (非単調) | 33997 / 20751 / 10742 |
+| `cleaned_masuta` | 3.0× | `greedy-input` | 45°,55°,60°,75° | - | 35°,45° | 45° (非単調) | 50996 / 31127 / 16113 |
+| `cleaned_masuta` | 3.0× | `dsatur` | 45°,55°,60°,75° | - | 35°,45° | 45° (非単調) | 50996 / 31127 / 16113 |
+| `organ_hematolymphoid` | 0.5× | `greedy-input` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° (単調) | 126 / 77 / 40 |
+| `organ_hematolymphoid` | 0.5× | `dsatur` | - | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | - | 126 / 77 / 40 |
+| `organ_hematolymphoid` | 1.0× | `greedy-input` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 45°,55°,60°,75° | 45°,55°,60°,75° (単調) | 252 / 154 / 80 |
+| `organ_hematolymphoid` | 1.0× | `dsatur` | - | 35°,45°,55°,60°,75° | 45°,55°,60°,75° | - | 252 / 154 / 80 |
+| `organ_hematolymphoid` | 2.0× | `greedy-input` | 55°,60°,75° | 35°,45°,55°,60°,75° | 75° | 75° (単調) | 503 / 307 / 159 |
+| `organ_hematolymphoid` | 2.0× | `dsatur` | - | 35°,45°,55°,60°,75° | 35°,75° | - | 503 / 307 / 159 |
+| `organ_hematolymphoid` | 3.0× | `greedy-input` | 75° | 35°,45°,55°,60°,75° | 75° | 75° (単調) | 755 / 461 / 239 |
+| `organ_hematolymphoid` | 3.0× | `dsatur` | - | 35°,45°,55°,60°,75° | 35°,45°,75° | - | 755 / 461 / 239 |
+| `organ_urologic` | 0.5× | `greedy-input` | 35°,45°,55°,60°,75° | 55°,60°,75° | 75° | 75° (単調) | 266 / 162 / 84 |
+| `organ_urologic` | 0.5× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35° | 35° (非単調) | 266 / 162 / 84 |
+| `organ_urologic` | 1.0× | `greedy-input` | 35°,45°,55°,60°,75° | 35°,75° | 35°,45° | 35°,45° (非単調) | 532 / 324 / 168 |
+| `organ_urologic` | 1.0× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55° | 35°,45°,55° (非単調) | 532 / 324 / 168 |
+| `organ_urologic` | 2.0× | `greedy-input` | 35°,45°,55°,60°,75° | 55°,60° | 35°,45°,55°,60° | 35°,45°,55°,60° (非単調) | 1063 / 649 / 336 |
+| `organ_urologic` | 2.0× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60° | 35°,45°,55°,60° (非単調) | 1063 / 649 / 336 |
+| `organ_urologic` | 3.0× | `greedy-input` | 35°,45°,55°,60°,75° | 45°,55°,60° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° (単調) | 1595 / 973 / 504 |
+| `organ_urologic` | 3.0× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° (単調) | 1595 / 973 / 504 |
+| `organ_gynecologic` | 0.5× | `greedy-input` | 35°,45° | 35°,45°,55°,60°,75° | 35°,45°,55°,60° | 35°,45° (非単調) | 395 / 241 / 125 |
+| `organ_gynecologic` | 0.5× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55° | 35°,45°,55°,60° | 35°,45°,55°,60° (非単調) | 395 / 241 / 125 |
+| `organ_gynecologic` | 1.0× | `greedy-input` | 35°,45°,55°,60° | 55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60° (非単調) | 790 / 482 / 249 |
+| `organ_gynecologic` | 1.0× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55°,60° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° (単調) | 790 / 482 / 249 |
+| `organ_gynecologic` | 2.0× | `greedy-input` | 55°,60°,75° | 75° | 35°,45°,55°,60°,75° | 55°,60°,75° (単調) | 1579 / 964 / 499 |
+| `organ_gynecologic` | 2.0× | `dsatur` | 45°,55°,60°,75° | 55°,60°,75° | 35°,45°,55°,60°,75° | 45°,55°,60°,75° (単調) | 1579 / 964 / 499 |
+| `organ_gynecologic` | 3.0× | `greedy-input` | 60°,75° | 75° | 35°,45°,55°,60°,75° | 60°,75° (単調) | 2369 / 1446 / 748 |
+| `organ_gynecologic` | 3.0× | `dsatur` | 55°,60°,75° | 75° | 35°,45°,55°,60°,75° | 55°,60°,75° (単調) | 2369 / 1446 / 748 |
+| `marseille_fixed` | 0.5× | `greedy-input` | - | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | - | 521 / 318 / 164 |
+| `marseille_fixed` | 0.5× | `dsatur` | 35°,45°,55°,60° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60° (非単調) | 521 / 318 / 164 |
+| `marseille_fixed` | 1.0× | `greedy-input` | 35° | 55°,60°,75° | 35°,45°,55°,60°,75° | 35° (非単調) | 1041 / 636 / 329 |
+| `marseille_fixed` | 1.0× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° (単調) | 1041 / 636 / 329 |
+| `marseille_fixed` | 2.0× | `greedy-input` | 55°,60° | 75° | 35°,45°,55°,60°,75° | 55°,60° (非単調) | 2082 / 1271 / 658 |
+| `marseille_fixed` | 2.0× | `dsatur` | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° (単調) | 2082 / 1271 / 658 |
+| `marseille_fixed` | 3.0× | `greedy-input` | - | - | 35°,45°,55°,60°,75° | - | 3124 / 1907 / 987 |
+| `marseille_fixed` | 3.0× | `dsatur` | 35°,45°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,55°,60°,75° | 35°,45°,60°,75° (非単調) | 3124 / 1907 / 987 |
 
 ### 5.2 標準層間隔 (`1.0×`) における仰角別比較（`greedy-input` / `dsatur` / `proposed_gamma025` 中央値）
 
@@ -225,30 +370,8 @@ Python プロトタイプ評価器（全件 20,000 試行、`reg=1e-5`、5 seeds
 
 ## 7. 3 案の比較考察と最適方針の結論
 
-### 7.1 各案の定量評価サマリー
-
-1. **案 1（1-hop Focus+Context 局所評価）**:
-   - Focus 辺集合内では全辺が注目ハブを共有するため、**`Focus 内 FP` は全 17 ハブ・全条件で `0`** となる。代表事例 `dblp_tvcg V103` ではハブスパン `9 → 4 (-55.6%)`・Focus 過描画 `5588 → 5118 (-8.4%)`・ハブ投影柱長 `115.8 → 51.5 px` と局所的な視覚改善が裏付けられた。
-   - 一方で、`dblp_tvcg` の他ハブ（`V48` はスパン `4 → 7`, Focus 過描画 `1909 → 2899`, Union 過描画 `41886 → 42900` へ悪化；`V162`, `V232` も Union 過描画悪化）や `organ_hematolymphoid`（`F–C 間 FP` 増加）・`cleaned_masuta`（`F–C 間 FP` が `195→224`, `263→318` へ増加）では、1-hop 抽出でも 35° 過描画・偽交差の悪化が残存した。したがって **案 1 単独では 35° 投影指標の矛盾を解消できない**。
-
-2. **案 2（目的関数拡張および `no-shift` 比較）**:
-   - **`no-shift` 単体 (`base_noshift`)**: `dblp_tvcg` で $B$ (`386 → 376`), $P(z)$ (`19 → 13`) をわずかに改善するが、35° `overdraw` (`8111`)・`fp` (`655`) は依然として `greedy-input` (`7826`, `632`) を上回る（悪化）。
-   - **非共有 XY 重なり／近接ペア Z 分離 (`sep_ov2d_w10`, `sep_prox03_w05`)**: 逆効果であった。`sep_prox03_w05` は `dblp_tvcg` で $B$ を `386 → 476 (+23.3%)` へ悪化させた上、35° `fp` も `661 → 730` へ悪化させた。方向を考慮せず Z 距離を広げると、2D で非重なりだった近傍面が 35° 斜め視線上で新たに衝突するためである。
-   - **35° 斜め投影偽交差抑制項 (`proj35_w05`, `proj35_w10`, `proj35_w20`)**: 極めて有効であった。
-     - `dblp_tvcg`: `proj35_w05` は $K=10$, $B=412$（`base_py 386` 比 `+6.7%`、ただし `greedy-input 704` 比 **`-41.5%`**）, $P(z)=18$（`-77.8%`）を維持しつつ、35° `fp=521`（`greedy-input 632` 比 **`-17.6%`**, `dsatur 659` 比 **`-20.9%`**）、`crossing_pairs=969`（`1061` 比 `-8.7%`）、`overdraw=7887`（`dsatur 7932` に勝利）を達成。`proj35_w10` では $B=419$ (`-40.5%`), $P(z)=17$ (`-79.0%`) のまま 35° `overdraw=7725`・`crossing_pairs=880`・`fp=447`（**`-29.3%`**）へ改善し、75° でも `overdraw=12803`, `fp=619` と全ベースラインを上回った。
-     - `cleaned_masuta`: `proj35_w05` で $K=40, B=5485$（`greedy-input 9180` 比 **`-40.3%`**）, $P(z)=1375$ とし、35° `overdraw=13718`（`< 14624 / 14562`）・`fp=835`（`< 916 / 928`）、かつ 75° でも `overdraw=12972`, `fp=2019`（`<= 2020 / 2073`）を達成。`proj35_w10` は 35° `crossing_pairs=1574`（`< 1590 / 1630`）, `fp=750`（`-18.1%`）を達成した。
-     - 臓器 3 種でも `proj35_w05`/`w10` は $B$ の変化を `0〜+5` 層以内に抑えながら 35° `fp` を低減した（例: `organ_gynecologic` `29 → 11 / 14` vs `greedy-input 35`）。
-   - **視点依存性の確認（追加検証）**: `dblp_tvcg` 上で `proj35_w10` の方位角を `45°, 135°, 225°, 315°`（仰角 `35°`）で計測したところ、`az=45°` で `fp=447`（`base_py 661`）、`135°/315°` では `653/641` と同等だったが、正反対側の `az=225°` では `fp=800`（`base_py 691`）へ増加した。これは `proj35_fp` が Z 方向非対称であるため、初期正面視点 (`az=45°, el=35°`) に特化する性質による。
-
-3. **案 3（カメラ仰角・層間隔スイープ）**:
-   - 標準層間隔 (`1.0×`) において、`organ_urologic`, `organ_gynecologic`, `marseille_fixed` は **`35°`** から `proposed_gamma025` が `greedy-input`/`dsatur` を `overdraw`・`fp` ともに上回る。
-   - `dblp_tvcg`（`1.0×`）では **`60°` 以上**（対 `dsatur` の FP 含め両立は `75°`）から提案法がベースラインを上回る。層間隔を `0.5×` に詰めると両立臨界角は `45°–55°` に下がるが、`2.0×` 以上では斜め投影衝突が増え臨界角が `75°` 以上へ上昇する。
-   - `cleaned_masuta`（`1.0×`）では `proposed_gamma025` は `35°–75°` の全角度で `overdraw` を約 `-7%〜-9%` 改善するものの、頂点共有する正しい交差 (`TP`) が増えることと非共有斜め衝突のため `crossing_pairs` と `fp` は `<90°` でベースラインを下回らない（`2.0×` 間隔かつ `35°` では `fp=540 < 564/582` となるが、絶対 `overdraw` が `13.3k → 19.1k` に膨らむ）。
-
-### 7.2 最適解に関する結論
-
-- **主視点 `35°` の 3D 指標と 2.5D 投影指標の両立という課題に対し、単一手法として最も有効なのは案 2 の「35° 投影偽交差抑制項 (`proj35_fp`, 特に `w=0.5〜1.0`)」**である。$B$ と $P(z)$ の大幅削減（`greedy-input` 比約 `-40%` / `-78%`）をほぼ維持したまま、`dblp_tvcg`・`cleaned_masuta`・臓器データの 35°（および `w=0.5` では 75° でも）で `overdraw`・`crossing_fp` をベースライン以下に引き下げられる。
-- 一方、**案 2 の非共有ペア Z 分離（`sep_ov2d` / `sep_prox03`）・`no-shift` 単体、および案 1 単独は、実測上いずれも矛盾を解決できない**。
-- ただし `proj35_fp` は固定カメラ方向 (`az=45°, el=35°`) に依存するため、**研究・システム設計としては「(1) 既定の正面視点向けに `proj35_w05`（または `w=1.0`）を適用可能オプションとして導入し、(2) 自由視点操作・全体概観の推奨動作領域として案 3 で特定した高仰角域（`dblp_tvcg` では `60°–75°`、臓器・Marseille では `35°` から有効）と、案 1 の局所 1-hop 指標（`Focus 内 FP=0`・ハブスパン圧縮）を併用する」二段構えが最も堅牢**である。
-
+1. **案 1（1-hop Focus+Context）**: Focus 辺同士は常にハブ頂点を共有するため **`Focus 内 FP` は全 17 ハブ・全条件で `0`** となるが、`dblp_tvcg V48/V162/V232` や `organ_hematolymphoid`、`cleaned_masuta` では `F–C 間 FP` や Union 過描画の悪化が残り、**案 1 単独では矛盾を解決できない**。一方、案 2 の `proj35_w05`/`w10`/`proj35_4dir_w10` 上で 1-hop 指標を再計測すると（3.2 節）、`V48`/`V162`/`V232` や `cleaned_masuta` の `F–C 間 FP`・`Union FP` も同時に大幅改善することが確認された。
+2. **案 2（目的関数拡張 + `no-shift`）**: `no-shift` 単体および方向無関与の非共有 Z 分離（`sep_ov2d`, `sep_prox03`）は不十分または逆効果（`sep_prox03` は 3D・投影指標とも悪化）。一方、35° 投影偽交差抑制項のうち **単視点 `proj35_w05` / `proj35_w10`** は主視点 `az=45°` での `overdraw`・`crossing_fp` を全ベースライン以下に同時改善するが、反対側 `az=225°` では `fp` が悪化する視点依存性がある。これに対し **4 方位対称版 `proj35_4dir_w05` / `proj35_4dir_w10` (`z_align=True`)** は 4 方位全体の平均偽交差を抑え、`225°` での破綻を防ぐ（4.2 節）。
+3. **案 3（カメラ仰角・層間隔スイープ）**: 勝利仰角集合はデータセットと指標によって**非単調**である（5.1 節）。`dblp_tvcg` (`1.0×`) は `60°–75°`（対 `dsatur` 両立は `75°`）で単調に上回るが、`organ_urologic` (`1.0×`) は対 `greedy-input` で `35°, 45°` のみ両立、`marseille_fixed` (`1.0×`) は `35°` のみ両立し高仰角域で `overdraw` が逆転する。`cleaned_masuta` (`1.0×`) は `35°–75°` 全域で `overdraw` を改善する一方、`<90°` で `fp` が逆転しない。
+4. **最適方針の結論**: 3D 指標と主視点 35° 投影指標の矛盾を直接解く第一選択は **案 2 の投影偽交差抑制項** である。正面固定の主視点（`az=45°, el=35°`）で最大効果を狙う場合は **`proj35_w05`（3D $B$ 悪化を最小限に抑え 35°/75° 双方を改善）** が最良であり、自由な周回カメラ操作に対する堅牢性と `z_align` 対称性を保つ場合は **4 方位対称版 `proj35_4dir_w10`** が最良のバランスを示す。案 1（1-hop 抽出）と案 3（仰角動作領域の明示）は単独解決策ではなく、補助的な視認設計・評価枠組みとして併用すべきである。
 

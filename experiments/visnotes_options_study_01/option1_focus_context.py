@@ -123,7 +123,7 @@ def _rasterize_groups(
     yaw, pitch = map(math.radians, (azimuth, elevation))
     a, b = -math.sin(yaw) * factor, math.cos(yaw) * factor
     d, e = -math.cos(yaw) * math.sin(pitch) * factor, -math.sin(yaw) * math.sin(pitch) * factor
-    height_in_pixels = math.cos(pitch) * z_step * factor
+    height_in_pixels = 0.0 if elevation == 90 else math.cos(pitch) * z_step * factor
     x_mid, y_mid = xy_center
 
     # Sparse pixel maps: (u, v) encoded as scanlines[v][u] = [focus_cnt, ctx_cnt, focus_min_z, ctx_max_z]
@@ -360,6 +360,9 @@ def measure_1hop_projection(
         "fc_cross_crossing_pairs": fc_pairs,
         "fc_cross_crossing_tp": fc_tp,
         "fc_cross_crossing_fp": fc_fp,
+        "context_crossing_pairs": cc_pairs,
+        "context_crossing_tp": cc_tp,
+        "context_crossing_fp": cc_fp,
         "union_crossing_pairs": ff_pairs + fc_pairs + cc_pairs,
         "union_crossing_tp": ff_tp + fc_tp + cc_tp,
         "union_crossing_fp": ff_fp + fc_fp + cc_fp,
@@ -382,25 +385,38 @@ def measure_1hop_projection(
     }
 
 
-def run_option1(output_dir: Path, bench_cases_dir: Path = BENCH_CASES) -> dict:
+def run_option1(
+    output_dir: Path,
+    bench_cases_dir: Path = BENCH_CASES,
+    extra_case_sources: tuple[tuple[str, Path, tuple[int | None, ...]], ...] = (),
+) -> dict:
     """Evaluate all Option 1 datasets, hubs, and saved conditions."""
     output_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict] = []
+    all_conditions: list[tuple[str, Path, tuple[int | None, ...]]] = [
+        (cond_name, bench_cases_dir, seeds) for cond_name, seeds in OPTION1_CONDITIONS
+    ]
+    all_conditions.extend(extra_case_sources)
 
     for dataset_name, hubs in OPTION1_DATASETS.items():
         _, source_path = DATASETS[dataset_name]
         geom = make_geometry(source_path, 1e-5)
         proj_ctx = prepare_projection_context(geom)
 
-        for cond_name, seeds in OPTION1_CONDITIONS:
+        for cond_name, cases_root, seeds in all_conditions:
             for seed in seeds:
                 tag = "deterministic" if seed is None else f"seed-{seed}"
-                layout_path = bench_cases_dir / dataset_name / cond_name / tag / "layout.json"
-                case_path = bench_cases_dir / dataset_name / cond_name / tag / "case.json"
+                layout_path = cases_root / dataset_name / cond_name / tag / "layout.json"
+                case_path = cases_root / dataset_name / cond_name / tag / "case.json"
+                if not layout_path.is_file():
+                    continue
                 layout = read_json(layout_path)
                 levels, metrics = read_layout_metrics(layout, geom, f"{dataset_name}/{cond_name}/{tag}")
-                case_info = read_json(case_path)
+                case_info = read_json(case_path) if case_path.is_file() else {}
                 global_p35 = case_info.get("projections", {}).get("35", {})
+                global_ov = global_p35.get("overdraw_pixel_count", case_info.get("proj35_overdraw_px"))
+                global_cr = global_p35.get("projected_crossing_pairs", case_info.get("proj35_crossing_pairs"))
+                global_fp = global_p35.get("projected_crossing_fp", case_info.get("proj35_crossing_fp"))
 
                 for hub_id in hubs:
                     res = measure_1hop_projection(geom, proj_ctx, levels, hub_id, azimuth=AZIMUTH, elevation=35.0, spacing_mult=1.0)
@@ -410,9 +426,9 @@ def run_option1(output_dir: Path, bench_cases_dir: Path = BENCH_CASES) -> dict:
                         "seed": tag,
                         "global_K": metrics["used_layer_count"],
                         "global_B": metrics["pillar_length"],
-                        "global_35_overdraw_px": global_p35.get("overdraw_pixel_count"),
-                        "global_35_crossing_pairs": global_p35.get("projected_crossing_pairs"),
-                        "global_35_crossing_fp": global_p35.get("projected_crossing_fp"),
+                        "global_35_overdraw_px": global_ov,
+                        "global_35_crossing_pairs": global_cr,
+                        "global_35_crossing_fp": global_fp,
                         **res,
                     })
 
@@ -433,6 +449,9 @@ def run_option1(output_dir: Path, bench_cases_dir: Path = BENCH_CASES) -> dict:
         "fc_cross_crossing_pairs",
         "fc_cross_crossing_tp",
         "fc_cross_crossing_fp",
+        "context_crossing_pairs",
+        "context_crossing_tp",
+        "context_crossing_fp",
         "union_crossing_pairs",
         "union_crossing_tp",
         "union_crossing_fp",
@@ -455,11 +474,13 @@ def run_option1(output_dir: Path, bench_cases_dir: Path = BENCH_CASES) -> dict:
     aggregated: list[dict] = []
     for dataset_name, hubs in OPTION1_DATASETS.items():
         for hub_id in hubs:
-            for cond_name, _ in OPTION1_CONDITIONS:
+            for cond_name, _, _ in all_conditions:
                 grp = [
                     r for r in rows
                     if r["dataset"] == dataset_name and r["hub_id"] == hub_id and r["condition"] == cond_name
                 ]
+                if not grp:
+                    continue
                 agg = {
                     "dataset": dataset_name,
                     "hub_id": hub_id,

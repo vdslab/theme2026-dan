@@ -675,6 +675,8 @@ class ShiftCosts:
 
     @staticmethod
     def supported(objective, layer_count):
+        if type(objective) is not Objective or not getattr(objective, "supports_shift_cache", True):
+            return False
         if objective.config.gamma > 0:
             return False
         return (
