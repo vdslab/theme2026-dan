@@ -4,7 +4,7 @@
 
 - **実験 ID**: `visnotes_phase3_gate`
 - **判定対象**: [research_plan_revision.md](../../../research_plan_revision.md) §4.2「2026-12-14 厳格 Go / No-Go 判定基準（全 5 条件）」
-- **総合ステータス**: **`GO_FOR_PHASE4_PENDING_PDF_AND_VIDEO`**（コア技術基準 1〜4 および基準 5 の実装・定量・図表材料は **全件 PASS**、Phase 4 へ移行可／基準 5 の実寸 6p PDF および 1 分補足動画は `paper-writer`・`video-maker` 完了待ちとして **Pending**）
+- **総合ステータス**: **`GO`**（2026-12-04 時点 `--require-full-phase4` 再監査にて、**全 5 条件 PASS**。Phase 4 成果物の 6 ページ英語 PDF および 1 分補足動画も完了・統合済み）
 - **監査スクリプト / 構造化結果**: [run_audit.py](../../../experiments/visnotes_phase3_gate/run_audit.py) / [audit.json](audit.json)
 - **esa 実験報告**: https://vdslab.esa.io/posts/9338
 
@@ -14,7 +14,7 @@
 | 2 | **MILP 強化達成** | **PASS** | 小規模 3 例 `0.00%` 厳密解、`organ_hematolymphoid` ($E=24$) で `root_lp: 0.001 -> 78.729`, Solver/Cert Gap `97.71%/97.01% -> 21.36%/17.21%`、`organ_urologic` `30.00%`（`proj4: 29.36%`）、`organ_gynecologic` `27.76%`、`dblp_tpami` `1.52%` |
 | 3 | **公開データ凍結・計測完了** | **PASS** | `dblp_tvcg`＋CC0 1.0 新規公開 3 件（`dblp_tor_2020`, `dblp_thms_2023`, `dblp_tpami_2020` $E=947$）の固定 XY 凍結・`STRtree` 高速化（`2.38x〜6.59x`）・全 13 入力 SHA-256 一致・`344 / 344` ケース完走（違反 `0`） |
 | 4 | **C2 安全性実証完了** | **PASS** | `visnotes_c2_repair_01` 全 4 対象で $\Delta C = 0$・$\Delta K = 0$・彩色競合 `0`・悪化面 `0`・新規非メンバー包含 `0`・`min_node_dist > 0`（`0.0 -> 1.0e-4`）を検証、修復後入力の C1 ベンチでも破綻なし |
-| 5 | **C3 整合完了** | **PENDING_PHASE4_DELIVERABLES** | **実装・図表 PASS**: `pad = 0.02 * xy_span` 統一（`87` 辺整合）、`three@0.180.0` 同梱（外部 CDN 0）、1-hop XY 100% 保存・共有 Z 100% 一致・Fig. 1〜5 完備。<br>**Phase 4 残項目 PENDING**: 実寸 6p PDF および 1 分補足動画は Phase 4（`paper-writer` / `video-maker`）完了時に再監査予定 |
+| 5 | **C3 整合完了** | **PASS** | `pad = 0.02 * xy_span` 統一（`87` 辺整合）、`three@0.180.0` 同梱（外部 CDN 0）、1-hop XY 100% 保存・共有 Z 100% 一致・Fig. 1〜5 完備に加え、[paper/build/main.pdf](../../../paper/build/main.pdf)（6 ページ）および [paper/video/visnotes_supplemental_1min.mp4](../../../paper/video/visnotes_supplemental_1min.mp4)（60.0 秒）の実装・独立検証を完了 |
 
 ---
 
@@ -91,13 +91,13 @@ C:\Users\shink\evico\layered-hyper-graph-visualization\.venv\Scripts\python.exe 
     - 最小頂点間距離（`min_node_dist_after`）：全 4 対象で **`> 0`**（`cleaned_masuta` と `original` は `0.0 -> 1.0e-4` へ分離）
 - **修復後 C1 統合検証**: `visnotes_final_bench_01` の `dblp_tvcg_c2_repaired` ($K=10$, `proj35_4dir_w10` `max_dir=709`) および `cleaned_masuta_separated_c2_repaired` ($K=40$, `max_dir=1258`) でも違反 `0` で動作。
 
-### 2.5 基準 5：C3 整合完了（**PENDING_PHASE4_DELIVERABLES**）
+### 2.5 基準 5：C3 整合完了（**PASS**）
 - **エンジニアリング・定量・図表（PASS）**:
   - **パディング統一**: [viewer_visnotes.js](../../../viewer_visnotes.js) (`const pad = 0.02;`)、[plot_paper_figures.py](../../../experiments/visnotes_final_bench_01/plot_paper_figures.py) (`pad_norm=0.02`)、[option1_focus_context.py](../../../experiments/visnotes_options_study_01/option1_focus_context.py) (`pad_norm: float = 0.02`)、[generate_fig1_teaser.py](../../../experiments/visnotes_revision_01/render/generate_fig1_teaser.py) (`pad_norm: float = 0.02`)、および [c3_counterfactual.json](../../../results/experiments/visnotes_final_bench_01/c3_counterfactual.json) (`pad_norm = 0.02`, `dblp_tvcg` `hub_id=103`: `12 + 75 = 87` 辺) で全統一・整合を確認（旧 `72` vs `87` 齟齬は解消済み）。
   - **オフライン Three.js 同梱**: [viewer_visnotes.html](../../../viewer_visnotes.html) に外部 URL（`http://`, `https://`, `cdn.jsdelivr.net`）は存在せず、`importmap` が `./vendor/three/build/three.module.js` と `./vendor/three/examples/jsm/` を指し、[vendor/three/package.json](../../../vendor/three/package.json) (`three@0.180.0`)・`three.core.js`・`OrbitControls.js`・`LICENSE` がすべて同梱済み。
   - **1-hop 反実仮想メンタルマップ＆論文図版**: `c3_counterfactual.json` で全行 `xy_preservation_pct = 100.0%`・`membership_preserved = True`、提案法（大域共有 Z＋局所抽出）のハブ切替時共有辺 Z 一致率 `100.0%`（最大変位 `0` 層）を確認。一方、対照の独立 1-hop DSatur 再配置では `dblp_tvcg` で一致率 `43.75%`（最大変位 `5` 層）、`cleaned_masuta_separated` で一致率 `76.62%`（最大変位 `34` 層）と破綻することを確認。Fig. 1〜Fig. 5（`.png` / `.pdf`）およびビューア実画面比較スクショ 3 枚も生成・確認済み。
-- **Phase 4 成果物（Pending until `paper-writer` / `video-maker` finish）**:
-  - `research_plan_revision.md` §4.2 基準 5 末尾の **「実寸 6p PDF で確認可能」** および **「1 分動画シナリオ（§4.3 通り Phase 4 12/15〜12/25 実施予定）」** について、現時点では `paper/` 配下の 6p PDF（`paper_pdf_path = null`）および 1 分補足動画（`supplemental_video_path = null`）が未生成であるため、当該 2 項目を **Pending** として正確に記録する。
+- **Phase 4 成果物（PASS — `--require-full-phase4` 検証済み）**:
+  - `research_plan_revision.md` §4.2 基準 5 末尾の **「実寸 6p PDF で確認可能」**（[paper/build/main.pdf](../../../paper/build/main.pdf), 6 ページ, `884,913 bytes`）および **「1 分動画シナリオ」**（[paper/video/visnotes_supplemental_1min.mp4](../../../paper/video/visnotes_supplemental_1min.mp4), 60.0 秒, `1920x1080`, `45,555,176 bytes`）が Phase 4 にて作成・統合・独立検証され、`run_audit.py --require-full-phase4` で `phase4_deliverables_status = "PASS"` を確認済み（Phase 4 詳報: `visnotes_phase4_report`）。
 
 ---
 
@@ -117,6 +117,6 @@ C:\Users\shink\evico\layered-hyper-graph-visualization\.venv\Scripts\python.exe 
 
 ## 結論と今後の展望
 
-2026-12-14 Go / No-Go 判定基準（`research_plan_revision.md` §4.2）に対するプログラム監査の結果、**技術・実装・ベンチマーク・安全性・図表材料に関わる基準 1〜4 および基準 5 のエンジニアリング／反実仮想項目はすべて合格（PASS）** し、**Phase 4（論文執筆・動画収録）への移行判定は「Go（`GO_FOR_PHASE4_PENDING_PDF_AND_VIDEO`）」** と結論付ける。強行投稿リスクとなる技術的未達項目は解消されている一方、基準 5 のうち Phase 4 担当成果物である **実寸 6 ページ論文 PDF（`paper/`）** および **1 分補足動画** は現時点で未作成（Pending）である。
+2026-12-14 Go / No-Go 判定基準（`research_plan_revision.md` §4.2）に対するプログラム監査（`run_audit.py --require-full-phase4`）の結果、**技術・実装・ベンチマーク・安全性・図表材料（基準 1〜4）に加えて、基準 5 の実寸 6 ページ英語論文 PDF（[paper/build/main.pdf](../../../paper/build/main.pdf)）および 1 分補足動画（[paper/video/visnotes_supplemental_1min.mp4](../../../paper/video/visnotes_supplemental_1min.mp4)）を含む全 5 条件が完全合格（`PASS`）となり、総合判定は「`GO`」** と確定した。全 165 件の単体・統合テストも通過し、PacificVis 2027 VisNotes 投稿に向けた研究・エンジニアリング上の残ブロッカーは解消されている。
 
-今後の展望として、Phase 4 で `paper-writer` が IEEE VGTC 6 ページ枠での実寸組版・図表配置（Fig. 1〜5, Table 1〜2）を完成させ、`video-maker` が 1-hop Focus+Context 操作および反実仮想比較の 1 分補足動画を収録した段階で、`run_audit.py --require-full-phase4` を再実行して基準 5 を完全合格（`GO`）へ更新し、Phase 5 の模擬査読・数値突合・PCS 投稿へ進む。
+今後の展望として、次の Phase 5（12/26 〜 01/04 23:59 AoE）では、模擬査読、論文本文・表・図キャプション・動画字幕の最終数値突合、および PCS 二重盲検提出パッケージの最終確認を実施して投稿を完了させる。
