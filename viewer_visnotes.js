@@ -1317,5 +1317,5 @@ async function launch() {
 }
 
 launch().catch((error) => {
-    notify("Three.js ビューアを起動できません。ローカル HTTP サーバー、WebGL 2、CDN への接続を確認してください。 " + error.message, true);
+    notify("Three.js ビューアを起動できません。ローカル HTTP サーバー、WebGL 2、および vendor/three の読み込みを確認してください。 " + error.message, true);
 });

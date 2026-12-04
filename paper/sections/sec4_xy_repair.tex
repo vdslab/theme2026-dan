@@ -1,0 +1,29 @@
+\section{XY-Preserving Local Repair and the XY--Z Paradox}
+\label{sec:xy_repair}
+
+A natural question is whether 2D polygon beautification (e.g., making shapes more regular before lifting them into $Z$) improves the final 2.5D visualization. Measuring existing 2D polygon optimizers (\texttt{paper}, \texttt{scalable}, and \texttt{arranged} in \cref{fig:xy_z_paradox}a) on the 383-edge \textsc{Masuta-Legacy} graph reveals a counterintuitive \textbf{XY--Z paradox}.
+
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=0.87\textwidth]{fig3_xy_z_paradox_c2_repair}
+  \caption{The XY--Z paradox and 3-constraint safe local repair. (a)~Unconstrained 2D regularization improves regularity ($4.96{\to}2.11$) but expands faces, exploding 0-shared overlaps ($2{,}422{\to}5{,}940$) and doubling layers $K$ ($39{\to}76$) and pillar length $B$ ($5{,}891{\to}10{,}402$). (b)~Our safe repair improves regularity ($-8.5\%$ on \textsc{Masuta-Sep}, $-41.9\%$ on \textsc{DBLP TVCG}), minimum angle ($+5.4\% / +63.8\%$), and non-member containments ($-1.8\% / -13.4\%$) with $\Delta C{=}0$, $\Delta K{=}0$, $0$ conflicts, and $0$ worsened faces. (c)~Repaired face $E_{175}$ in \textsc{DBLP TVCG} (regularity $5.26{\to}2.21$).}
+  \label{fig:xy_z_paradox}
+\end{figure*}
+
+\subsection{The XY--Z Paradox}
+Starting from the input coordinates (\texttt{original}: $4{,}431$ total overlaps, clique bound $\omega(C){=}39$, $K{=}39$, median $B{=}5{,}891$, mean regularity ratio $4.96$, $3{,}758$ non-member containments), unconstrained 2D regularization lowers the mean regularity ratio to $3.38$ (\texttt{paper}), $2.11$ (\texttt{scalable}), and $2.13$ (\texttt{arranged}). However, pulling vertices outward toward convex regular polygons inflates polygon interiors across non-member neighborhoods: zero-shared-vertex overlaps jump from $2{,}422$ to $5{,}940$ (\texttt{paper}), $5{,}420$ (\texttt{scalable}), and $5{,}255$ (\texttt{arranged}), while overlaps sharing $\ge 3$ vertices barely change ($808{\to}844 / 838 / 839$). Consequently, the chromatic lower bound $\omega(C)$ doubles ($39{\to}76 / 71 / 69$), DSatur layer counts surge to $K{=}76 / 72 / 71$, non-member containments jump to $9{,}102$--$13{,}420$, and median pillar length nearly doubles ($B{=}10{,}402 / 9{,}761 / 9{,}837$).
+
+\subsection{Collision Separation and Three-Constraint Safe Repair}
+Prior attempts to improve 2D shape quality under fixed coloring still degraded local faces or added non-member containments. Grounded in Qu et al.'s~\cite{Qu2022Polygon} polygon-quality principles, we enforce strict safety via two steps:
+\begin{enumerate}
+  \item \textbf{Degenerate Collision Separation.} When input vertices coincide ($d_{\min}(V){=}0$, as in \textsc{Masuta} and \textsc{Masuta-Legacy}), we apply a minimal deterministic perturbation ($d_{\min}{\ge}10^{-4}$) verified to leave the overlap graph $C$ identical (\textsc{Masuta-Sep}: $454$ vertices, $375$ hyperedges, $|C|{=}4{,}320$, $K{=}40$).
+  \item \textbf{Three-Constraint Local XY Repair.} Over a $35\text{s}$ coordinate-sweep budget, we propose bounded local vertex displacements that preserve a face's area within $[0.5,2.0]{\times}$ its original area and reject any move violating three hard invariants:
+  \begin{itemize}
+    \item \emph{(i) Overlap Invariance ($\Delta C{=}0$):} All incident polygon pairs maintain identical interior-intersection status ($\text{area}>10^{-9}$), guaranteeing $C$ is unchanged.
+    \item \emph{(ii) Layer \& Containment Invariance ($\Delta K{=}0$):} Existing layer assignments remain conflict-free ($0$ conflicts) and zero new non-member vertex-face containments are introduced.
+    \item \emph{(iii) Zero Quality Regression ($\tau_{\mathrm{shape}}{=}0.0$):} Every modified face must be simple, non-degenerate, and strictly non-worsened in regularity ratio, minimum interior angle, and convex-hull deficit ($0$ worsened faces).
+  \end{itemize}
+\end{enumerate}
+
+As shown in \cref{fig:xy_z_paradox}b--c, global verification confirms $0$ overlap changes, $\Delta K{=}0$, $0$ coloring conflicts, $0$ worsened faces, and $0$ added non-member containments across all four datasets:
+on \textsc{Masuta-Sep} ($159$ faces, $328$ moves), $115$ faces improve, containments drop by $70$ ($3{,}797{\to}3{,}727$), mean regularity improves $5.48{\to}5.01$ ($-8.5\%$), and median minimum angle rises $17.5^\circ{\to}18.4^\circ$; on \textsc{DBLP TVCG} ($361$ faces, $3{,}524$ moves), $351$ faces improve, containments drop by $89$ ($663{\to}574$), regularity improves $3.41{\to}1.98$ ($-41.9\%$), median minimum angle jumps $25.1^\circ{\to}41.1^\circ$ ($+63.8\%$), and hull deficit falls $0.092{\to}0.025$. Zero-regression gains also hold on \textsc{Masuta} ($115$ improved, $-62$ containments) and \textsc{Masuta-Legacy} ($121$ improved, $-59$ containments). Re-running \texttt{proj35\_4dir\_w10} on the C2-repaired layouts keeps $K{=}40$ on \textsc{Masuta-Sep} ($B{=}5{,}395$, \texttt{max\_dir} $\text{FP}{=}1{,}258$) and $K{=}10$ on \textsc{DBLP TVCG} ($B{=}401$, $P{=}17$).

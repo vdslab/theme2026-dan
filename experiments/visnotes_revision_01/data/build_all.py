@@ -12,35 +12,44 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from experiments.tree_optimization_comparison_01.review_results import file_hash
-from experiments.visnotes_revision_01.data.clean_masuta import build_cleaned_masuta
+from experiments.visnotes_revision_01.data.clean_masuta import build_cleaned_masuta, build_separated_masuta
 from experiments.visnotes_revision_01.data.extract_organ_subgraphs import extract_organ_subgraphs
 from experiments.visnotes_revision_01.data.io_utils import REG, summarize_dataset, write_json
+from experiments.visnotes_revision_01.data.prepare_hgpolyvis_benchmarks import build_hgpolyvis_benchmarks
 from experiments.visnotes_revision_01.data.prepare_public_benchmarks import build_public_benchmarks
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent
 
 DATASET_FILENAMES = (
     "cleaned_masuta.json",
+    "cleaned_masuta_separated.json",
     "organ_hematolymphoid.json",
     "organ_urologic.json",
     "organ_gynecologic.json",
     "dblp_tvcg.json",
     "dblp_tpami.json",
     "marseille_fixed.json",
+    "dblp_tor_2020.json",
+    "dblp_thms_2023.json",
+    "dblp_tpami_2020.json",
 )
 
 AUXILIARY_FILENAMES = (
     "masuta_cleaning_log.json",
+    "masuta_collision_separation_log.json",
     "masuta_meta_rows.json",
     "organ_subgraphs_summary.json",
     "public_benchmarks_summary.json",
+    "hgpolyvis_benchmarks_summary.json",
 )
 
 
 def build_all(output_dir: Path = DEFAULT_DATA_DIR) -> dict:
     build_cleaned_masuta(output_dir=output_dir)
+    build_separated_masuta(cleaned_path=output_dir / "cleaned_masuta.json", output_dir=output_dir)
     extract_organ_subgraphs(cleaned_path=output_dir / "cleaned_masuta.json", output_dir=output_dir)
     build_public_benchmarks(output_dir=output_dir)
+    build_hgpolyvis_benchmarks(output_dir=output_dir)
 
     dataset_entries = {
         filename: summarize_dataset(output_dir / filename, reg=REG)

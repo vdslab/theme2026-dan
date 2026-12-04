@@ -71,6 +71,8 @@ class VisNotesRevisionDataTests(unittest.TestCase):
         cls.meta_rows = read_json(DATA_DIR / "masuta_meta_rows.json")
         cls.organ_summary = read_json(DATA_DIR / "organ_subgraphs_summary.json")
         cls.public_summary = read_json(DATA_DIR / "public_benchmarks_summary.json")
+        cls.sep_log = read_json(DATA_DIR / "masuta_collision_separation_log.json")
+        cls.hgpolyvis_summary = read_json(DATA_DIR / "hgpolyvis_benchmarks_summary.json")
 
     def test_manifest_hashes_and_recalculated_geometry_match(self) -> None:
         self.assertEqual(self.manifest["regularization"], REG)
@@ -314,6 +316,38 @@ class VisNotesRevisionDataTests(unittest.TestCase):
         pm_after = projection_metrics(geom_after, seed0_layers, azimuth=45.0, elevation=35.0)
         self.assertEqual(pm_before["overdraw_pixel_count"], 0)
         self.assertGreater(pm_after["overdraw_pixel_count"], 0)
+
+    def test_separated_cleaned_masuta_and_hgpolyvis_benchmarks(self) -> None:
+        separated = read_json(DATA_DIR / "cleaned_masuta_separated.json")
+        self.assertEqual(self.sep_log["clusters_separated"], 1)
+        self.assertEqual(self.sep_log["before_minimum_node_distance"], 0.0)
+        self.assertGreater(self.sep_log["after_minimum_node_distance"], 0.0)
+        self.assertTrue(self.sep_log["overlap_graph_c_invariant"])
+        self.assertEqual(self.sep_log["added_nonmember_containments"], 0)
+        self.assertEqual(
+            overlap_pairs(self.cleaned["nodes"], [e["nodes"] for e in self.cleaned["hyperedges"]]),
+            overlap_pairs(separated["nodes"], [e["nodes"] for e in separated["hyperedges"]]),
+        )
+        sep_prob = PolygonProblem(separated)
+        sep_shape = measure(sep_prob, sep_prob.initial, reorder=False)
+        self.assertGreater(sep_shape["minimum_node_distance"], 0.0)
+
+        expected_hg = {
+            "dblp_tor_2020.json": (527, 232, 28, 3, 3),
+            "dblp_thms_2023.json": (1754, 635, 1164, 17, 17),
+            "dblp_tpami_2020.json": (2054, 947, 21127, 45, 46),
+        }
+        for filename, (exp_v, exp_e, exp_ov, exp_lb, exp_ub) in expected_hg.items():
+            ds = read_json(DATA_DIR / filename)
+            info = self.hgpolyvis_summary["datasets"][filename]
+            self.assertEqual(len(ds["nodes"]), exp_v)
+            self.assertEqual(len(ds["hyperedges"]), exp_e)
+            self.assertEqual(info["overlap_bounds"]["overlap_count"], exp_ov)
+            self.assertEqual(info["overlap_bounds"]["clique_lower_bound"], exp_lb)
+            self.assertEqual(info["overlap_bounds"]["dsatur_upper_bound"], exp_ub)
+            self.assertGreater(info["strtree_benchmark"]["strtree_seconds"], 0.0)
+            self.assertEqual(info["strtree_benchmark"]["overlap_count"], exp_ov)
+            self.assertEqual(info["raw_source_sha256"], file_hash(REPO_ROOT / info["raw_source_file"]))
 
     def test_solver_smoke_on_cleaned_and_fixed_inputs(self) -> None:
         for filename in ("organ_hematolymphoid.json", "marseille_fixed.json"):

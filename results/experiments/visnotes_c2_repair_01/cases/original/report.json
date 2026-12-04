@@ -1,0 +1,358 @@
+{
+  "dataset": "original",
+  "input_path": "original.json",
+  "input_sha256": "bc21935cccb75e36b17c92e7164032eed8f278606f5767a14efd9d212c82bd7b",
+  "output_path": "results/experiments/visnotes_c2_repair_01/cases/original/repaired_layout.json",
+  "output_sha256": "9a735cf8dd409b513e49eb9057f8b025ad1c2ccc446d4e45c2ba7827080ced55",
+  "config": {
+    "max_sweeps": 12,
+    "time_budget": 35.0,
+    "shape_tolerance": 0.0,
+    "min_node_distance_floor": 0.0001,
+    "separate_collisions": true,
+    "collision_separation_distance": 0.0001,
+    "area_ratio_bounds": [
+      0.5,
+      2.0
+    ]
+  },
+  "collision_separation": {
+    "strategy": "deterministic_symmetric_minimal_perturbation",
+    "target_separation": 0.0001,
+    "clusters_separated": 1,
+    "vertices_adjusted": [
+      {
+        "node_id": 462,
+        "label": "Basal cell carcinoma",
+        "before_xy": [
+          -1.041396628974781,
+          -1.7668924230617848
+        ],
+        "after_xy": [
+          -1.041396628974781,
+          -1.7668424230617847
+        ],
+        "displacement": 5.0000000000105516e-05,
+        "separation_distance": 0.0001,
+        "angle_degrees": 270
+      },
+      {
+        "node_id": 463,
+        "label": "Basaloid-squamous carcinoma",
+        "before_xy": [
+          -1.041396628974781,
+          -1.7668924230617848
+        ],
+        "after_xy": [
+          -1.041396628974781,
+          -1.766942423061785
+        ],
+        "displacement": 5.0000000000105516e-05,
+        "separation_distance": 0.0001,
+        "angle_degrees": 270
+      }
+    ],
+    "before_minimum_node_distance": 0.0,
+    "after_minimum_node_distance": 0.00010000000000021103,
+    "before_shape_metrics": {
+      "faces": 168,
+      "invalid_faces": 0,
+      "degenerate_faces": 0,
+      "concave_faces": 113,
+      "mean_regularity_ratio": 4.963881786951028,
+      "median_regularity_ratio": 2.5771970420570414,
+      "mean_hull_deficit": 0.15762538427548456,
+      "minimum_node_distance": 0.0
+    },
+    "after_shape_metrics": {
+      "faces": 168,
+      "invalid_faces": 0,
+      "degenerate_faces": 0,
+      "concave_faces": 114,
+      "mean_regularity_ratio": 4.963883112707857,
+      "median_regularity_ratio": 2.5771970420570414,
+      "mean_hull_deficit": 0.1576256713596647,
+      "minimum_node_distance": 0.00010000000000021103
+    },
+    "overlap_graph_c_invariant": true,
+    "overlap_count": 4431,
+    "before_nonmember_containment_count": 3778,
+    "after_nonmember_containment_count": 3778,
+    "added_nonmember_containments": 0
+  },
+  "elapsed_seconds": 35.004771500010975,
+  "sweeps_completed": 2,
+  "accepted_moves": 396,
+  "sweeps": [
+    {
+      "sweep": 0,
+      "accepted_moves": 318,
+      "mean_regularity_ratio": 4.60846345667294,
+      "median_regularity_ratio": 2.436678874617468,
+      "elapsed_seconds": 25.360026700014714
+    },
+    {
+      "sweep": 1,
+      "accepted_moves": 78,
+      "mean_regularity_ratio": 4.560115356431261,
+      "median_regularity_ratio": 2.3903807923258062,
+      "elapsed_seconds": 35.00476849998813
+    }
+  ],
+  "verification": {
+    "passed": true,
+    "checks": {
+      "overlap_graph_c_invariant": true,
+      "layer_count_k_invariant": true,
+      "existing_coloring_zero_conflicts": true,
+      "zero_added_nonmember_containments": true,
+      "zero_worsened_faces": true,
+      "zero_invalid_or_degenerate_faces": true,
+      "positive_minimum_node_distance": true
+    },
+    "overlap_changes": {
+      "added_count": 0,
+      "removed_count": 0,
+      "added_sample": [],
+      "removed_sample": []
+    },
+    "coloring": {
+      "dsatur_k_before": 39,
+      "dsatur_k_after": 39,
+      "existing_coloring_conflicts_after": 0
+    },
+    "nonmember_containment": {
+      "before_count": 3778,
+      "after_count": 3719,
+      "added_count": 0,
+      "removed_count": 59,
+      "added_sample": [],
+      "removed_sample": [
+        [
+          0,
+          211
+        ],
+        [
+          9,
+          68
+        ],
+        [
+          17,
+          157
+        ],
+        [
+          22,
+          414
+        ],
+        [
+          27,
+          197
+        ],
+        [
+          27,
+          446
+        ],
+        [
+          29,
+          194
+        ],
+        [
+          29,
+          421
+        ],
+        [
+          30,
+          30
+        ],
+        [
+          34,
+          475
+        ]
+      ]
+    },
+    "face_judgment_summary": {
+      "checked_faces": 168,
+      "regression_count": 0,
+      "regressed_face_ids": [],
+      "changes": {
+        "improved": 121,
+        "unchanged": 47,
+        "worsened": 0,
+        "repaired": 0,
+        "invalid": 0
+      },
+      "worst_regularity_before": 74.3862837930273,
+      "worst_regularity_after": 74.3862837930273
+    },
+    "before_summary": {
+      "vertex_count": 627,
+      "hyperedge_count": 383,
+      "face_count": 168,
+      "shape_metrics": {
+        "faces": 168,
+        "invalid_faces": 0,
+        "degenerate_faces": 0,
+        "concave_faces": 113,
+        "mean_regularity_ratio": 4.963881786951028,
+        "median_regularity_ratio": 2.5771970420570414,
+        "mean_hull_deficit": 0.15762538427548456,
+        "minimum_node_distance": 0.0
+      },
+      "coincident_segment_faces": 5,
+      "regularity_ratio": {
+        "mean": 4.963881786951027,
+        "median": 2.5771970420570414,
+        "min": 1.0029133547091398,
+        "max": 74.3862837930273
+      },
+      "perimeter": {
+        "total": 1056.6729022291586,
+        "mean": 6.289719656125944,
+        "median": 4.917775489442319
+      },
+      "minimum_angle_degrees": {
+        "mean": 22.910032589476913,
+        "median": 17.74120965716925,
+        "min": 0.0,
+        "max": 92.72631099390627
+      },
+      "hull_deficit": {
+        "mean": 0.1576253842754846,
+        "median": 0.08560950570282017
+      },
+      "overlap_bounds": {
+        "overlap_count": 4431,
+        "clique_lower_bound": 39,
+        "clique_witness_indices": [
+          11,
+          12,
+          13,
+          20,
+          21,
+          25,
+          27,
+          29,
+          31,
+          34,
+          35,
+          38,
+          39,
+          43,
+          45,
+          49,
+          50,
+          51,
+          52,
+          55,
+          56,
+          61,
+          68,
+          70,
+          75,
+          94,
+          100,
+          103,
+          104,
+          111,
+          119,
+          120,
+          167,
+          169,
+          172,
+          230,
+          234,
+          235,
+          326
+        ],
+        "dsatur_upper_bound": 39,
+        "chromatic_number": 39
+      },
+      "nonmember_containment_count": 3778
+    },
+    "after_summary": {
+      "vertex_count": 627,
+      "hyperedge_count": 383,
+      "face_count": 168,
+      "shape_metrics": {
+        "faces": 168,
+        "invalid_faces": 0,
+        "degenerate_faces": 0,
+        "concave_faces": 114,
+        "mean_regularity_ratio": 4.560115356431261,
+        "median_regularity_ratio": 2.3903807923258062,
+        "mean_hull_deficit": 0.15170562725679784,
+        "minimum_node_distance": 0.00010000000000021103
+      },
+      "coincident_segment_faces": 0,
+      "regularity_ratio": {
+        "mean": 4.560115356431261,
+        "median": 2.3903807923258062,
+        "min": 1.0022936962169426,
+        "max": 74.3862837930273
+      },
+      "perimeter": {
+        "total": 1023.6083813906813,
+        "mean": 6.092907032087389,
+        "median": 4.790656003639719
+      },
+      "minimum_angle_degrees": {
+        "mean": 24.890488364717786,
+        "median": 19.794968774412602,
+        "min": 0.2586699333867728,
+        "max": 92.27760895833401
+      },
+      "hull_deficit": {
+        "mean": 0.15170562725679781,
+        "median": 0.08101266308231247
+      },
+      "overlap_bounds": {
+        "overlap_count": 4431,
+        "clique_lower_bound": 39,
+        "clique_witness_indices": [
+          11,
+          12,
+          13,
+          20,
+          21,
+          25,
+          27,
+          29,
+          31,
+          34,
+          35,
+          38,
+          39,
+          43,
+          45,
+          49,
+          50,
+          51,
+          52,
+          55,
+          56,
+          61,
+          68,
+          70,
+          75,
+          94,
+          100,
+          103,
+          104,
+          111,
+          119,
+          120,
+          167,
+          169,
+          172,
+          230,
+          234,
+          235,
+          326
+        ],
+        "dsatur_upper_bound": 39,
+        "chromatic_number": 39
+      },
+      "nonmember_containment_count": 3719
+    }
+  }
+}

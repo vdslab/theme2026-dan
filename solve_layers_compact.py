@@ -21,7 +21,9 @@ import sys
 import time
 
 import numpy as np
+import shapely
 from shapely import STRtree
+from shapely.affinity import affine_transform
 from shapely.geometry import Point, Polygon
 
 from solve_layers import dsatur_coloring
@@ -44,11 +46,47 @@ OBJECTIVES = ("pillar", "squared", "hybrid", "degree-span")
 MOVES = ("move", "kempe", "swap", "shift")
 BACKENDS = ("auto", "native", "python")
 WARM_START_BUDGET_MODES = ("even", "frontloaded", "per-stage")
+PENETRATION_MODES = ("inclusive", "strict")
+PROJ_MODES = ("4dir", "single")
 DEFAULT_MOVE_WEIGHTS = {"move": 40, "kempe": 40, "swap": 10, "shift": 10}
 IMPROVEMENT_TOLERANCE = 1e-9
 SHIFT_CACHE_AFTER = 6
 AREA_TOLERANCE = 1e-9
+PROJ_AREA_EPS = 1e-12
+PROJ_ELEVATION = 35.0
+PROJ_AZIMUTH_SINGLE = 45.0
+PROJ_AZIMUTHS_2AXIS = (45.0, 135.0)
 MOVE_RETRY_LIMIT = 4
+
+
+class SearchInputV3(Structure):
+    _fields_ = [
+        ("n", c_int32), ("cap", c_int32), ("budget", c_int32), ("flags", c_int32),
+        ("quadratic_factor", c_double), ("reg", c_double), ("degree_factor", c_double),
+        ("gamma", c_double), ("remaining_seconds", c_double),
+        ("target_acceptance", c_double), ("initial_temperature", c_double),
+        ("warm_start_reheat_ratio", c_double),
+        ("temperature_samples", c_int32), ("free_update_interval", c_int32),
+        ("is_warm_start", c_int32),
+        ("initial", IntPointer), ("adj_offsets", IntPointer), ("adj", IntPointer),
+        ("group_offsets", IntPointer), ("incidence", IntPointer),
+        ("group_count", c_int32), ("pair_count", c_int32),
+        ("left", IntPointer), ("right", IntPointer), ("weights", DoublePointer),
+        ("move_count", c_int32), ("moves", IntPointer), ("move_weights", IntPointer),
+        ("component_count", c_int32), ("component_offsets", IntPointer),
+        ("free_edges", IntPointer),
+        ("pen_vertex_count", c_int32),
+        ("pen_inc_offsets", IntPointer), ("pen_inc_edges", IntPointer),
+        ("pen_nm_offsets", IntPointer), ("pen_nm_edges", IntPointer),
+        ("penetration_mode", c_int32),
+        ("proj_weight", c_double),
+        ("proj_mode", c_int32), ("proj_stride", c_int32),
+        ("proj_offset", c_int32), ("proj_pair_count", c_int32),
+        ("proj_adj_offsets", IntPointer), ("proj_adj_neighbors", IntPointer),
+        ("proj_adj_row", IntPointer), ("proj_adj_is_left", IntPointer),
+        ("proj_table", IntPointer),
+        ("randbelow", RandBelow), ("random", Random), ("record", Record),
+    ]
 
 
 class SearchInputV2(Structure):
@@ -106,12 +144,19 @@ class Config:
     warm_start_reheat_ratio: float = 0.4
     free_update_interval: int = 100
     move_weights: tuple[float, ...] | None = None
+    penetration_mode: str = "inclusive"
+    proj_weight: float = 0.0
+    proj_mode: str = "4dir"
 
     def __post_init__(self):
         if self.method not in METHODS or self.objective not in OBJECTIVES:
             raise ValueError("Unknown method or objective.")
+        if self.penetration_mode not in PENETRATION_MODES:
+            raise ValueError("Unknown penetration mode.")
+        if self.proj_mode not in PROJ_MODES:
+            raise ValueError("Unknown projection mode.")
         if any(not math.isfinite(value) or value < 0
-               for value in (self.alpha, self.beta, self.gamma, self.reg, self.time_budget)):
+               for value in (self.alpha, self.beta, self.gamma, self.proj_weight, self.reg, self.time_budget)):
             raise ValueError("Coefficients and the time budget must be finite and nonnegative.")
         if type(self.max_iterations) is not int or self.max_iterations < 0:
             raise ValueError("The iteration budget must be a nonnegative integer.")
@@ -168,6 +213,8 @@ class Config:
     def should_z_align(self, iterations):
         if self.z_align is not None:
             return self.z_align
+        if self.proj_weight > 0 and self.proj_mode == "single":
+            return False
         return self.method == "anneal" and iterations > 0
 
 
@@ -268,12 +315,252 @@ def align_layers_z(problem, layers, *, face_areas=None):
     return layers.copy(), False
 
 
-class Objective:
-    """Sparse pair, incidence, and pillar-penetration arrays for fast evaluation."""
+def extract_overlaps_strtree(data):
+    """Extract polygon overlaps using Shapely STRtree while matching extract_overlaps."""
+    nodes, hyperedges = data.get("nodes", []), data.get("hyperedges", [])
+    if not hyperedges:
+        return None
+    node_by_id = {}
+    for node in nodes:
+        nid = node.get("id")
+        if nid in node_by_id:
+            return None
+        x, y = float(node["x"]), float(node["y"])
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        node_by_id[nid] = (x, y)
+    edge_ids = [edge.get("id") for edge in hyperedges]
+    if len(set(edge_ids)) != len(hyperedges):
+        return None
+    polys = []
+    poly_indices = []
+    for index, edge in enumerate(hyperedges):
+        pts = []
+        for nid in edge.get("nodes", ()):
+            if nid not in node_by_id:
+                return None
+            pt = node_by_id[nid]
+            if not pts or pts[-1] != pt:
+                pts.append(pt)
+        if len(pts) > 1 and pts[-1] == pts[0]:
+            pts.pop()
+        if len(pts) < 3:
+            continue
+        poly = Polygon(pts)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly is not None and not poly.is_empty and poly.area > AREA_TOLERANCE:
+            polys.append(poly)
+            poly_indices.append(index)
+    if len(polys) < 2:
+        return ()
+    left, right = STRtree(polys).query(polys, predicate="intersects")
+    keep = left < right
+    left, right = left[keep], right[keep]
+    if not len(left):
+        return ()
+    shapes = np.asarray(polys, dtype=object)
+    areas = shapely.area(shapely.intersection(shapes[left], shapes[right]))
+    hits = np.flatnonzero(areas > AREA_TOLERANCE)
+    return tuple(sorted((poly_indices[int(left[k])], poly_indices[int(right[k])]) for k in hits))
 
-    def __init__(self, problem: Problem, config: Config):
+
+def _load_compute_oblique_table(library_path: Path | None = None):
+    path = Path(library_path) if library_path is not None else DEFAULT_LIBRARY
+    if not path.is_file():
+        return None
+    try:
+        lib = CDLL(str(path.resolve(strict=True)))
+        fn = lib.compute_oblique_table
+    except (OSError, AttributeError):
+        return None
+    fn.argtypes = (
+        c_int32, IntPointer, DoublePointer, DoublePointer, DoublePointer,
+        c_int32, IntPointer, IntPointer, c_int32, c_double, c_double, IntPointer,
+    )
+    fn.restype = c_int32
+    return fn
+
+
+def _extract_normalized_faces(data):
+    """Extract normalized Shapely polygons matching prepare_projection_context."""
+    nodes = data["nodes"]
+    if not nodes:
+        return []
+    xy = {node["id"]: (float(node["x"]), float(node["y"])) for node in nodes}
+    pts = np.asarray(list(xy.values()), dtype=float)
+    center = (pts.max(axis=0) + pts.min(axis=0)) / 2.0
+    span = float(max(np.ptp(pts, axis=0))) or 1.0
+    normalized = {nid: ((x - center[0]) / span, (y - center[1]) / span) for nid, (x, y) in xy.items()}
+    faces = []
+    for idx, edge in enumerate(data["hyperedges"]):
+        if len(set(edge["nodes"])) < 3:
+            continue
+        ring = [pt for pt, _ in groupby(normalized[nid] for nid in edge["nodes"])]
+        if ring and ring[-1] == ring[0]:
+            ring.pop()
+        if len(set(ring)) < 3:
+            continue
+        poly = Polygon(ring)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly is not None and not poly.is_empty and poly.area > 0.0:
+            faces.append((idx, poly))
+    return faces
+
+
+def _oblique_table_for_azimuth(faces, weights, cap: int, azimuth: float, compute_fn=None):
+    """Extract non-sharing candidate pairs via STRtree and compute 35-deg overlap table."""
+    n_faces = len(faces)
+    if n_faces < 2 or cap < 1:
+        empty = np.empty(0, dtype=np.int64)
+        return empty, empty, np.zeros((0, max(1, 2 * cap - 1)), dtype=np.int32)
+    yaw, pitch = math.radians(azimuth), math.radians(PROJ_ELEVATION)
+    z_step_norm = math.cos(pitch) / 100.0
+    a, b = -math.sin(yaw), math.cos(yaw)
+    d, e = -math.cos(yaw) * math.sin(pitch), -math.sin(yaw) * math.sin(pitch)
+    base_polys = [affine_transform(poly, [a, b, d, e, 0.0, 0.0]) for _, poly in faces]
+    bounds = np.array([p.bounds for p in base_polys], dtype=np.float64)
+    face_eids = np.array([eid for eid, _ in faces], dtype=np.int64)
+    max_shift = max(0, cap - 1) * z_step_norm
+    boxes = shapely.box(bounds[:, 0], bounds[:, 1] - max_shift, bounds[:, 2], bounds[:, 3] + max_shift)
+    left, right = STRtree(base_polys).query(boxes)
+    keep = (left < right) & (weights[face_eids[left], face_eids[right]] == 0.0)
+    cand_l = np.ascontiguousarray(left[keep], dtype=np.int32)
+    cand_r = np.ascontiguousarray(right[keep], dtype=np.int32)
+    width = 2 * cap - 1
+    if not len(cand_l):
+        empty = np.empty(0, dtype=np.int64)
+        return empty, empty, np.zeros((0, width), dtype=np.int32)
+
+    shapes = np.asarray(base_polys, dtype=object)
+    if compute_fn is not None:
+        px_list, py_list, offsets = [], [], [0]
+        for poly in base_polys:
+            if poly.geom_type == "Polygon" and len(poly.interiors) == 0:
+                coords = np.asarray(poly.exterior.coords[:-1], dtype=np.float64)
+                area2 = float(
+                    np.dot(coords[:, 0], np.roll(coords[:, 1], -1))
+                    - np.dot(np.roll(coords[:, 0], -1), coords[:, 1])
+                )
+                if area2 < 0.0:
+                    coords = coords[::-1]
+                px_list.append(coords[:, 0])
+                py_list.append(coords[:, 1])
+                offsets.append(offsets[-1] + len(coords))
+            else:
+                offsets.append(offsets[-1])
+        poly_offsets = np.ascontiguousarray(offsets, dtype=np.int32)
+        poly_x = np.ascontiguousarray(np.concatenate(px_list) if px_list else np.empty(0, dtype=np.float64))
+        poly_y = np.ascontiguousarray(np.concatenate(py_list) if py_list else np.empty(0, dtype=np.float64))
+        bounds_flat = np.ascontiguousarray(bounds.ravel(), dtype=np.float64)
+        out = np.empty((len(cand_l), width), dtype=np.int32)
+        rc = compute_fn(
+            n_faces,
+            poly_offsets.ctypes.data_as(IntPointer),
+            poly_x.ctypes.data_as(DoublePointer),
+            poly_y.ctypes.data_as(DoublePointer),
+            bounds_flat.ctypes.data_as(DoublePointer),
+            len(cand_l),
+            cand_l.ctypes.data_as(IntPointer),
+            cand_r.ctypes.data_as(IntPointer),
+            cap,
+            z_step_norm,
+            PROJ_AREA_EPS,
+            out.ctypes.data_as(IntPointer),
+        )
+        if rc != 0:
+            raise RuntimeError(f"Native compute_oblique_table failed with status {rc}.")
+        unc = np.argwhere(out < 0)
+        if len(unc):
+            for dz_idx in np.unique(unc[:, 1]):
+                rows = unc[unc[:, 1] == dz_idx, 0]
+                sh = (int(dz_idx) - (cap - 1)) * z_step_norm
+                pa = shapely.transform(shapes[cand_l[rows]], lambda c, s=sh: c + np.array([0.0, s]))
+                inter = shapely.intersection(pa, shapes[cand_r[rows]])
+                out[rows, dz_idx] = (shapely.area(inter) > PROJ_AREA_EPS).astype(np.int32)
+        return face_eids[cand_l], face_eids[cand_r], out
+
+    # Vectorized Shapely fallback when native library is unavailable.
+    out = np.zeros((len(cand_l), width), dtype=np.int32)
+    v_min, v_max = bounds[:, 1], bounds[:, 3]
+    for dz in range(-(cap - 1), cap):
+        sh = dz * z_step_norm
+        mask = (v_min[cand_l] + sh <= v_max[cand_r]) & (v_min[cand_r] <= v_max[cand_l] + sh)
+        rows = np.flatnonzero(mask)
+        if len(rows):
+            shifted = shapely.transform(shapes[cand_l[rows]], lambda c, s=sh: c + np.array([0.0, s]))
+            hits = shapely.intersects(shifted, shapes[cand_r[rows]])
+            if np.any(hits):
+                hit_rows = rows[hits]
+                inter = shapely.intersection(shifted[hits], shapes[cand_r[hit_rows]])
+                out[hit_rows, dz + (cap - 1)] = (shapely.area(inter) > PROJ_AREA_EPS).astype(np.int32)
+    return face_eids[cand_l], face_eids[cand_r], out
+
+
+def build_projection_tables(problem: Problem, cap: int, proj_mode: str, native_library: Path | None = None):
+    """Precompute projection conflict table using 2-axis 180-deg folding and STRtree."""
+    faces = _extract_normalized_faces(problem.data)
+    compute_fn = _load_compute_oblique_table(native_library)
+    if proj_mode == "single":
+        ea, eb, tbl = _oblique_table_for_azimuth(faces, problem.weights, cap, PROJ_AZIMUTH_SINGLE, compute_fn)
+        keep = tbl.any(axis=1)
+        return (
+            np.ascontiguousarray(ea[keep], dtype=np.int64),
+            np.ascontiguousarray(eb[keep], dtype=np.int64),
+            np.ascontiguousarray(tbl[keep], dtype=np.int32),
+            cap - 1,
+        )
+    if proj_mode == "4dir":
+        # 180-deg reflection symmetry: t(225)[dz] == t(45)[-dz], t(315)[dz] == t(135)[-dz].
+        # Folded counts4[:, d] = t45[:, +d] + t45[:, -d] + t135[:, +d] + t135[:, -d] for d in [0, cap-1].
+        a45, b45, t45 = _oblique_table_for_azimuth(faces, problem.weights, cap, PROJ_AZIMUTHS_2AXIS[0], compute_fn)
+        a135, b135, t135 = _oblique_table_for_azimuth(faces, problem.weights, cap, PROJ_AZIMUTHS_2AXIS[1], compute_fn)
+        mid = cap - 1
+        f45 = t45[:, mid:] + t45[:, mid::-1]
+        f135 = t135[:, mid:] + t135[:, mid::-1]
+        keep45 = f45.any(axis=1)
+        keep135 = f135.any(axis=1)
+        a45, b45, f45 = a45[keep45], b45[keep45], f45[keep45]
+        a135, b135, f135 = a135[keep135], b135[keep135], f135[keep135]
+        if not len(a45) and not len(a135):
+            empty = np.empty(0, dtype=np.int64)
+            return empty, empty, np.zeros((0, cap), dtype=np.int32), 0
+        n = problem.n
+        k45 = a45 * n + b45
+        k135 = a135 * n + b135
+        keys = np.union1d(k45, k135)
+        table = np.zeros((len(keys), cap), dtype=np.int32)
+        if len(k45):
+            pos45 = np.searchsorted(keys, k45)
+            table[pos45] += f45
+        if len(k135):
+            pos135 = np.searchsorted(keys, k135)
+            table[pos135] += f135
+        proj_a = np.ascontiguousarray(keys // n, dtype=np.int64)
+        proj_b = np.ascontiguousarray(keys % n, dtype=np.int64)
+        return proj_a, proj_b, np.ascontiguousarray(table, dtype=np.int32), 0
+    raise ValueError(f"Unknown projection mode: {proj_mode!r}")
+
+
+class Objective:
+    """Sparse pair, incidence, pillar-penetration, and projection arrays for fast evaluation."""
+
+    def __init__(
+        self,
+        problem: Problem,
+        config: Config,
+        *,
+        proj_cap: int | None = None,
+        native_library: Path | None = None,
+    ):
         self.problem = problem
         self.config = config
+        self.penetration_mode = config.penetration_mode
+        self.proj_weight = float(config.proj_weight)
+        self.proj_mode = config.proj_mode
+        self.proj_scale = (0.25 * self.proj_weight) if self.proj_mode == "4dir" else self.proj_weight
+        self._native_library = native_library
         node_indices = {node["id"]: i for i, node in enumerate(problem.data["nodes"])}
         incident = [[] for _ in node_indices]
         for edge_index, edge in enumerate(problem.data["hyperedges"]):
@@ -360,8 +647,119 @@ class Objective:
                 if not problem.adjacency[edge]:
                     self.pen_nonmember_updates[edge].append(inc_arr)
 
+        # Precompute projection penalty tables and CSR adjacency when proj_weight > 0.
+        self.proj_cap = 0
+        self.proj_offset = 0
+        self.proj_a = np.empty(0, dtype=np.int64)
+        self.proj_b = np.empty(0, dtype=np.int64)
+        self.proj_table = np.zeros((0, 1), dtype=np.int32)
+        self.proj_rows = np.empty(0, dtype=np.int64)
+        self.proj_adj_offsets = np.zeros(problem.n + 1, dtype=np.int32)
+        self.proj_adj_neighbors = np.empty(0, dtype=np.int32)
+        self.proj_adj_row = np.empty(0, dtype=np.int32)
+        self.proj_adj_is_left = np.empty(0, dtype=np.int32)
+        self._proj_adj_slices: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+        if self.proj_weight > 0.0:
+            if proj_cap is None:
+                if config.layer_cap is not None:
+                    base = min(config.layer_cap, problem.n)
+                else:
+                    base = int(initial_coloring(problem, config.method).max()) + 1
+                proj_cap = min(base + config.warm_start_extra_layers, problem.n)
+            self._init_projection_tables(max(1, int(proj_cap)))
+
         # Precompute structures for fast multi-edge free-component alignment.
         self._component_records = self._build_component_records(groups)
+
+    def _init_projection_tables(self, cap: int) -> None:
+        self.proj_cap = cap
+        self.proj_a, self.proj_b, self.proj_table, self.proj_offset = build_projection_tables(
+            self.problem, cap, self.proj_mode, self._native_library,
+        )
+        self.proj_rows = np.arange(len(self.proj_a), dtype=np.int64)
+        n = self.problem.n
+        if not len(self.proj_a):
+            self.proj_adj_offsets = np.zeros(n + 1, dtype=np.int32)
+            self.proj_adj_neighbors = np.empty(0, dtype=np.int32)
+            self.proj_adj_row = np.empty(0, dtype=np.int32)
+            self.proj_adj_is_left = np.empty(0, dtype=np.int32)
+            self._proj_adj_slices = [
+                (np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32))
+                for _ in range(n)
+            ]
+            return
+        deg = np.bincount(self.proj_a, minlength=n) + np.bincount(self.proj_b, minlength=n)
+        offsets = np.zeros(n + 1, dtype=np.int32)
+        np.cumsum(deg, out=offsets[1:])
+        total = int(offsets[-1])
+        neighbors = np.empty(total, dtype=np.int32)
+        rows = np.empty(total, dtype=np.int32)
+        is_left = np.empty(total, dtype=np.int32)
+        cursor = offsets[:-1].copy()
+        for r, (ea, eb) in enumerate(zip(self.proj_a.tolist(), self.proj_b.tolist(), strict=True)):
+            pa = int(cursor[ea])
+            neighbors[pa] = eb
+            rows[pa] = r
+            is_left[pa] = 1
+            cursor[ea] = pa + 1
+            pb = int(cursor[eb])
+            neighbors[pb] = ea
+            rows[pb] = r
+            is_left[pb] = 0
+            cursor[eb] = pb + 1
+        self.proj_adj_offsets = offsets
+        self.proj_adj_neighbors = neighbors
+        self.proj_adj_row = rows
+        self.proj_adj_is_left = is_left
+        self._proj_adj_slices = [
+            (
+                neighbors[offsets[i]:offsets[i + 1]],
+                rows[offsets[i]:offsets[i + 1]],
+                is_left[offsets[i]:offsets[i + 1]],
+            )
+            for i in range(n)
+        ]
+
+    def _ensure_proj_cap(self, required_cap: int) -> None:
+        if self.proj_weight > 0.0 and required_cap > self.proj_cap:
+            self._init_projection_tables(required_cap)
+            for rec in self._component_records:
+                self._populate_comp_proj_records(rec)
+
+    def _populate_comp_proj_records(self, rec: dict) -> None:
+        if self.proj_weight <= 0.0 or not len(self.proj_a):
+            rec["proj_int"] = (np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64))
+            rec["proj_ext"] = (np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64))
+            return
+        comp_set = set(rec["comp"].tolist())
+        int_u, int_v, int_r, int_l = [], [], [], []
+        ext_u, ext_v, ext_r, ext_l = [], [], [], []
+        for u in rec["comp"].tolist():
+            nbrs, rows, is_l = self._proj_adj_slices[u]
+            for nb, r, isl in zip(nbrs.tolist(), rows.tolist(), is_l.tolist(), strict=True):
+                if nb in comp_set:
+                    if u < nb:
+                        int_u.append(u)
+                        int_v.append(nb)
+                        int_r.append(r)
+                        int_l.append(isl)
+                else:
+                    ext_u.append(u)
+                    ext_v.append(nb)
+                    ext_r.append(r)
+                    ext_l.append(isl)
+        rec["proj_int"] = (
+            np.array(int_u, dtype=np.int64),
+            np.array(int_v, dtype=np.int64),
+            np.array(int_r, dtype=np.int64),
+            np.array(int_l, dtype=np.int64),
+        )
+        rec["proj_ext"] = (
+            np.array(ext_u, dtype=np.int64),
+            np.array(ext_v, dtype=np.int64),
+            np.array(ext_r, dtype=np.int64),
+            np.array(ext_l, dtype=np.int64),
+        )
 
     def _free_components(self):
         remaining = set(range(self.problem.n)).difference(self.constrained)
@@ -429,7 +827,7 @@ class Objective:
                         np.array(nm_tuple, dtype=np.int64),
                         in_inc, ext_inc, ext_nm, comp_nm_count,
                     ))
-            records.append({
+            rec = {
                 "comp": comp_arr,
                 "shared_groups": tuple(shared_groups),
                 "int_left": np.array(internal_left, dtype=np.int64),
@@ -441,7 +839,9 @@ class Objective:
                 "ext_w_per_edge": np.array(ext_w_per_edge, dtype=float),
                 "ext_shared_weight": ext_shared_weight,
                 "pen_records": tuple(pen_records),
-            })
+            }
+            self._populate_comp_proj_records(rec)
+            records.append(rec)
         return tuple(records)
 
     def shared_bounds(self, layers):
@@ -457,14 +857,48 @@ class Objective:
         low, high = self.shared_bounds(layers)
         return high - low
 
-    def penetration_count(self, layers, bounds=None):
+    def penetration_breakdown(self, layers, bounds=None):
+        """Return (inclusive_total, strict_interior, boundary_coincidence) penetration counts."""
         if not len(self.pen_nonmember_edges):
-            return 0
+            return 0, 0, 0
         low, high = self.shared_bounds(layers) if bounds is None else bounds
         v_low = low[self.penetration_groups][self.pen_group_pos]
         v_high = high[self.penetration_groups][self.pen_group_pos]
         f_layers = layers[self.pen_nonmember_edges]
-        return int(np.count_nonzero((v_low < v_high) & (v_low <= f_layers) & (f_layers <= v_high)))
+        valid = v_low < v_high
+        strict = int(np.count_nonzero(valid & (v_low < f_layers) & (f_layers < v_high)))
+        boundary = int(np.count_nonzero(valid & ((f_layers == v_low) | (f_layers == v_high))))
+        return strict + boundary, strict, boundary
+
+    def penetration_count(self, layers, bounds=None):
+        return self.penetration_breakdown(layers, bounds)[0]
+
+    def strict_penetration_count(self, layers, bounds=None):
+        return self.penetration_breakdown(layers, bounds)[1]
+
+    def boundary_coincidence_count(self, layers, bounds=None):
+        return self.penetration_breakdown(layers, bounds)[2]
+
+    def active_penetration_count(self, layers, bounds=None):
+        total, strict, _ = self.penetration_breakdown(layers, bounds)
+        return strict if self.penetration_mode == "strict" else total
+
+    def proj_raw_sum(self, layers):
+        if self.proj_weight <= 0.0 or not len(self.proj_a):
+            return 0
+        req_cap = int(layers.max()) + 1
+        if req_cap > self.proj_cap:
+            self._ensure_proj_cap(req_cap)
+        if self.proj_mode == "4dir":
+            dz = np.abs(layers[self.proj_a] - layers[self.proj_b])
+        else:
+            dz = layers[self.proj_a] - layers[self.proj_b] + self.proj_offset
+        return int(self.proj_table[self.proj_rows, dz].sum())
+
+    def proj_penalty(self, layers):
+        if self.proj_weight <= 0.0 or not len(self.proj_a):
+            return 0.0
+        return self.proj_scale * float(self.proj_raw_sum(layers))
 
     def value(self, layers):
         value = 0.0
@@ -485,7 +919,9 @@ class Objective:
                 energy += self.config.reg * squared_gaps
             value += self.quadratic_factor * energy
         if self.config.gamma and len(self.pen_nonmember_edges):
-            value += self.config.gamma * self.penetration_count(layers, bounds)
+            value += self.config.gamma * self.active_penetration_count(layers, bounds)
+        if self.proj_weight > 0.0 and len(self.proj_a):
+            value += self.proj_penalty(layers)
         return value
 
     def coordinate_deltas(self, layers, edge, targets):
@@ -508,27 +944,57 @@ class Objective:
             )
         if self.config.gamma:
             gamma = self.config.gamma
+            strict = self.penetration_mode == "strict"
             for others, nm_arr in self.pen_incident_updates[edge]:
                 levels = layers[others]
                 ol, oh = int(levels.min()), int(levels.max())
                 nf_layers = layers[nm_arr]
                 old_low, old_high = min(ol, old), max(oh, old)
-                old_cnt = (
-                    int(np.count_nonzero((nf_layers >= old_low) & (nf_layers <= old_high)))
-                    if old_low < old_high else 0
-                )
+                if old_low < old_high:
+                    old_mask = (
+                        (nf_layers > old_low) & (nf_layers < old_high)
+                        if strict else (nf_layers >= old_low) & (nf_layers <= old_high)
+                    )
+                    old_cnt = int(np.count_nonzero(old_mask))
+                else:
+                    old_cnt = 0
                 new_low = np.minimum(ol, targets)
                 new_high = np.maximum(oh, targets)
                 valid_span = (new_low < new_high)[:, None]
-                hits = valid_span & (nf_layers[None, :] >= new_low[:, None]) & (nf_layers[None, :] <= new_high[:, None])
+                hits = (
+                    valid_span & (nf_layers[None, :] > new_low[:, None]) & (nf_layers[None, :] < new_high[:, None])
+                    if strict else
+                    valid_span & (nf_layers[None, :] >= new_low[:, None]) & (nf_layers[None, :] <= new_high[:, None])
+                )
                 values += gamma * (np.count_nonzero(hits, axis=1) - old_cnt)
             for inc_arr in self.pen_nonmember_updates[edge]:
                 inc_levels = layers[inc_arr]
                 vl, vh = int(inc_levels.min()), int(inc_levels.max())
                 if vl < vh:
-                    was_in = 1 if vl <= old <= vh else 0
-                    in_mask = ((targets >= vl) & (targets <= vh)).astype(np.int64)
+                    if strict:
+                        was_in = 1 if vl < old < vh else 0
+                        in_mask = ((targets > vl) & (targets < vh)).astype(np.int64)
+                    else:
+                        was_in = 1 if vl <= old <= vh else 0
+                        in_mask = ((targets >= vl) & (targets <= vh)).astype(np.int64)
                     values += gamma * (in_mask - was_in)
+        if self.proj_weight > 0.0 and len(self.proj_a):
+            req_cap = max(int(layers.max()), int(targets.max())) + 1
+            if req_cap > self.proj_cap:
+                self._ensure_proj_cap(req_cap)
+            nbrs, rows, is_l = self._proj_adj_slices[edge]
+            if len(nbrs):
+                nb_layers = layers[nbrs]
+                if self.proj_mode == "4dir":
+                    old_dz = np.abs(old - nb_layers)
+                    new_dz = np.abs(targets[:, None] - nb_layers[None, :])
+                else:
+                    signs = np.where(is_l > 0, 1, -1)
+                    old_dz = signs * (old - nb_layers) + self.proj_offset
+                    new_dz = signs[None, :] * (targets[:, None] - nb_layers[None, :]) + self.proj_offset
+                old_sum = int(self.proj_table[rows, old_dz].sum())
+                new_sums = self.proj_table[rows[None, :], new_dz].sum(axis=1)
+                values += self.proj_scale * (new_sums - old_sum)
         return values
 
     def component_shift_deltas(self, layers, record, targets, total_layer_sum):
@@ -580,14 +1046,19 @@ class Objective:
             )
         if self.config.gamma:
             gamma = self.config.gamma
+            strict = self.penetration_mode == "strict"
             for inc_arr, nm_arr, in_inc, ext_inc, ext_nm, comp_nm_cnt in record["pen_records"]:
                 inc_levels = layers[inc_arr]
                 old_low, old_high = int(inc_levels.min()), int(inc_levels.max())
                 nm_levels = layers[nm_arr]
-                old_cnt = (
-                    int(np.count_nonzero((nm_levels >= old_low) & (nm_levels <= old_high)))
-                    if old_low < old_high else 0
-                )
+                if old_low < old_high:
+                    old_mask = (
+                        (nm_levels > old_low) & (nm_levels < old_high)
+                        if strict else (nm_levels >= old_low) & (nm_levels <= old_high)
+                    )
+                    old_cnt = int(np.count_nonzero(old_mask))
+                else:
+                    old_cnt = 0
                 if in_inc:
                     if len(ext_inc):
                         el, eh = int(layers[ext_inc].min()), int(layers[ext_inc].max())
@@ -604,15 +1075,49 @@ class Objective:
                 if len(ext_nm):
                     ext_nm_levels = layers[ext_nm]
                     hits = (
-                        valid_span[:, None]
-                        & (ext_nm_levels[None, :] >= new_low[:, None])
-                        & (ext_nm_levels[None, :] <= new_high[:, None])
+                        valid_span[:, None] & (ext_nm_levels[None, :] > new_low[:, None]) & (ext_nm_levels[None, :] < new_high[:, None])
+                        if strict else
+                        valid_span[:, None] & (ext_nm_levels[None, :] >= new_low[:, None]) & (ext_nm_levels[None, :] <= new_high[:, None])
                     )
                     new_cnts += np.count_nonzero(hits, axis=1)
                 if comp_nm_cnt:
-                    hits_comp = valid_span & (targets >= new_low) & (targets <= new_high)
+                    hits_comp = (
+                        valid_span & (targets > new_low) & (targets < new_high)
+                        if strict else valid_span & (targets >= new_low) & (targets <= new_high)
+                    )
                     new_cnts += comp_nm_cnt * hits_comp.astype(np.int64)
                 deltas += gamma * (new_cnts - old_cnt)
+        if self.proj_weight > 0.0 and len(self.proj_a):
+            req_cap = max(int(layers.max()), int(targets.max())) + 1
+            if req_cap > self.proj_cap:
+                self._ensure_proj_cap(req_cap)
+            int_u, int_v, int_r, int_l = record["proj_int"]
+            ext_u, ext_v, ext_r, ext_l = record["proj_ext"]
+            int_delta = 0
+            if len(int_r):
+                if self.proj_mode == "4dir":
+                    old_dz = np.abs(layers[int_u] - layers[int_v])
+                else:
+                    signs = np.where(int_l > 0, 1, -1)
+                    old_dz = signs * (layers[int_u] - layers[int_v]) + self.proj_offset
+                old_int = int(self.proj_table[int_r, old_dz].sum())
+                new_int = int(self.proj_table[int_r, self.proj_offset].sum())
+                int_delta = new_int - old_int
+            ext_deltas = np.zeros(len(targets), dtype=np.int64)
+            if len(ext_r):
+                ext_z = layers[ext_v]
+                if self.proj_mode == "4dir":
+                    old_dz = np.abs(layers[ext_u] - ext_z)
+                    new_dz = np.abs(targets[:, None] - ext_z[None, :])
+                else:
+                    signs = np.where(ext_l > 0, 1, -1)
+                    old_dz = signs * (layers[ext_u] - ext_z) + self.proj_offset
+                    new_dz = signs[None, :] * (targets[:, None] - ext_z[None, :]) + self.proj_offset
+                old_ext = int(self.proj_table[ext_r, old_dz].sum())
+                new_ext = self.proj_table[ext_r[None, :], new_dz].sum(axis=1)
+                ext_deltas = new_ext - old_ext
+            if int_delta or len(ext_r):
+                deltas += self.proj_scale * (int_delta + ext_deltas)
         return deltas
 
     def metrics(self, layers):
@@ -620,7 +1125,7 @@ class Objective:
         bounds = self.shared_bounds(layers)
         spans = np.zeros(len(self.incident), dtype=np.int64)
         spans[self.shared_vertices] = bounds[1] - bounds[0]
-        penetration = self.penetration_count(layers, bounds)
+        penetration, strict_pen, boundary_pen = self.penetration_breakdown(layers, bounds)
         nodes = self.problem.data["nodes"]
         ranked = sorted(
             (index for index, degree in enumerate(self.constrained_degrees) if degree >= 2),
@@ -636,9 +1141,18 @@ class Objective:
             pillar_square_sum=int(np.dot(spans, spans)),
             degree_span_square_sum=int(np.dot(self.degrees, spans * spans)),
             pillar_penetration_count=penetration,
+            strict_interior_penetration_count=strict_pen,
+            boundary_layer_coincidence_count=boundary_pen,
+            proj35_penalty=self.proj_penalty(layers),
             top5_constrained_hub_mean_span=(sum(hub["span"] for hub in hubs) / len(hubs) if hubs else None),
             constrained_hubs=hubs,
         )
+        if self.proj_weight > 0.0:
+            raw_sum = self.proj_raw_sum(layers)
+            if self.proj_mode == "4dir":
+                result["proj35_4dir_mean_fp"] = 0.25 * float(raw_sum)
+            else:
+                result["proj35_az45_fp"] = raw_sum
         if result["pillar_length"] != int(spans.sum()):
             raise RuntimeError("Pillar lengths differ between proposal and report evaluation.")
         return result
@@ -652,7 +1166,12 @@ class Objective:
             "hybrid": pillar + self.config.alpha * quadratic,
             "degree-span": pillar + self.config.beta * metrics["degree_span_square_sum"],
         }
-        return values[self.config.objective] + self.config.gamma * metrics["pillar_penetration_count"]
+        pen_count = (
+            metrics["strict_interior_penetration_count"]
+            if self.penetration_mode == "strict"
+            else metrics["pillar_penetration_count"]
+        )
+        return values[self.config.objective] + self.config.gamma * pen_count + metrics.get("proj35_penalty", 0.0)
 
 
 def insertion_permutation(layer_count, source, target):
@@ -675,7 +1194,13 @@ class ShiftCosts:
 
     @staticmethod
     def supported(objective, layer_count):
-        if objective.config.gamma > 0:
+        if type(objective) is not Objective or not getattr(objective, "supports_shift_cache", True):
+            return False
+        if (
+            objective.config.gamma > 0
+            or objective.config.proj_weight > 0
+            or objective.config.penetration_mode != "inclusive"
+        ):
             return False
         return (
             layer_count ** 2 <= 250_000
@@ -1193,10 +1718,164 @@ class NativeSearchV2:
         }, response.value, bool(response.timed_out)
 
 
+class NativeSearchV3:
+    """Bridge all v3 search capabilities (v2 + CSR proj35_4dir/single + penetration mode) to C++."""
+
+    def __init__(self, objective: Objective, moves, library_path):
+        path = Path(library_path).resolve(strict=True)
+        self.library = CDLL(str(path))
+        self.search = self.library.compact_search_v3
+        self.search.argtypes = (POINTER(SearchInputV3), POINTER(SearchOutputV2))
+        self.search.restype = c_int32
+        if max(objective.problem.n, len(objective.left), len(objective.proj_a)) > INT32_MAX:
+            raise ValueError("Native search index capacity exceeded.")
+        groups = tuple(objective.incident[index] for index in objective.shared_vertices)
+        adj_offsets, adj = row_arrays(tuple(sorted(row) for row in objective.problem.adjacency))
+        group_offsets, incidence = row_arrays(groups)
+        component_offsets, free_edges = row_arrays(objective.free_components)
+        pen_inc_offsets, pen_inc_edges = row_arrays(objective.pen_inc_lists)
+        pen_nm_offsets, pen_nm_edges = row_arrays(objective.pen_nm_lists)
+        left = np.ascontiguousarray(objective.left, dtype=np.int32)
+        right = np.ascontiguousarray(objective.right, dtype=np.int32)
+        weights = np.ascontiguousarray(objective.pair_weights, dtype=np.float64)
+        proj_adj_offsets = np.ascontiguousarray(objective.proj_adj_offsets, dtype=np.int32)
+        proj_adj_neighbors = np.ascontiguousarray(objective.proj_adj_neighbors, dtype=np.int32)
+        proj_adj_row = np.ascontiguousarray(objective.proj_adj_row, dtype=np.int32)
+        proj_adj_is_left = np.ascontiguousarray(objective.proj_adj_is_left, dtype=np.int32)
+        proj_table = np.ascontiguousarray(objective.proj_table, dtype=np.int32)
+        self.move_names = moves
+        self.selected_moves = objective.config.moves
+        move_ids = np.array([moves.index(move) for move in self.selected_moves], dtype=np.int32)
+        move_weights = np.array(objective.config.resolved_move_weights, dtype=np.int32)
+        self.flags = int(objective.use_pillars) | (int(objective.config.refine_free_edges) << 1)
+        self.config = objective.config
+        self.factors = (
+            objective.quadratic_factor,
+            objective.config.reg,
+            objective.degree_factor,
+            objective.config.gamma,
+        )
+        self.penetration_mode = 1 if objective.penetration_mode == "strict" else 0
+        self.proj_params = (
+            objective.proj_weight,
+            0 if objective.proj_mode == "4dir" else 1,
+            int(proj_table.shape[1]) if proj_table.ndim == 2 else 1,
+            int(objective.proj_offset),
+            len(objective.proj_a),
+        )
+        self.graph = (
+            adj_offsets, adj, group_offsets, incidence, len(groups), len(left),
+            left, right, weights, len(move_ids), move_ids, move_weights,
+            len(objective.free_components), component_offsets, free_edges,
+            len(objective.pen_inc_lists), pen_inc_offsets, pen_inc_edges,
+            pen_nm_offsets, pen_nm_edges,
+        )
+        self.proj_arrays = (
+            proj_adj_offsets, proj_adj_neighbors, proj_adj_row, proj_adj_is_left, proj_table,
+        )
+
+    def run(self, initial, cap, budget, first_iteration, rng, started_at, deadline, *, is_warm_start=False):
+        stage_start = time.perf_counter()
+        trace = []
+        callback_errors = []
+
+        @Record
+        def record(iteration, layers, value, seconds):
+            try:
+                trace.append({
+                    "iteration": first_iteration + iteration,
+                    "elapsed_seconds": native_offset + seconds,
+                    "optimized_value": value,
+                    "used_layer_count": layers,
+                })
+            except BaseException as error:
+                callback_errors.append(error)
+
+        @RandBelow
+        def randbelow(limit):
+            try:
+                if not callback_errors:
+                    return rng.randrange(limit)
+            except BaseException as error:
+                callback_errors.append(error)
+            return (1 << 32) - 1
+
+        @Random
+        def random_cb():
+            try:
+                if not callback_errors:
+                    return rng.random()
+            except BaseException as error:
+                callback_errors.append(error)
+            return float("nan")
+
+        source = np.ascontiguousarray(initial, dtype=np.int32)
+        destination = np.empty_like(source)
+        stats = np.zeros((3, len(self.move_names)), dtype=np.int32)
+        graph_ptrs = [
+            entry.ctypes.data_as(DoublePointer if entry.dtype == np.float64 else IntPointer)
+            if isinstance(entry, np.ndarray) else entry
+            for entry in self.graph
+        ]
+        proj_ptrs = [
+            entry.ctypes.data_as(IntPointer)
+            for entry in self.proj_arrays
+        ]
+        native_start = time.perf_counter()
+        native_offset = native_start - started_at
+        remaining = -1.0 if deadline is None else max(0.0, deadline - native_start)
+        init_temp = -1.0 if self.config.initial_temperature is None else float(self.config.initial_temperature)
+        request = SearchInputV3(
+            len(source), cap, budget, self.flags,
+            *self.factors, remaining,
+            self.config.target_acceptance, init_temp, self.config.warm_start_reheat_ratio,
+            self.config.temperature_samples, self.config.free_update_interval,
+            int(is_warm_start),
+            source.ctypes.data_as(IntPointer),
+            *graph_ptrs,
+            self.penetration_mode,
+            *self.proj_params,
+            *proj_ptrs,
+            randbelow, random_cb, record,
+        )
+        response = SearchOutputV2(
+            destination.ctypes.data_as(IntPointer), 0, 0, 0, 0.0, 0.0,
+            *(row.ctypes.data_as(IntPointer) for row in stats),
+        )
+        code = self.search(byref(request), byref(response))
+        if callback_errors:
+            raise callback_errors[0]
+        if code:
+            raise RuntimeError(f"Native search failed with status {code}.")
+        if not trace:
+            raise RuntimeError("Native search returned no initial trajectory point.")
+        move_stats = {
+            move: dict(zip(("attempted", "evaluated", "accepted"),
+                           stats[:, self.move_names.index(move)].tolist(), strict=True))
+            for move in self.selected_moves
+        }
+        return destination.astype(np.int64), {
+            "iterations": response.iterations,
+            "free_coordinate_updates": response.updates,
+            "trajectory": trace,
+            "moves": move_stats,
+            "elapsed_seconds": time.perf_counter() - stage_start,
+            "start_temperature": response.start_temperature,
+        }, response.value, bool(response.timed_out)
+
+
 def _supports_v2_native(library_path):
     try:
         lib = CDLL(str(Path(library_path).resolve(strict=True)))
         return hasattr(lib, "compact_search_v2")
+    except OSError:
+        return False
+
+
+def _supports_v3_native(library_path):
+    try:
+        lib = CDLL(str(Path(library_path).resolve(strict=True)))
+        return hasattr(lib, "compact_search_v3")
     except OSError:
         return False
 
@@ -1224,8 +1903,6 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
     """Return viewer JSON and metrics for every cap that reached initialization."""
     started_at = time.perf_counter() if started_at is None else started_at
     deadline = started_at + config.time_budget if config.time_budget else None
-    problem = prepare_problem(data, reg=config.reg, overlaps=overlaps)
-    objective = Objective(problem, config)
     if backend not in BACKENDS:
         raise ValueError(f"Unknown search backend: {backend}")
     library = Path(native_library) if native_library is not None else DEFAULT_LIBRARY
@@ -1238,27 +1915,9 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
     )
     if use_native and not library.is_file():
         raise FileNotFoundError(f"Native search library not found: {library}. Build it first.")
-    native_v2 = False
-    native = None
-    if use_native:
-        if _supports_v2_native(library):
-            native = NativeSearchV2(objective, MOVES, library)
-            native_v2 = True
-        else:
-            needs_v2 = (
-                config.gamma > 0
-                or config.initial_temperature is not None
-                or config.move_weights is not None
-            )
-            if needs_v2:
-                if backend == "native":
-                    raise ValueError(
-                        "Provided native library lacks compact_search_v2 required for gamma/custom T0/weights."
-                    )
-                use_native = False
-            else:
-                native = NativeSearch(objective, MOVES, library)
 
+    pre_overlaps = extract_overlaps_strtree(data) if overlaps is None else overlaps
+    problem = prepare_problem(data, reg=config.reg, overlaps=pre_overlaps)
     initial = initial_coloring(problem, config.method)
     colors = int(initial.max()) + 1
     base_cap = min(config.layer_cap or colors, problem.n)
@@ -1266,6 +1925,44 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
         raise ValueError(f"Cannot initialize at cap {base_cap}; {config.method} found {colors} colors.")
     last_cap = min(base_cap + config.warm_start_extra_layers, problem.n)
     caps = tuple(range(base_cap, last_cap + 1))
+
+    objective = Objective(
+        problem, config, proj_cap=last_cap,
+        native_library=library if use_native else None,
+    )
+    native_v2 = False
+    native = None
+    if use_native:
+        if _supports_v3_native(library):
+            native = NativeSearchV3(objective, MOVES, library)
+            native_v2 = True
+        elif _supports_v2_native(library):
+            if config.proj_weight > 0 or config.penetration_mode != "inclusive":
+                if backend == "native":
+                    raise ValueError(
+                        "Provided native library lacks compact_search_v3 required for proj35/penetration-mode."
+                    )
+                use_native = False
+            else:
+                native = NativeSearchV2(objective, MOVES, library)
+                native_v2 = True
+        else:
+            needs_v2 = (
+                config.gamma > 0
+                or config.proj_weight > 0
+                or config.penetration_mode != "inclusive"
+                or config.initial_temperature is not None
+                or config.move_weights is not None
+            )
+            if needs_v2:
+                if backend == "native":
+                    raise ValueError(
+                        "Provided native library lacks compact_search_v2/v3 required for gamma/proj35/custom T0/weights."
+                    )
+                use_native = False
+            else:
+                native = NativeSearch(objective, MOVES, library)
+
     stage_budgets = allocate_stage_budgets(config, caps)
     iterations, stages = 0, []
     rng = random.Random(config.seed)
@@ -1393,6 +2090,12 @@ def parse_args(argv=None):
     parser.add_argument("--beta", type=float, default=defaults.beta)
     parser.add_argument("--gamma", type=float, default=defaults.gamma,
                         help="Weight for the 3D non-member pillar penetration penalty P(z).")
+    parser.add_argument("--penetration-mode", choices=PENETRATION_MODES, default=defaults.penetration_mode,
+                        help="Count inclusive (v_low <= fz <= v_high) or strict interior (v_low < fz < v_high) P(z).")
+    parser.add_argument("--proj-weight", type=float, default=defaults.proj_weight,
+                        help="Weight for the 35-deg oblique projected false-crossing penalty.")
+    parser.add_argument("--proj-mode", choices=PROJ_MODES, default=defaults.proj_mode,
+                        help="Projection penalty mode: 4dir (45/135/225/315 mean) or single (45 deg).")
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--reg", type=float, default=defaults.reg)
     parser.add_argument("--max-iterations", type=int, default=defaults.max_iterations,

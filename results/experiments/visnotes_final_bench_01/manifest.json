@@ -1,0 +1,2255 @@
+{
+  "experiment_id": "visnotes_final_bench_01",
+  "started_utc": "2026-12-03T05:43:40.036896+00:00",
+  "smoke": false,
+  "regularization": 1e-05,
+  "max_iterations": 20000,
+  "default_case_budget_seconds": 90.0,
+  "total_budget_seconds": 3600.0,
+  "projection_mode": "all",
+  "projection_azimuth_degrees": 45.0,
+  "projection_azimuths_4dir_degrees": [
+    45,
+    135,
+    225,
+    315
+  ],
+  "projection_elevations_degrees": [
+    35,
+    75,
+    90
+  ],
+  "inputs": {
+    "cleaned_masuta_separated": {
+      "group": "masuta",
+      "path": "experiments/visnotes_revision_01/data/cleaned_masuta_separated.json",
+      "input_sha256": "619cb195bf7ca3ccc0d9065937975a742594ce0e4aa69d6072fb2a31c5284b89",
+      "problem_signature": "7f0fee80735d32206c0996fa9788a894275ee8d929a8663044572476aa5c5fd0",
+      "overlaps_sha256": "6b722202576080087e44534223eeedc987b3ebeb7388ecf39b3fca87de242579",
+      "vertex_count": 454,
+      "hyperedge_count": 375,
+      "overlap_count": 4320
+    },
+    "organ_hematolymphoid": {
+      "group": "masuta",
+      "path": "experiments/visnotes_revision_01/data/organ_hematolymphoid.json",
+      "input_sha256": "ae6c83c43b2f4dfd66658184e61f4e6641342ded9e5e3c7409a0295687378fb9",
+      "problem_signature": "ded2909c6ca39ca6e4c08ab306b804e467946032c94c5fa4ee671c641cf03056",
+      "overlaps_sha256": "dcc0e0f1c2aa7b36b05b0daa0fcde1d9761f6bf1a8110906e32d737c94609a78",
+      "vertex_count": 22,
+      "hyperedge_count": 24,
+      "overlap_count": 107
+    },
+    "organ_urologic": {
+      "group": "masuta",
+      "path": "experiments/visnotes_revision_01/data/organ_urologic.json",
+      "input_sha256": "3c9e11f20fe2e206fbebc65fda84927edbd88dda048df7b4d252e6f75ff36968",
+      "problem_signature": "83d7ef3401587d18ce2d8a7f8c63133afadcd33e2c627f71d40a2211f76a9677",
+      "overlaps_sha256": "c3f63b81fe59de73f0ce823bf08ddaf25834a8cdb6adef637833493a48523298",
+      "vertex_count": 57,
+      "hyperedge_count": 31,
+      "overlap_count": 165
+    },
+    "organ_gynecologic": {
+      "group": "masuta",
+      "path": "experiments/visnotes_revision_01/data/organ_gynecologic.json",
+      "input_sha256": "0d438ca1a45e28e05161ed4083c2b8a54dac383b937cd610f2a5698b5712a8a5",
+      "problem_signature": "87e5d1600c945ed18159b2ed01fd1e176775b7ceda26822686a6bc808bd0133e",
+      "overlaps_sha256": "57c539d37dd668c46920b40af7197ed76414b739ed902a613d293845ec9c9675",
+      "vertex_count": 57,
+      "hyperedge_count": 41,
+      "overlap_count": 272
+    },
+    "dblp_tvcg": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/dblp_tvcg.json",
+      "input_sha256": "01ae9296276fb8bd103aaa15dde63d0a45b08d087acd9088ef2d4b1942226fcf",
+      "problem_signature": "67a7bc74ba2108ed78dae559d3482ffbce276aea5f099f38a9f6e9669bcb511a",
+      "overlaps_sha256": "4045d4fcef16a93eb7251e100102f45c3cf31061bcdc3743ce5b503a916e78f3",
+      "vertex_count": 1008,
+      "hyperedge_count": 429,
+      "overlap_count": 973
+    },
+    "dblp_tpami": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami.json",
+      "input_sha256": "54b13b28b6dd9eb6ff4e343e5d06307d8c0fda36bd0ebf86f2adf85515fd8a11",
+      "problem_signature": "9fd2641c27ce0d3b5c67f20319bd7fb136771de346d07b8071a15da69d13a3c7",
+      "overlaps_sha256": "c73581a745fedafc1b1077e1dc2af6a35fcefaf844cd93899e6e90219744516a",
+      "vertex_count": 314,
+      "hyperedge_count": 126,
+      "overlap_count": 16
+    },
+    "marseille_fixed": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/marseille_fixed.json",
+      "input_sha256": "cd241230e59ae91f342b1a46da0944363003e46ee78ec8a39e4860d0ff1f7aa9",
+      "problem_signature": "784b156313c446ebf9bc027edabff95703529e431872b564d157018a28a8918c",
+      "overlaps_sha256": "c89f550c399258672129fa45a9b429e424d204a672bf06c3f81b756ba047244d",
+      "vertex_count": 137,
+      "hyperedge_count": 126,
+      "overlap_count": 2243
+    },
+    "dblp_tor_2020": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/dblp_tor_2020.json",
+      "input_sha256": "e6ca831a5294e1430fd50faf28cd1590f835b50bdece8c91af5c5e1a356a7d5e",
+      "problem_signature": "14d3689bff9561ecd170dbea1830b3364b64c8cd05e43665e84d21be2e07b501",
+      "overlaps_sha256": "e462b61bf5a9eb5bb6866eefd2e31651b25719bba2c8505b5f1c95337e5e2ef0",
+      "vertex_count": 527,
+      "hyperedge_count": 232,
+      "overlap_count": 28
+    },
+    "dblp_thms_2023": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/dblp_thms_2023.json",
+      "input_sha256": "4ecc31a0b8ff62b8f7ead894b896d4e3a4283054f24f2cd56db9f5edef84e4ba",
+      "problem_signature": "c3077923c52f3a6c2a2a075d2000ddcbc7f370d9ec6388e7d70f13ab2422505b",
+      "overlaps_sha256": "fc802cce0ba4e07d30593d39b001e808d483e014e78caa09c7fde884c1dbf7ac",
+      "vertex_count": 1754,
+      "hyperedge_count": 635,
+      "overlap_count": 1164
+    },
+    "dblp_tpami_2020": {
+      "group": "public",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami_2020.json",
+      "input_sha256": "9b4a28bcd600b0619ba8b0d9d8a6e536863638e4ff7010c43641fb839fd7a360",
+      "problem_signature": "c28aa45e56de48ba20689c2879950cf7c06b3669e3383dfcf8bfec9515f5d5fe",
+      "overlaps_sha256": "79e267610cd74dcc4170bb343f3f3a2f20ca5f71cf5f00f8443eaf1ac8a16302",
+      "vertex_count": 2054,
+      "hyperedge_count": 947,
+      "overlap_count": 21127
+    },
+    "original": {
+      "group": "legacy",
+      "path": "original.json",
+      "input_sha256": "bc21935cccb75e36b17c92e7164032eed8f278606f5767a14efd9d212c82bd7b",
+      "problem_signature": "24615e48a51043390502ac57c4068c00279a2a05069b364c3660c3bdbf76f11d",
+      "overlaps_sha256": "9c749e83013715d37924554a8be1a53cd65e739d0781674d0880b7ed542e6e76",
+      "vertex_count": 627,
+      "hyperedge_count": 383,
+      "overlap_count": 4431
+    },
+    "dblp_tvcg_c2_repaired": {
+      "group": "c2_repaired",
+      "path": "results/experiments/visnotes_c2_repair_01/cases/dblp_tvcg/repaired_layout.json",
+      "input_sha256": "f0f653c44361044da7be2a20d2542c84b9d02475b17dbcdf873d341f778d9417",
+      "problem_signature": "0ebf64fe3cfefc4e7a4e0ca4ff829fb5264bc905d7ad71867fadb56f67a7b7be",
+      "overlaps_sha256": "4045d4fcef16a93eb7251e100102f45c3cf31061bcdc3743ce5b503a916e78f3",
+      "vertex_count": 1008,
+      "hyperedge_count": 429,
+      "overlap_count": 973
+    },
+    "cleaned_masuta_separated_c2_repaired": {
+      "group": "c2_repaired",
+      "path": "results/experiments/visnotes_c2_repair_01/cases/cleaned_masuta_separated/repaired_layout.json",
+      "input_sha256": "5b917031d5df87ee0b1606db2be500cf7100a7e1554b734077a2330eab76d481",
+      "problem_signature": "d047258f064527bbef8afbe6838265423ae6f29ac8175c7efc953cf9bb34b50f",
+      "overlaps_sha256": "6b722202576080087e44534223eeedc987b3ebeb7388ecf39b3fca87de242579",
+      "vertex_count": 454,
+      "hyperedge_count": 375,
+      "overlap_count": 4320
+    }
+  },
+  "conditions": {
+    "greedy-input": {
+      "name": "greedy-input",
+      "solver": "solve_layers_compact.py",
+      "method": "greedy-input",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": false,
+      "proj_mode": "4dir",
+      "proj_weight": 0.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "greedy-size": {
+      "name": "greedy-size",
+      "solver": "solve_layers_compact.py",
+      "method": "greedy-size",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": false,
+      "proj_mode": "4dir",
+      "proj_weight": 0.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "greedy-degree": {
+      "name": "greedy-degree",
+      "solver": "solve_layers_compact.py",
+      "method": "greedy-degree",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": false,
+      "proj_mode": "4dir",
+      "proj_weight": 0.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "dsatur": {
+      "name": "dsatur",
+      "solver": "solve_layers_compact.py",
+      "method": "dsatur",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": false,
+      "proj_mode": "4dir",
+      "proj_weight": 0.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": false,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "dsatur+free": {
+      "name": "dsatur+free",
+      "solver": "solve_layers_compact.py",
+      "method": "dsatur",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": false,
+      "proj_mode": "4dir",
+      "proj_weight": 0.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": true,
+      "deterministic": true,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "base_3d": {
+      "name": "base_3d",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": true,
+      "proj_mode": "4dir",
+      "proj_weight": 0.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": null,
+      "deterministic": false,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "proj35_4dir_w05": {
+      "name": "proj35_4dir_w05",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": true,
+      "proj_mode": "4dir",
+      "proj_weight": 0.5,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": null,
+      "deterministic": false,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "proj35_4dir_w10": {
+      "name": "proj35_4dir_w10",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": true,
+      "proj_mode": "4dir",
+      "proj_weight": 1.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": null,
+      "deterministic": false,
+      "only_inputs": null,
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "proj35_single_w05": {
+      "name": "proj35_single_w05",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": false,
+      "proj_mode": "single",
+      "proj_weight": 0.5,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": null,
+      "deterministic": false,
+      "only_inputs": [
+        "dblp_tvcg",
+        "cleaned_masuta_separated",
+        "organ_hematolymphoid",
+        "organ_urologic",
+        "organ_gynecologic",
+        "dblp_thms_2023",
+        "dblp_tpami_2020"
+      ],
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "no_shift": {
+      "name": "no_shift",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": true,
+      "proj_mode": "4dir",
+      "proj_weight": 1.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": null,
+      "deterministic": false,
+      "only_inputs": [
+        "dblp_tvcg",
+        "cleaned_masuta_separated",
+        "organ_urologic",
+        "dblp_thms_2023"
+      ],
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "warm_plus1_per_stage": {
+      "name": "warm_plus1_per_stage",
+      "solver": "solve_layers_compact.py",
+      "method": "anneal",
+      "objective": "hybrid",
+      "alpha": 0.25,
+      "gamma": 0.25,
+      "z_align": true,
+      "proj_mode": "4dir",
+      "proj_weight": 1.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 1,
+      "warm_start_budget_mode": "per-stage",
+      "optimize_free_edges": null,
+      "deterministic": false,
+      "only_inputs": [
+        "dblp_tvcg",
+        "cleaned_masuta_separated",
+        "organ_urologic",
+        "dblp_thms_2023"
+      ],
+      "seeds_override": null,
+      "case_budget_override": null,
+      "internal_budget_override": null
+    },
+    "tree_sa": {
+      "name": "tree_sa",
+      "solver": "solve_layers_tree.py",
+      "method": "anneal",
+      "objective": "squared",
+      "alpha": 1.0,
+      "gamma": 0.0,
+      "z_align": false,
+      "proj_mode": "4dir",
+      "proj_weight": 0.0,
+      "penetration_mode": "inclusive",
+      "moves": [
+        "move",
+        "kempe",
+        "swap",
+        "shift"
+      ],
+      "warm_start_extra_layers": 0,
+      "warm_start_budget_mode": "even",
+      "optimize_free_edges": null,
+      "deterministic": false,
+      "only_inputs": [
+        "dblp_tvcg",
+        "dblp_tor_2020",
+        "organ_urologic"
+      ],
+      "seeds_override": [
+        0,
+        1,
+        2
+      ],
+      "case_budget_override": 36.0,
+      "internal_budget_override": 30.0
+    }
+  },
+  "cases": [
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_single_w05",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_single_w05",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_single_w05",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_single_w05",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "proj35_single_w05",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "no_shift",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "no_shift",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "no_shift",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "no_shift",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "no_shift",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "warm_plus1_per_stage",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "warm_plus1_per_stage",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "warm_plus1_per_stage",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "warm_plus1_per_stage",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated",
+      "condition": "warm_plus1_per_stage",
+      "seed": 4
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_single_w05",
+      "seed": 0
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_single_w05",
+      "seed": 1
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_single_w05",
+      "seed": 2
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_single_w05",
+      "seed": 3
+    },
+    {
+      "input": "organ_hematolymphoid",
+      "condition": "proj35_single_w05",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_single_w05",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_single_w05",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_single_w05",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_single_w05",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "proj35_single_w05",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "no_shift",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "no_shift",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "no_shift",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "no_shift",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "no_shift",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "warm_plus1_per_stage",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "warm_plus1_per_stage",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "warm_plus1_per_stage",
+      "seed": 2
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "warm_plus1_per_stage",
+      "seed": 3
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "warm_plus1_per_stage",
+      "seed": 4
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "tree_sa",
+      "seed": 0
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "tree_sa",
+      "seed": 1
+    },
+    {
+      "input": "organ_urologic",
+      "condition": "tree_sa",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_single_w05",
+      "seed": 0
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_single_w05",
+      "seed": 1
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_single_w05",
+      "seed": 2
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_single_w05",
+      "seed": 3
+    },
+    {
+      "input": "organ_gynecologic",
+      "condition": "proj35_single_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_single_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_single_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_single_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_single_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "proj35_single_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "no_shift",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "no_shift",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "no_shift",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "no_shift",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "no_shift",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "warm_plus1_per_stage",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "warm_plus1_per_stage",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "warm_plus1_per_stage",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "warm_plus1_per_stage",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "warm_plus1_per_stage",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "tree_sa",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "tree_sa",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg",
+      "condition": "tree_sa",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "marseille_fixed",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "tree_sa",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "tree_sa",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tor_2020",
+      "condition": "tree_sa",
+      "seed": 2
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_single_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_single_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_single_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_single_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "proj35_single_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "no_shift",
+      "seed": 0
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "no_shift",
+      "seed": 1
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "no_shift",
+      "seed": 2
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "no_shift",
+      "seed": 3
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "no_shift",
+      "seed": 4
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "warm_plus1_per_stage",
+      "seed": 0
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "warm_plus1_per_stage",
+      "seed": 1
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "warm_plus1_per_stage",
+      "seed": 2
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "warm_plus1_per_stage",
+      "seed": 3
+    },
+    {
+      "input": "dblp_thms_2023",
+      "condition": "warm_plus1_per_stage",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_single_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_single_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_single_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_single_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tpami_2020",
+      "condition": "proj35_single_w05",
+      "seed": 4
+    },
+    {
+      "input": "original",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "original",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "original",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "original",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "original",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "original",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "original",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "dblp_tvcg_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "greedy-input",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "greedy-size",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "greedy-degree",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "dsatur",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "dsatur+free",
+      "seed": null
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "base_3d",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "base_3d",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "base_3d",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "base_3d",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "base_3d",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w05",
+      "seed": 4
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 0
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 1
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 2
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 3
+    },
+    {
+      "input": "cleaned_masuta_separated_c2_repaired",
+      "condition": "proj35_4dir_w10",
+      "seed": 4
+    }
+  ],
+  "provenance": {
+    "git_commit": "87a39ab331801aef8904278b594f724d5ab8cd79",
+    "source_sha256": {
+      "experiments/visnotes_final_bench_01/run_experiment.py": "23fc86d1ae08700cf6f5aa68841c984656c3472c099f38145dfa1243eb2a4e4b",
+      "experiments/visnotes_final_bench_01/report_builder.py": "ec47f6e57e5e0ae0b2e57cf1a5ef7658593687395a404b01dcd468ad90bf7ae8",
+      "solve_layers_compact.py": "b6624f1e89015fc4f0fb36c6a4a92ec66b613062b2ba0f7333340ee050d136d2",
+      "solve_layers_tree.py": "25c5fc0317e2cac8d8522118337a69fe656751e0092fafc8f8d14dcd64de3c97",
+      "solve_layers.py": "8909d5eb5b2fe8301f5893b5d960f666ec50f267fa6ca34c2f38482648f1a985",
+      "solve_layers_dsatur_l1.py": "4ff99edf40e396f6039cc4d01d347cfde82e61a81bfb923435ab9a9caad1b5b1",
+      "native/compact_search.cpp": "9b32c9c5be1263b423e605a5306e0bf3953d97a2bd8d2faed599e44f5da0d24c",
+      "native/compact_search.py": "c0be065dfd840a7d678c3caf92ec8c09086f43fe83843a5d60983a1dd4c9ae6c",
+      "experiments/visnotes_metrics.py": "1a862bd1a82ac2068bcfcf7886bab6402efc8da9fdf2ff4c67090efb7fbbf318",
+      "experiments/tree_optimization_comparison_01/review_results.py": "82b6264e19c081a1f4dab48fc9bbac0dcd6ef3847386b68d37f0afabb937ff37",
+      "native/build/compact_search.dll": "033ff2fc36000171b75cca9d140216f0ad4d3531b28c66d6824446980106cb11"
+    },
+    "environment": {
+      "python": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\.venv\\Scripts\\python.exe",
+      "python_version": "3.11.5",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "shapely": "2.1.2",
+      "geos": "3.13.1",
+      "thread_limits": {
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1"
+      }
+    },
+    "command": [
+      "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\.venv\\Scripts\\python.exe",
+      "-B",
+      "experiments/visnotes_final_bench_01/run_experiment.py",
+      "--case-budget",
+      "90",
+      "--total-budget",
+      "3600"
+    ]
+  }
+}

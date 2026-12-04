@@ -235,6 +235,83 @@ class CompactTests(unittest.TestCase):
             self.assertFalse(output.exists())
             self.assertEqual(report.read_bytes(), b"existing report")
 
+    def test_penetration_breakdown_distinguishes_strict_and_boundary_layers(self):
+        data = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 4.0, "y": 0.0},
+                {"id": 2, "x": 4.0, "y": 4.0},
+                {"id": 3, "x": 0.0, "y": 4.0},
+                {"id": 4, "x": 2.0, "y": 2.0},
+                {"id": 5, "x": 1.5, "y": 5.0},
+                {"id": 6, "x": 2.5, "y": 5.0},
+                {"id": 7, "x": 1.0, "y": 1.0},
+            ],
+            "hyperedges": [
+                {"id": 0, "nodes": [0, 1, 2, 3]},
+                {"id": 1, "nodes": [4, 5, 6]},
+                {"id": 2, "nodes": [4, 7]},
+            ],
+        }
+        problem = solver.prepare_problem(data)
+        obj_inc = solver.Objective(problem, solver.Config(gamma=2.0, penetration_mode="inclusive"))
+        obj_str = solver.Objective(problem, solver.Config(gamma=2.0, penetration_mode="strict"))
+        self.assertFalse(solver.ShiftCosts.supported(obj_str, 3))
+
+        # E1=0, E2=2 -> pillar [0,2]. E0=1 is strictly inside; E0=0 or E0=2 is boundary coincidence.
+        strict_layers = np.array([1, 0, 2], dtype=np.int64)
+        self.assertEqual(obj_inc.penetration_breakdown(strict_layers), (1, 1, 0))
+        self.assertEqual(obj_str.penetration_count(strict_layers), 1)
+        self.assertEqual(obj_str.strict_penetration_count(strict_layers), 1)
+        self.assertEqual(obj_str.boundary_coincidence_count(strict_layers), 0)
+
+        boundary_layers = np.array([0, 0, 2], dtype=np.int64)
+        self.assertEqual(obj_inc.penetration_breakdown(boundary_layers), (1, 0, 1))
+        self.assertAlmostEqual(obj_inc.value(boundary_layers) - obj_str.value(boundary_layers), 2.0)
+
+        # Verify coordinate_deltas match full value for strict penetration mode.
+        targets = np.arange(3, dtype=np.int64)
+        base_str = obj_str.value(strict_layers)
+        deltas = obj_str.coordinate_deltas(strict_layers, 2, targets)
+        for idx, t in enumerate(targets):
+            cand = strict_layers.copy()
+            cand[2] = t
+            self.assertAlmostEqual(deltas[idx], obj_str.value(cand) - base_str)
+
+    def test_proj35_4dir_config_deltas_z_symmetry_and_cli(self):
+        data = shared_vertex_path()
+        problem = solver.prepare_problem(data)
+        cfg = solver.Config(gamma=0.25, proj_weight=0.5, proj_mode="4dir")
+        obj = solver.Objective(problem, cfg, proj_cap=4)
+        self.assertFalse(solver.ShiftCosts.supported(obj, 4))
+        self.assertTrue(cfg.should_z_align(10))
+        self.assertFalse(solver.Config(proj_weight=0.5, proj_mode="single").should_z_align(10))
+
+        layers = np.array([0, 1, 0, 1], dtype=np.int64)
+        inv = 1 - layers
+        self.assertAlmostEqual(obj.value(layers), obj.value(inv))
+
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            src, out_p, rep_p = (folder / n for n in ("in.json", "out.json", "rep.json"))
+            src.write_text(json.dumps(data), encoding="utf-8")
+            argv = [
+                str(src), str(out_p), "--report", str(rep_p),
+                "--proj-weight", "0.5", "--proj-mode", "4dir",
+                "--penetration-mode", "strict",
+                "--max-iterations", "40", "--seed", "0",
+            ]
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                rc = solver.main(argv)
+            self.assertEqual(rc, 0)
+            rep = json.loads(rep_p.read_text(encoding="utf-8"))
+            self.assertEqual(rep["settings"]["proj_weight"], 0.5)
+            self.assertEqual(rep["settings"]["proj_mode"], "4dir")
+            self.assertEqual(rep["settings"]["penetration_mode"], "strict")
+            self.assertIn("proj35_4dir_mean_fp", rep["metrics"])
+            self.assertIn("strict_interior_penetration_count", rep["metrics"])
+            self.assertIn("boundary_layer_coincidence_count", rep["metrics"])
+
 
 if __name__ == "__main__":
     unittest.main()
