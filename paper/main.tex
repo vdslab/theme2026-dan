@@ -1,0 +1,70 @@
+\documentclass[review]{vgtc}
+
+\graphicspath{{figures/}{./}}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{times}
+\renewcommand*\ttdefault{txtt}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{mathptmx}
+
+\setlist{nosep, leftmargin=*}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\dbltopfraction}{0.85}
+\renewcommand{\textfraction}{0.10}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+
+\onlineid{0}
+\vgtccategory{Research}
+\vgtcinsertpkg
+
+\title{Layering Sets in Space: Preserving 2D Mental Maps for Overlapping Hypergraphs via 2.5D Parallel Planes}
+
+\author{Anonymous Authors}
+\shortauthor{Anonymous Authors}
+
+\teaser{
+  \centering
+  \includegraphics[width=0.91\linewidth]{fig1_teaser_1hop}
+  \caption{Preserving the input 2D mental map of overlapping polygon hypergraphs via 2.5D layering and 1-hop Focus+Context on \textsc{DBLP TVCG} ($|V|{=}1{,}008$, $|E|{=}429$, $K{=}10$). (a)~Planar 2D polygons obscure memberships around hub $V_{103}$ (12 focus + 75 context edges). (b)~Greedy first-fit scatters $V_{103}$ across span $9$ ($L_0$--$L_9$). (c)~Our 4-azimuth solver (\texttt{proj35\_4dir}) compresses $V_{103}$ to span $4$ ($L_1$--$L_5$, $-55.6\%$), cuts global pillar length $B$ by $42.9\%$ ($704{\to}402$) and penetrations $P(z)$ by $76.5\%$ ($81{\to}19$), and preserves exact 2D coordinates.}
+  \label{fig:teaser}
+}
+
+\abstract{
+Polygon-based hypergraph visualizations depict $n$-ary sets as closed hulls in 2D, yet dense overlaps obscure memberships when vertex coordinates carry domain meaning. We present a 2.5D parallel-plane framework preserving 100\% of input vertices, memberships, and 2D coordinates while resolving all area-overlapping polygons across integer $Z$-layers. First, we minimize vertical pillar length $B$, a degree-weighted quadratic energy $F_{\mathrm{scaled}}$ justified by a vertex-span sandwich bound, non-member pillar penetrations $P(z)$, and a 4-azimuth oblique false-crossing penalty $\bar{C}_{\mathrm{fp,4dir}}$ eliminating single-viewpoint bias. A C++17 CSR simulated annealing solver with \texttt{STRtree} indexing runs in $<1\text{s}$ up to 635 edges, while an enhanced clique-cut MILP certifies optimality gaps of $1.52\%$--$30.00\%$ ($E{=}24$--$126$, down from $97\%$--$100\%$). Second, we quantify an \emph{XY--Z paradox}---where 2D regularization doubles layers ($K{:}~39{\to}76$)---and resolve it via a three-constraint local XY repair with zero overlap/layer changes or worsened faces. Third, a global-$Z$ WebGL 1-hop Focus+Context viewer preserves $100\%$ context-$Z$ consistency across hub switches (vs.\ $43.8\%$--$76.6\%$ for local re-layout). Across 344 runs on 10 benchmarks, \texttt{proj35\_4dir} cuts worst-direction false crossings by $10.0\%$ over viewpoint-blind 3D search.
+}
+
+\keywords{Hypergraph visualization, 2.5D layered layouts, graph coloring, mixed-integer linear programming, mental map preservation.}
+
+\begin{document}
+
+\firstsection{Introduction}
+\maketitle
+
+\input{sections/sec1_intro}
+\input{sections/sec2_related}
+\input{sections/sec3_layer_opt}
+\input{sections/sec4_xy_repair}
+\input{sections/sec5_eval}
+\input{sections/sec6_conclusion}
+
+\section*{Supplemental Materials}
+A 1-minute supplemental video shows interactive WebGL Focus+Context exploration across all four azimuths and benchmarks; code and data are prepared for release upon acceptance.
+
+\acknowledgments{Omitted for double-blind review.}
+
+\bibliographystyle{abbrv-doi-hyperref-narrow}
+\bibliography{references}
+
+\end{document}

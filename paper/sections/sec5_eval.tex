@@ -1,0 +1,60 @@
+\section{Interactive Viewer and Evaluation}
+\label{sec:eval}
+
+\subsection{XY-Preserving 2.5D Viewer and 1-Hop Mental Map}
+To enable interactive inspection without cloud dependencies, we built an offline Three.js (\texttt{r180}) WebGL viewer with synchronized side-by-side comparison (\texttt{A/B}), adjustable $Z$-spacing and layer-range sliders, X-ray transparency, 2.5D cues (ground footprints and vertical drop lines), a linked 2D minimap, and deterministic 1-hop \emph{Focus+Context} extraction. Selecting a vertex $v$ highlights its incident focus edges in an Okabe--Ito palette, extracts context polygons intersecting the padded focus box ($\text{pad}{=}0.02\times \text{XY span}$), and renders $v$'s pillar with white-rimmed sockets (\cref{fig:teaser}c, \cref{fig:viewer_case}a).
+
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=0.87\textwidth]{fig4_viewer_case_study}
+  \caption{WebGL Focus+Context case study and hub-switching mental map evaluation. (a)~Three.js stages on \textsc{Masuta-Sep} $V_{90}$ ($29$ focus $+ 296$ context edges): \texttt{greedy-input} ($K{=}45$, span $40$) vs.\ \texttt{proj35\_4dir\_w10} ($K{=}40$, span $25$). (b)~Global-$Z$ assignment preserves $100\%$ of shared context $Z$-layers across hub switches, whereas independent 1-hop \texttt{DSatur} drops exact match to $43.8\%$ (\textsc{DBLP TVCG}, $\max|\Delta z|{=}5$) and $76.6\%$ (\textsc{Masuta-Sep}, $\max|\Delta z|{=}34$). (c)~1-hop costs vs.\ \texttt{greedy-input} ($100\%$): \texttt{4-Dir} keeps $0$ focus FP while cutting $P(z)$ by $75.0\%$ ($V_{103}$) and $39.9\%$ ($V_{90}$).}
+  \label{fig:viewer_case}
+\end{figure*}
+
+Even 1-hop subgraphs remain highly entangled: $V_{103}$ in \textsc{DBLP TVCG} extracts $87$ edges with local $\chi{=}10$, and $V_{90}$ in \textsc{Masuta-Sep} extracts $325$ edges with local $\omega{=}39, K{=}40$ (\cref{fig:viewer_case}a). Evaluating pairwise transitions across $6$ \textsc{DBLP TVCG} hubs ($15$ pairs) and $5$ \textsc{Masuta-Sep} hubs ($10$ pairs) shows why global $Z$-sharing is vital (\cref{fig:viewer_case}b): independent 1-hop \texttt{DSatur} re-coloring never reduces $K$ on \textsc{Masuta-Sep} ($5/5$ hubs stay at $K{=}40$), yet causes shared context edges to jump by up to $34$ layers ($\max|\Delta z|{=}34$, exact $Z$-match $76.62\%$; and $43.75\%$ exact match / $74.98\%$ pairwise order match on \textsc{DBLP TVCG}). Keeping global $Z$-layers fixed while extracting 1-hop context in XY yields $100\%$ context-$Z$ consistency, $0$ focus FP, and sharp 1-hop cuts in $P(z)$ ($24{\to}6$ on $V_{103}$; $2{,}143{\to}1{,}289$ on $V_{90}$) and \texttt{max\_dir} FP ($204{\to}183$ and $1{,}279{\to}1{,}194$; \cref{fig:viewer_case}c).
+
+\subsection{Cross-Benchmark Evaluation, MILP Bounds, and Scaling}
+\textbf{Benchmarks and Protocol.}
+We evaluated $344$ single-threaded runs across $10$ primary datasets (plus legacy and C2-repaired inputs): the \textsc{Masuta-Sep} panel ($V{=}454, E{=}375$) and organ subgraphs (\textsc{Hema} $E{=}24$, \textsc{Uro} $E{=}31$, \textsc{Gyn} $E{=}41$); three prior fixed-XY sets (\textsc{DBLP TVCG} $E{=}429$, \textsc{DBLP TPAMI} $E{=}126$, \textsc{Marseille} $E{=}126$); and three frozen HGPolyVis benchmarks~\cite{Oliver2024Hypergraph} (\textsc{IEEE TOR} $E{=}232$, \textsc{IEEE THMS} $E{=}635$, \textsc{IEEE TPAMI-20} $E{=}947$, $|C|{=}21{,}127$). We compare deterministic baselines (\texttt{greedy-input/size/degree}, \texttt{dsatur}, \texttt{dsatur+free}), \texttt{tree\_sa}, and 5-seed runs of \texttt{base\_3d} ($\lambda{=}0$), \texttt{proj35\_single} ($w{=}0.5$, $45^\circ$ only), and \texttt{proj35\_4dir} ($w{=}0.5, 1.0$) at $20{,}000$ SA iterations ($\le 90\text{s}$ cap). All $344/344$ solutions passed independent \texttt{STRtree} verification ($0$ overlap/order violations).
+
+\begin{table*}[tb]
+  \caption{Cross-benchmark comparison (5-seed medians for SA; single run for deterministic baselines). Mean-FP and Max-FP report 4-azimuth ($35^\circ$) false crossings; TP reports true shared-vertex crossings. Search time $t_{\mathrm{s}}$ excludes one-time preprocessing.}
+  \label{tab:benchmark}
+  \scriptsize
+  \centering
+  \renewcommand{\arraystretch}{1.02}
+  \setlength{\tabcolsep}{2.2pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{@{}l rrr | rrr | rrr | rrrrrr | rrrrrrr@{}}
+    \toprule
+    & & & & \multicolumn{3}{c|}{\textbf{Greedy-In}} & \multicolumn{3}{c|}{\textbf{DSatur}} & \multicolumn{6}{c|}{\textbf{Base 3D ($\lambda{=}0$)}} & \multicolumn{7}{c}{\textbf{4-Dir ($w{=}1.0$, Ours)}} \\
+    \textbf{Dataset} & $V$ & $E$ & $|C|$ & $K$ & $B$ & \shortstack{Max\\FP} & $K$ & $B$ & \shortstack{Max\\FP} & $K$ & $B$ & $P$ & TP & \shortstack{Mean\\FP} & \shortstack{Max\\FP} & $K$ & $B$ & $P$ & TP & \shortstack{Mean\\FP} & \shortstack{Max\\FP} & $t_{\mathrm{s}}$(s) \\
+    \midrule
+    \textsc{Hema} & 22 & 24 & 107 & 10 & 116 & 9 & 10 & 117 & 8 & 10 & 80 & 2 & 107.5 & 7.8 & 10 & 10 & 80 & 2 & 108.0 & 7.5 & \textbf{9} & 0.05 \\
+    \textsc{Uro} & 57 & 31 & 165 & 10 & 249 & 51 & 10 & 221 & 47 & 10 & 169 & 13 & 126.0 & 42.5 & 49 & 10 & \textbf{166} & 13 & 126.0 & \textbf{41.3} & 49 & 0.07 \\
+    \textsc{Gyn} & 57 & 41 & 272 & 16 & 495 & 72 & 14 & 361 & 71 & 14 & 251 & 13 & 193.8 & 43.0 & 53 & 14 & \textbf{247} & 14 & 194.2 & \textbf{41.8} & 55 & 0.08 \\
+    \textsc{Masuta-Sep} & 454 & 375 & 4,320 & 45 & 9,180 & 1,301 & 40 & 9,142 & 1,329 & 40 & 5,404 & 1,371 & 889.8 & 1,173.8 & 1,337 & 40 & \textbf{5,350} & \textbf{1,321} & 893.8 & \textbf{1,107.8} & \textbf{1,244} & 0.86 \\
+    \midrule
+    \textsc{DBLP TPAMI} & 314 & 126 & 16 & 3 & 23 & 0 & 3 & 26 & 0 & 3 & 20 & 0 & 19.5 & 0.0 & 0 & 3 & 20 & 0 & 19.5 & 0.0 & 0 & 0.08 \\
+    \textsc{Marseille} & 137 & 126 & 2,243 & 36 & 1,041 & 946 & 34 & 989 & 955 & 34 & 331 & 0 & 271.2 & 649.8 & 762 & 34 & 364 & 0 & 273.0 & \textbf{581.0} & \textbf{636} & 0.13 \\
+    \textsc{DBLP TVCG} & 1,008 & 429 & 973 & 10 & 704 & 742 & 10 & 675 & 717 & 10 & 386 & 19 & 434.5 & 679.0 & 720 & 10 & 402 & 19 & 437.0 & \textbf{604.0} & \textbf{629} & 0.25 \\
+    \textsc{IEEE TOR} & 527 & 232 & 28 & 3 & 67 & 3 & 3 & 69 & 4 & 3 & 57 & 0 & 30.5 & 2.5 & 5 & 3 & 57 & 0 & 30.8 & \textbf{1.8} & \textbf{3} & 0.10 \\
+    \textsc{IEEE THMS} & 1,754 & 635 & 1,164 & 17 & 1,006 & 488 & 17 & 957 & 530 & 17 & 644 & 14 & 98.2 & 481.0 & 574 & 17 & 678 & \textbf{11} & 93.0 & \textbf{376.8} & \textbf{450} & 0.40 \\
+    \textsc{IEEE TPAMI-20} & 2,054 & 947 & 21,127 & 58 & 7,345 & 13,238 & 46 & 7,646 & 14,555 & 46 & 4,511 & 1,097 & 951.8 & 12,490.5 & 13,390 & 46 & 4,563 & \textbf{978} & 1,002.8 & \textbf{11,079.0} & \textbf{11,866} & 10.09 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=0.83\textwidth]{fig5_eval_milp_strtree}
+  \caption{Cross-benchmark evaluation. (a)~Across non-trivial runs ($\mathrm{Base\ 3D\ Mean\text{-}FP}{\ge}5.0$), \texttt{4-Dir} ($w{=}1.0$) lowers 4-azimuth mean FP to $0.92{\times}$ ($0.9158{\times}$, $-8.4\%$) and \texttt{max\_dir} FP to $0.90{\times}$ ($0.9000{\times}$, $-10.0\%$). (b)~Enhanced CGL + clique-cut MILP cuts certified gaps from $97.0\%$--$100.0\%$ to $1.5\%$--$30.0\%$. (c)~\texttt{STRtree} speeds up overlap extraction by $2.38{\times}$--$6.59{\times}$.}
+  \label{fig:eval_scaling}
+\end{figure*}
+
+\textbf{3D Quality \& 4-Azimuth False-Crossing Reduction.}
+\Cref{tab:benchmark} and \cref{fig:eval_scaling}a show that \texttt{base\_3d} cuts $B$ by $35.7\%$--$66.5\%$ and $P(z)$ by $50.0\%$--$80.8\%$ over \texttt{greedy-input} while matching $\omega(C)$ layers; \texttt{tree\_sa} is $120{\times}$ slower ($29.8\text{s}$ vs.\ $0.25\text{s}$ on \textsc{DBLP TVCG}) with higher $K$ ($14$ vs.\ $10$). Yet \texttt{base\_3d} ignores oblique projections, even raising \texttt{MaxFP} on \textsc{Masuta-Sep} ($1{,}301{\to}1{,}337$). Adding $\bar{C}_{\mathrm{fp,4dir}}$ (\texttt{4-Dir}, $w{=}1.0$) lowers \texttt{MeanFP} to $0.9158{\times}$ ($-8.4\%$) and \texttt{MaxFP} to $0.9000{\times}$ ($-10.0\%$) across all non-trivial runs ($0.9190{\times} / 0.8931{\times}$ on the 8 primary sets), cutting \texttt{MaxFP} by $21.6\%$ on \textsc{IEEE THMS}, $16.5\%$ on \textsc{Marseille}, $12.6\%$ on \textsc{DBLP TVCG}, $11.4\%$ on \textsc{IEEE TPAMI-20} (also cutting $P$ $1{,}097{\to}978$), and $7.0\%$ on \textsc{Masuta-Sep}. Single-azimuth optimization (\texttt{proj35\_single}) degrades \texttt{MaxFP} to $1.0153{\times}$ ($14{,}885$ on \textsc{IEEE TPAMI-20}, $737$ on \textsc{DBLP TVCG}; \cref{fig:viewpoint_4dir}b). Disabling \texttt{shift} moves or adding a $K{+}1$ warm-start gives comparable FP ($600.0$--$605.3$ on \textsc{DBLP TVCG}), whereas \texttt{4-Dir} keeps $K{=}\text{DSatur}$ in $0.05$--$0.86\text{s}$ up to $E{=}635$ ($10.09\text{s}$ at $E{=}947$).
+
+\textbf{MILP Bounds and \texttt{STRtree} Scaling.}
+\Cref{fig:eval_scaling}b confirms our enhanced HiGHS MILP: on $E{=}4,5,6$ instances with $\bar{C}_{\mathrm{fp,4dir}}$, it reaches $0.00\%$ exact optimality in $0.01$--$0.09\text{s}$. On real benchmarks, legacy EXT collapsed to near-zero root LP bounds ($0.000$--$0.003$, gaps $97.01\%$--$100.00\%$), whereas our CGL + clique-cut MILP lifts root LP bounds to $78.73$ (\textsc{Hema}), $132.03$ (\textsc{Uro}), $214.25$ (\textsc{Gyn}), and $22.29$ (\textsc{DBLP TPAMI}), certifying gaps vs.\ SA of $17.21\%$, $30.00\%$, $27.76\%$, and $1.52\%$ ($19.03\%$, $29.36\%$, and $1.58\%$ with $\delta_{ij,d}$ 4-azimuth terms). Finally, \cref{fig:eval_scaling}c shows \texttt{STRtree} accelerates overlap extraction by $2.38{\times}$ on \textsc{IEEE TOR} ($0.094\text{s}{\to}0.039\text{s}$), $6.59{\times}$ on \textsc{IEEE THMS} ($1.247\text{s}{\to}0.189\text{s}$), and $2.78{\times}$ on \textsc{IEEE TPAMI-20} ($4.201\text{s}{\to}1.514\text{s}$).

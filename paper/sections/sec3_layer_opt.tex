@@ -1,0 +1,55 @@
+\section{Multi-Objective Layer Optimization and MILP}
+\label{sec:layer_opt}
+
+Let $H=(V,E)$ be a hypergraph where each hyperedge $e_i \in E$ has member set $V_i \subseteq V$ and a fixed 2D simple polygon $P_i$ formed by its input vertex coordinates $(x_v,y_v)_{v \in V_i}$ (for $|V_i|\ge 3$). Two hyperedges $(i,j)$ conflict if their 2D interiors intersect with area $\operatorname{area}(P_i \cap P_j) > 10^{-9}$, defining the undirected overlap graph $C=(E,E(C))$ (boundary-touching polygons may share a plane). Given a layer budget $K \ge \chi(C)$, we seek an assignment $z \in \{0,\dots,K-1\}^{|E|}$ satisfying proper coloring $z_i \ne z_j$ for all $(i,j) \in E(C)$ that minimizes:
+\begin{equation}
+  J(z) = B(z) + \alpha F_{\mathrm{scaled}}(z) + \gamma P(z) + \lambda \bar{C}_{\mathrm{fp,4dir}}(z),
+  \label{eq:objective}
+\end{equation}
+with default weights $\alpha = 0.25$, $\gamma = 0.25$, and $\lambda = 1.0$.
+
+\subsection{3D Structural Terms and Span Sandwich Bound}
+\textbf{Pillar Length and Quadratic Cohesion.}
+For each vertex $v \in V$ with incident edge set $I(v) = \{i \mid v \in V_i\}$ and degree $d_v = |I(v)| \ge 1$, its vertical pillar spans $s_v(z) = M_v - m_v$ where $m_v = \min_{i\in I(v)} z_i$ and $M_v = \max_{i\in I(v)} z_i$ ($s_v{=}0$ if $d_v{\le}1$). The total pillar length is $B(z) = \sum_{v \in V} s_v(z)$. Minimizing $B(z)$ alone suffers from flat plateaus: shifting an interior incident edge strictly inside $(m_v, M_v)$ incurs $\Delta B = 0$, and hubs with high $d_v$ carry the same unit weight as degree-2 vertices. Let $W_{ij} = |V_i \cap V_j|$ and $a_{ij} = W_{ij} + \varepsilon$ ($\varepsilon = 10^{-5}$ for $i\ne j$). The scaled quadratic energy is
+\begin{equation}
+  F_{\mathrm{scaled}}(z) = 2\sigma \sum_{i<j} a_{ij}(z_i - z_j)^2, \quad \sigma = \left(\max_{i,j}|L_{ij}|\right)^{-1},
+\end{equation}
+where $L = \operatorname{diag}(A\mathbf{1}) - A$ is the weighted Laplacian. Writing $F_{\mathrm{shared}}(z) = \sum_{i<j} W_{ij}(z_i - z_j)^2 = \sum_v d_v \sum_{i\in I(v)} (z_i - \mu_v)^2$ with mean $\mu_v$ yields an exact algebraic sandwich bound:
+\begin{equation}
+  \frac{1}{2}\sum_{v} d_v s_v(z)^2 \le F_{\mathrm{shared}}(z) \le \frac{1}{4}\sum_{v} d_v^2 s_v(z)^2,
+  \label{eq:sandwich}
+\end{equation}
+since $(m_v{-}\mu_v)^2+(M_v{-}\mu_v)^2 \ge s_v^2/2$ and the variance of values in $[m_v,M_v]$ is bounded by $(M_v{-}\mu_v)(\mu_v{-}m_v) \le s_v^2/4$. Thus $F_{\mathrm{scaled}}$ breaks interior plateaus and scales penalties super-linearly with vertex degree $d_v$, protecting hub spans.
+
+\textbf{Non-Member Pillar Penetration $P(z)$.}
+Even with compact pillars, a vertical pillar at $(x_v,y_v)$ visually pierces a non-member polygon $P_f$ ($f \notin I(v)$) whenever $(x_v,y_v) \in \operatorname{int}(P_f)$ and $z_f$ lies on the pillar interval. Using an \texttt{STRtree} index, we pre-extract $N(v) = \{f \notin I(v) \mid (x_v,y_v) \in \operatorname{int}(P_f)\}$ and separate strict internal penetrations $P_{\mathrm{strict}}(z) = \sum_v |\{f \in N(v) : m_v < z_f < M_v\}|$ from boundary-layer coincidences $P_{\mathrm{bnd}}(z) = \sum_v |\{f \in N(v) : m_v{<}M_v,\; z_f \in \{m_v,M_v\}\}|$, optimizing their inclusive sum $P(z) = P_{\mathrm{strict}} + P_{\mathrm{bnd}}$.
+
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=0.87\textwidth]{fig2_viewpoint_4dir}
+  \caption{Four-azimuth symmetry and ablation on \textsc{DBLP TVCG} and \textsc{Masuta} (5-seed medians). (a)~At $35^\circ$ elevation, $(45^\circ,225^\circ)$ and $(135^\circ,315^\circ)$ form $180^\circ$ reflection pairs, so $\bar{C}_{\mathrm{fp,4dir}}$ depends only on $|z_i{-}z_j|$ and preserves $Z$-inversion invariance. (b)~Single-view ($45^\circ$) optimization lowers $45^\circ$ FP ($661{\to}521$) but spikes $225^\circ$ ($737$). (c)~On \textsc{Masuta}, \texttt{4-Dir} ($w{=}1.0$) cuts worst-direction crossings (\texttt{max\_dir}, circled) across all views.}
+  \label{fig:viewpoint_4dir}
+\end{figure*}
+
+\subsection{4-Azimuth Symmetric Oblique Penalty and C++ Solver}
+When viewed from an oblique camera at elevation $\phi{=}35^\circ$ and azimuth $\theta$, a plane at layer $z_i$ undergoes an orthographic screen shift proportional to $z_i(\cos\phi/100)$ along the projected depth axis. Two polygons $P_i, P_j$ that are disjoint in 2D or separated in $Z$ can overlap in screen space, creating \emph{projected crossings}. Critically, we distinguish \textbf{true crossings (TP)} between hyperedges that share vertices ($W_{ij}{\ge}1$) from \textbf{false crossings (FP)} between non-sharing hyperedges ($W_{ij}{=}0$), which induce spurious visual association.
+
+For each non-sharing polygon pair $(i,j)$ with $W_{ij}{=}0$, let $\chi_\theta(i,j, z_i{-}z_j) \in \{0,1\}$ indicate whether the $35^\circ$-oblique projections of $P_i$ and $P_j$ intersect with area $>10^{-12}$ from azimuth $\theta$. We define the 4-azimuth mean FP penalty across $\Theta=\{45^\circ,135^\circ,225^\circ,315^\circ\}$:
+\begin{equation}
+  \bar{C}_{\mathrm{fp,4dir}}(z) = \frac{1}{4}\sum_{\theta\in\Theta}\sum_{\substack{i<j \\ W_{ij}=0}} \chi_\theta(i,j, z_i - z_j).
+  \label{eq:proj4}
+\end{equation}
+As illustrated in \cref{fig:viewpoint_4dir}a, opposite azimuths satisfy $\chi_{\theta+180^\circ}(i,j,\Delta z) = \chi_\theta(i,j,-\Delta z)$. Folding $(45^\circ,225^\circ)$ and $(135^\circ,315^\circ)$ yields an integer table $T_{ij}[|z_i{-}z_j|] \in \{0,\dots,4\}$ indexed strictly by $d = |z_i{-}z_j| \in \{0,\dots,K-1\}$. This halves table memory, eliminates $Z$-inversion asymmetry ($z \mapsto K{-}1{-}z$), and avoids the single-azimuth overfitting visible in \cref{fig:viewpoint_4dir}b.
+
+\textbf{C++17 CSR Incremental Search and \texttt{STRtree} Pre-Filtering.}
+To scale to hundreds of polygons, we pre-filter candidate non-sharing pairs using Shapely's \texttt{STRtree} with screen-space bounding boxes expanded by the maximum shift $(K{-}1)\cos(35^\circ)/100$, evaluate polygon intersections in native C++ (falling back to Shapely only near degenerate tolerances), and store active conflict rows ($T_{ij} \not\equiv 0$) in a CSR adjacency list per hyperedge. During SA (\texttt{move}, \texttt{kempe}-chain, \texttt{swap}, and free-component \texttt{shift} moves, initialized via \texttt{DSatur}~\cite{Brelaz1979DSATUR} at $K{=}\text{DSatur}$), moving edge $u$ updates $\bar{C}_{\mathrm{fp,4dir}}$ in $O(\deg_{\mathrm{non}}(u))$ table lookups rather than scanning all $\binom{|E|}{2}$ pairs.
+
+\subsection{Enhanced MILP Lower-Bound Formulation}
+Our previous MILP baseline used assignment variables $x_{ik}\in\{0,1\}$ with $z_i = \sum_k k x_{ik}$ and big-$M$ span constraints, collapsing the root LP bound to ${\approx}0$ (via $x_{ik}{=}1/K$) and leaving gaps of $97\%$--$100\%$. We redesign the exact MILP (\texttt{visnotes\_exact}) around five tightenings:
+\begin{enumerate}
+  \item \textbf{Cumulative Order Variables (\texttt{CGL})~\cite{Jabrayilov2016Coloring}.} Binary variables $u_{ik} = \mathbb{I}[z_i \ge k]$ ($1{\le}k{\le}K{-}1$) with $u_{i,k+1} \le u_{ik}$ imply $x_{ik} = u_{i,k-1}-u_{ik}$ and $z_i = \sum_k u_{ik}$.
+  \item \textbf{Maximal-Clique Coloring \& Quadratic Cuts.} Using Bron--Kerbosch maximal cliques $Q \subseteq C$ ($|Q|{=}q$), we replace pairwise overlap rows with $\sum_{i\in Q} x_{ik} \le 1$ ($=1$ if $q{=}K$). For $F_{\mathrm{scaled}}$, continuous variables $q_{ij} \ge (z_i{-}z_j)^2$ (epigraph tangents) enforce $q_{ij} \ge 1$ for $(i,j)\in E(C)$ and the exact minimum 2-sum clique cut $\sum_{\{i,j\}\subseteq Q} q_{ij} \ge \frac{q^2(q^2-1)}{12}$ (plus its Fiedler-eigenvalue weighted counterpart $\sum_{\{i,j\}\subseteq Q} a_{ij}q_{ij} \ge \lambda_2(L_Q)\frac{q^2(q^2-1)}{12}$).
+  \item \textbf{Vertex-Clique Span \& Sandwich Cuts.} For each vertex $v$ with induced clique number $q_v = \omega(C[I(v)])$, we track cumulative interval bounds $l_{vk} \le u_{ik} \le u_{vk}$ ($i{\in}I(v)$), enforce $s_v = \sum_k(u_{vk}-l_{vk}) \ge q_v - 1$ and $l_{vk} \le u_{v,k+q_v-1}$, and link $s_v^2$ to $\sum_{\{i,j\}\subseteq I(v)} q_{ij} \ge \frac{d_v}{2}s_v^2$ from \cref{eq:sandwich}.
+  \item \textbf{Linearized $P(z)$ and Distance-Binary $\bar{C}_{\mathrm{fp,4dir}}$.} Inclusive and strict penetrations are linearized directly from $(x_{fk}, l_{vk}, u_{vk})$. For small graphs, exact distance indicators $\delta_{ij,d} \in [0,1]$ constrained by $\delta_{ij,d} \ge x_{ik} + x_{j,k\pm d} - 1$ linearize $\bar{C}_{\mathrm{fp,4dir}}$ exactly.
+  \item \textbf{$Z$-Inversion Symmetry Breaking.} Fixing the highest-degree edge $e_0$ in the largest clique to $z_{e_0} \le \lfloor(K{-}1)/2\rfloor$ halves the symmetric search tree without altering $B$, $F_{\mathrm{scaled}}$, $P(z)$, or $\bar{C}_{\mathrm{fp,4dir}}$.
+\end{enumerate}

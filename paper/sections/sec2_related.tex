@@ -1,0 +1,49 @@
+\begin{table*}[tb]
+  \caption{Design positioning across four related research areas. Our framework combines 100\% XY and membership preservation, viewpoint-symmetric 2.5D layer optimization, certified MILP lower bounds, and overlap-invariant 2D polygon repair.}
+  \label{tab:related_matrix}
+  \scriptsize
+  \centering
+  \renewcommand{\arraystretch}{1.03}
+  \begin{tabularx}{\textwidth}{@{}p{2.05cm}p{3.15cm}p{5.35cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Research Axis} & \textbf{Key Prior Works} & \textbf{Underlying Assumptions / Limitations} & \textbf{Our Position (C1--C3)} \\
+    \midrule
+    Set \& Hypergraph Visualization &
+    Oliver~\cite{Oliver2024Hypergraph,Oliver2025Minimal}, PAOH~\cite{Valdivia2021PAOH}, Hyper-Matrix~\cite{Fischer2021HyperMatrix}, UpSet~\cite{Lex2014UpSet}, Gisolf~\cite{Gisolf2026Hypergraph}, Evans~\cite{Evans2019Coplanar}, MetroSets~\cite{Jacobsen2021MetroSets}, Dobler~\cite{Dobler2026PointLine} &
+    Simplification~\cite{Oliver2024Hypergraph,Oliver2025Minimal} merges elements; matrix/timeline layouts~\cite{Valdivia2021PAOH,Fischer2021HyperMatrix,Lex2014UpSet} discard input XY; 3D contact polygons~\cite{Evans2019Coplanar} force coplanarity for $|V_i{\cap}V_j|\ge 3$. &
+    \textbf{100\% input XY \& membership preservation.} Avoids 3D coplanarity via 2.5D planes; complementary to simplification. \\
+    \addlinespace[1.5pt]
+    2.5D Multi-Layer Networks &
+    Qu~\cite{Qu2017Layered}, McGee~\cite{McGee2019Multilayer}, Feyer~\cite{Feyer2024MentalMap}, Wang~\cite{Wang2026S3DPerception}, Ware \& Franck~\cite{Ware1996MotionParallax} &
+    Qu~\cite{Qu2017Layered} use greedy first-fit coloring and leave ``good viewpoints'' open; 2.5D/3D studies~\cite{McGee2019Multilayer,Feyer2024MentalMap,Wang2026S3DPerception} note occlusion and navigation effort. &
+    Extends 2.5D layering to polygon hypergraphs; resolves occlusion via \textbf{4-azimuth FP penalty} and \textbf{1-hop Focus+Context}. \\
+    \addlinespace[1.5pt]
+    Layer Assignment, MSCP \& ILP &
+    Sugiyama~\cite{Sugiyama1981Layered}, Network Simplex~\cite{Gansner1993Simplex}, Jabrayilov~\cite{Jabrayilov2016Coloring}, Dobler~\cite{Dobler2025Span}, Fridman~\cite{Fridman2022ILP}, MSCP~\cite{Jin2017MSCP,Wang2013MSCP}, Stratisfimal~\cite{DiBartolomeo2022Stratisfimal} &
+    DAG layering~\cite{Sugiyama1981Layered,Gansner1993Simplex} is totally unimodular ($z_u{-}z_v{\ge}1$); undirected overlap $|z_i{-}z_j|{\ge}1$ is NP-hard coloring~\cite{Jabrayilov2016Coloring} without joint $P(z)$/oblique-FP terms. &
+    \textbf{Coloring-constrained $B{+}\alpha F{+}\gamma P{+}\lambda\bar{C}_{\mathrm{fp,4dir}}$} solved by sub-second C++ CSR SA and \textbf{clique-cut CGL MILP}. \\
+    \addlinespace[1.5pt]
+    2D Polygon Shaping &
+    Qu et al.~\cite{Qu2022Polygon} &
+    Optimizing 2D regularity alone ignores $Z$-layer costs, exploding 0-shared overlaps and doubling $K$ (XY--Z paradox). &
+    Quantifies XY--Z paradox; enforces \textbf{3 hard invariants} ($\Delta C{=}0$, $\Delta K{=}0$, 0 worsened faces, 0 added containments). \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\section{Related Work and Design Rationale}
+\label{sec:related}
+
+We position our design across four bodies of work (\cref{tab:related_matrix}), which jointly dictate an XY-preserving 2.5D parallel-plane architecture.
+
+\textbf{Set and Hypergraph Visualization.}
+Matrix, timeline, and schematic representations—including UpSet~\cite{Lex2014UpSet}, PAOH~\cite{Valdivia2021PAOH}, Hyper-Matrix~\cite{Fischer2021HyperMatrix}, MetroSets~\cite{Jacobsen2021MetroSets}, point-line models~\cite{Dobler2026PointLine}, and topological polygon layouts~\cite{Gisolf2026Hypergraph} (see also~\cite{Alsallakh2016Set})—recompute vertex positions to clarify set structure. When input 2D coordinates are semantically fixed, contour overlays such as Bubble Sets~\cite{Collins2009BubbleSets} and polygon layouts rapidly clutter under high overlap, while Oliver et al.~\cite{Oliver2024Hypergraph,Oliver2025Minimal} and Lee and Ma~\cite{Lee2025HINTs} reduce complexity via simplification or multi-level aggregation. Our work is complementary: we preserve 100\% of vertices, memberships, and input 2D layout by resolving overlaps in $Z$. Crucially, Evans et al.~\cite{Evans2019Coplanar} proved that 3D touching convex polygons cannot embed even small regular hypergraphs because sharing three vertices forces coplanarity; parallel 2.5D planes with vertical pillars bypass this obstruction~\cite{Qu2017Layered}.
+
+\textbf{2.5D Layered Networks and Viewpoint Occlusion.}
+Qu et al.~\cite{Qu2017Layered} layered hypergraphs onto 2.5D parallel planes via greedy first-fit coloring, explicitly flagging the search for ``good viewpoints'' as open (Section~8 of~\cite{Qu2017Layered}). Multilayer surveys~\cite{McGee2019Multilayer} and 2D/2.5D/3D empirical studies~\cite{Feyer2024MentalMap,Wang2026S3DPerception} document perspective occlusion and camera-navigation effort, while Ware and Franck~\cite{Ware1996MotionParallax} established motion parallax benefits across views. We address Qu et al.'s open viewpoint challenge by embedding a reflection-symmetric 4-azimuth oblique penalty directly into layer optimization and pairing global $Z$-layers with 1-hop Focus+Context.
+
+\textbf{Layer Assignment, Coloring, and Exact MILP.}
+Sugiyama DAG layering~\cite{Sugiyama1981Layered} and Network Simplex~\cite{Gansner1993Simplex} rely on directed constraints $z_u - z_v \ge 1$ with totally unimodular matrices, yielding polynomial LP solutions. Conversely, undirected area-overlap constraints $|z_i - z_j| \ge 1$ yield NP-hard graph coloring $\chi(C)$~\cite{Brelaz1979DSATUR,Jabrayilov2016Coloring}. Minimizing pillar spans relates to the Minimum Sum Coloring Problem (MSCP)~\cite{Jin2017MSCP,Wang2013MSCP}, Minimum 2-Sum~\cite{George1997Min2Sum}, and span-constrained ILPs~\cite{Dobler2025Span,Fridman2022ILP}. Following Stratisfimal Layout~\cite{DiBartolomeo2022Stratisfimal}, we combine fast SA search with an enhanced MILP—uniting Jabrayilov et al.'s cumulative ordering (\texttt{CGL})~\cite{Jabrayilov2016Coloring} with maximal-clique quadratic cuts—to certify exact lower bounds.
+
+\textbf{2D Polygon Regularization.}
+Qu et al.~\cite{Qu2022Polygon} improve 2D hull legibility via vertex ordering and regularization. We demonstrate that applying 2D beautification blindly before 2.5D layering induces the \emph{XY--Z paradox}, and propose a strictly overlap-invariant local repair that respects Qu et al.'s neighborhood principles without inflating $K$.
