@@ -71,7 +71,7 @@ CAPTIONS: list[tuple[float, float, str]] = [
     (17.4, 24.8, "Our 4-direction oblique objective cuts worst-case FP (742 to 640) and penetrations by 76.5% (81 to 19)."),
     (25.2, 34.3, "1-hop Focus+Context on V103 shrinks span (9 to 4), cuts penetrations (24 to 6), and reaches focus_fp = 0."),
     (34.5, 41.8, "Switching hubs (V103 to V48) keeps 100% shared-Z consistency vs. 43.75% under independent relayout."),
-    (42.2, 50.8, "On the biological hypergraph (0.858s C++ CSR), V90 span drops 40 to 25 and penetrations drop 2,158 to 1,289."),
+    (42.2, 50.8, "On the biological hypergraph (0.858s C++ CSR), V90 span drops 40 to 25 and penetrations drop 2,143 to 1,289."),
     (51.0, 57.5, "C2 repair guarantees 0/0/0/0 regressions; enhanced MILP cuts certify lower-bound gaps <= 30%."),
     (57.6, 59.8, "100% XY-preserving 2.5D hypergraph layering with balanced 4-azimuth visibility."),
 ]
@@ -552,7 +552,7 @@ def render_shot1_frame(local_idx: int, manifest: dict[str, Any], t_sec: float, p
     draw_pane_headers(
         draw,
         "2D Planar Polygons (z = 0)",
-        "K = 1 plane \u00b7 4,431 overlap pairs",
+        "K = 1 plane \u00b7 973 overlap pairs",
         OKABE_ORANGE,
         "2.5D Layered Parallel Planes (Ours)",
         "K = 10 layers \u00b7 100% XY preserved",
@@ -676,10 +676,10 @@ def render_shot4a_frame(local_idx: int, manifest: dict[str, Any], t_sec: float, 
     draw_pane_headers(
         draw,
         "Baseline: Greedy First-Fit (V90)",
-        "K=45 \u00b7 V90 Span: 40 \u00b7 P: 2,158 \u00b7 max_dir FP: 1,301",
+        "K=45 \u00b7 V90 Span: 40 \u00b7 P: 2,143 \u00b7 max_dir FP: 1,279",
         OKABE_ORANGE,
         "Ours: 4-Dir Oblique (V90)",
-        "K=40 \u00b7 V90 Span: 25 (-37.5%) \u00b7 P: 1,289 (-40.3%)",
+        "K=40 \u00b7 V90 Span: 25 (-37.5%) \u00b7 P: 1,289 (-39.9%)",
         OKABE_BLUE,
     )
     draw_caption_bar(draw, t_sec)

@@ -43,14 +43,14 @@
 
 ### Shot 4 (0:42 – 1:00) — Large Biological Hypergraph, C2 Repair & MILP Bounds
 - **Visuals**:
-  - `0:42 – 0:51.0`: Live side-by-side 1-hop Focus+Context on the large biological hypergraph **Masuta-Sep** (`454` vertices, `375` hyperedges, hub `V90` with `29` focus edges + `296` context edges): `greedy-input` vs. `proj35_4dir_w10` (`0.858 s` median C++ CSR + `STRtree` runtime; `V90` span `40 → 25`; penetrations `2,158 → 1,289`).
+  - `0:42 – 0:51.0`: Live side-by-side 1-hop Focus+Context on the large biological hypergraph **Masuta-Sep** (`454` vertices, `375` hyperedges, hub `V90` with `29` focus edges + `296` context edges): `greedy-input` vs. `proj35_4dir_w10` (`0.858 s` median C++ CSR + `STRtree` runtime; `V90` span `40 → 25`; 1-hop penetrations `2,143 → 1,289`, `-39.9%`).
   - `0:51.0 – 0:57.5`: Dual summary charts of C2 and C1 exact bounds:
     - **C2 3-Constraint Safe XY Repair (`0/0/0/0`)**: `ΔC = 0`, `ΔK = 0 (0 conflicts)`, `worsened faces = 0`, `added containments = 0`, while improving mean polygon regularity by `41.9%` on DBLP TVCG (`3.41 → 1.98`) and `8.5%` on Masuta-Sep (`5.48 → 5.01`).
     - **Enhanced MILP Lower Bounds (`≤ 30%` Gap)**: Clique quadratic-sum cuts and CGL ordering eliminate `root LP ≈ 0` collapse, reducing certified optimality gaps from `97–100%` down to `17.2%` (Hema), `30.0%` (Uro), `27.8%` (Gyn), and `1.5%` (TPAMI).
   - `0:57.5 – 1:00.0`: Clean closing summary card.
 - **Narration**:
-  > *"On the 375-edge biological hypergraph, our C++ CSR solver runs in 0.858 seconds, reducing hub span from 40 to 25 and penetrations from 2,158 to 1,289. Finally, our 3-constraint XY repair achieves zero regressions (0/0/0/0), and enhanced MILP cuts certify lower-bound gaps within 30%."*
+  > *"On the 375-edge biological hypergraph, our C++ CSR solver runs in 0.858 seconds, reducing hub span from 40 to 25 and 1-hop penetrations from 2,143 to 1,289. Finally, our 3-constraint XY repair achieves zero regressions (0/0/0/0), and enhanced MILP cuts certify lower-bound gaps within 30%."*
 - **On-Screen Captions**:
-  - `00:42.2 -> 00:50.8`: `On the biological hypergraph (0.858s C++ CSR), V90 span drops 40 to 25 and penetrations drop 2,158 to 1,289.`
+  - `00:42.2 -> 00:50.8`: `On the biological hypergraph (0.858s C++ CSR), V90 span drops 40 to 25 and penetrations drop 2,143 to 1,289.`
   - `00:51.0 -> 00:57.5`: `C2 repair guarantees 0/0/0/0 regressions; enhanced MILP cuts certify lower-bound gaps <= 30%.`
   - `00:57.6 -> 00:59.8`: `100% XY-preserving 2.5D hypergraph layering with balanced 4-azimuth visibility.`
