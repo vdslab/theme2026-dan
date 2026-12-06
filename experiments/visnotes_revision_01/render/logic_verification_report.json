@@ -1,7 +1,19 @@
 {
-  "verified_mode": "offline-node-logic-and-dom-simulation",
+  "verified_mode": "offline-node-role-based-logic-and-dom-simulation",
   "html_select_fix_verified": true,
   "light_theme_default_verified": true,
+  "role_inventory_verified": [
+    "face_fill",
+    "face_outline",
+    "pillar_main",
+    "pillar_sub",
+    "pillar_halo",
+    "socket",
+    "node_sphere",
+    "layer_plate",
+    "layer_bracket",
+    "footprint"
+  ],
   "items_checked_in_simulation": [
     1,
     4,
@@ -16,5 +28,43 @@
     14,
     15
   ],
-  "note": "Headless Chrome WebGL pixel verification requires unsandboxed network/process execution; logic & renderOrder & material opacity verified deterministically in Node."
+  "new_regression_audits": {
+    "ab_edge_id_color_consistency_100pct": {
+      "pass": true,
+      "edges_checked": 7,
+      "layers_changed": 7
+    },
+    "adaptive_z_socket_non_overlap": {
+      "pass": true,
+      "masuta_k40": {
+        "count": 23,
+        "outerRadius": 0.006923076923076898,
+        "minDz": 0.019230769230769162
+      },
+      "synth_k80": {
+        "count": 80,
+        "outerRadius": 0.005759999999999925,
+        "minDz": 0.015999999999999792
+      }
+    },
+    "one_hop_pad_002_unified": {
+      "pass": true,
+      "constant_and_boundary_verified": true
+    },
+    "lang_en_zero_japanese": {
+      "pass": true,
+      "strings_checked": 135,
+      "jp_leaks": 0
+    },
+    "anonymize_zero_vocab_leak": {
+      "pass": true,
+      "tokens_checked": 4,
+      "leaks": 0
+    },
+    "offline_zero_external_network": {
+      "pass": true,
+      "fetches_recorded": 14,
+      "external_fetches": 0
+    }
+  }
 }

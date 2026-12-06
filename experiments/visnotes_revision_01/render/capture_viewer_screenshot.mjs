@@ -1,84 +1,158 @@
-// Capture full-window screenshots of the refreshed Three.js viewer comparing First-fit vs Proposed on DBLP TVCG.
-// Usage (requires Chrome & Three.js CDN network access):
-//   node --experimental-websocket experiments/visnotes_revision_01/render/capture_viewer_screenshot.mjs <output-png-path>
-import { execFileSync, spawn } from "node:child_process";
+// Capture offline high-DPI screenshots of viewer_visnotes.html via headless Chrome CDP.
+// Serves local vendor/three assets directly (fully offline, no CDN required).
+// Usage:
+//   node experiments/visnotes_revision_01/render/capture_viewer_screenshot.mjs [out.png]
+//   node experiments/visnotes_revision_01/render/capture_viewer_screenshot.mjs --a pathA.json [--b pathB.json] --out out.png [options]
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
-const outPng = resolve(process.argv[2] || join(here, "viewer_fullscreen_dblp_hub103.png"));
-const proposedPath = join(root, "results/experiments/visnotes_agenda_a_01/measure-01/dblp/full/seed-0/layout.json");
 
-const mime = {
-    html: "text/html; charset=utf-8",
-    js: "text/javascript; charset=utf-8",
-    json: "application/json; charset=utf-8",
+const MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
 };
 
-function resolvePython() {
-    for (const rel of [".venv/Scripts/python.exe", ".venv/bin/python"]) {
-        const candidate = join(root, rel);
-        if (existsSync(candidate)) return candidate;
+function parseArgs(argv) {
+    const opts = {
+        a: join(root, "results/experiments/visnotes_final_bench_01/cases/dblp_tvcg/greedy-input/deterministic/layout.json"),
+        b: join(root, "results/experiments/visnotes_final_bench_01/cases/dblp_tvcg/proj35_4dir_w10/seed-0/layout.json"),
+        out: join(here, "viewer_fullscreen_dblp_hub103.png"),
+        vertex: "103",
+        style: "focus",
+        theme: "light",
+        az: null,
+        el: null,
+        spacing: null,
+        width: 1600,
+        height: 1020,
+        dpr: 1,
+        focuszoom: true,
+        chromeless: false,
+        cues: true,
+        xray: false,
+        anonymize: false,
+        single: false,
+    };
+    let sawNamed = false;
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i];
+        const next = () => argv[++i];
+        if (!arg.startsWith("--") && !sawNamed) {
+            opts.out = resolve(arg);
+            continue;
+        }
+        sawNamed = true;
+        if (arg === "--a") opts.a = resolve(next());
+        else if (arg === "--b") {
+            const val = next();
+            if (!val || val === "none") { opts.b = null; opts.single = true; }
+            else opts.b = resolve(val);
+        } else if (arg === "--single") { opts.b = null; opts.single = true; }
+        else if (arg === "--out") opts.out = resolve(next());
+        else if (arg === "--vertex") {
+            const val = next();
+            opts.vertex = val === "none" ? null : val;
+        }
+        else if (arg === "--style") opts.style = next();
+        else if (arg === "--theme") opts.theme = next();
+        else if (arg === "--az") opts.az = next();
+        else if (arg === "--el") opts.el = next();
+        else if (arg === "--spacing") opts.spacing = next();
+        else if (arg === "--width") opts.width = Number.parseInt(next(), 10);
+        else if (arg === "--height") opts.height = Number.parseInt(next(), 10);
+        else if (arg === "--dpr") opts.dpr = Number.parseFloat(next());
+        else if (arg === "--focuszoom") opts.focuszoom = next() !== "0";
+        else if (arg === "--no-focuszoom") opts.focuszoom = false;
+        else if (arg === "--chromeless") opts.chromeless = true;
+        else if (arg === "--cues") opts.cues = next() !== "0";
+        else if (arg === "--no-cues") opts.cues = false;
+        else if (arg === "--xray") opts.xray = true;
+        else if (arg === "--anonymize") opts.anonymize = true;
+        else throw new Error(`Unknown option: ${arg}`);
     }
-    return "python";
+    return opts;
 }
 
-async function buildFirstFitPayload(proposedPayload) {
-    const temp = await realpath(tmpdir());
-    const dir = await mkdtemp(join(temp, "visnotes-ff-"));
-    try {
-        const inPath = join(dir, "dblp_input.json");
-        const outPath = join(dir, "dblp_ff.json");
-        const repPath = join(dir, "dblp_rep.json");
-        const stripped = {
-            nodes: proposedPayload.nodes,
-            hyperedges: proposedPayload.hyperedges.map(({ id, label, nodes }) => ({ id, label: label || "", nodes })),
-        };
-        await writeFile(inPath, JSON.stringify(stripped), "utf8");
-        execFileSync(
-            resolvePython(),
-            ["-B", join(root, "solve_layers_compact.py"), inPath, outPath, "--report", repPath, "--method", "greedy-input"],
-            { cwd: root, stdio: "ignore" },
-        );
-        return await readFile(outPath);
-    } finally {
-        await rm(dir, { recursive: true, force: true }).catch(() => {});
+function findChrome() {
+    const candidates = [
+        process.env.CHROME_BIN,
+        join(process.env.ProgramFiles || "", "Google/Chrome/Application/chrome.exe"),
+        join(process.env["ProgramFiles(x86)"] || "", "Microsoft/Edge/Application/msedge.exe"),
+        join(process.env.ProgramFiles || "", "Microsoft/Edge/Application/msedge.exe"),
+    ].filter(Boolean);
+    for (const candidate of candidates) {
+        if (existsSync(candidate)) return candidate;
     }
+    throw new Error("Chrome or Edge executable not found. Set CHROME_BIN.");
+}
+
+async function resolveStaticFile(pathname) {
+    const allowedPrefixes = ["/vendor/three/"];
+    const allowedExact = new Set(["/viewer_visnotes.html", "/viewer_visnotes.js"]);
+    if (!allowedExact.has(pathname) && !allowedPrefixes.some((p) => pathname.startsWith(p))) {
+        return null;
+    }
+    const rel = normalize(pathname).replace(/^[/\\]+/, "");
+    const abs = resolve(root, rel);
+    if (!abs.startsWith(root)) return null;
+    const info = await stat(abs).catch(() => null);
+    if (!info || !info.isFile()) return null;
+    return { abs, body: await readFile(abs) };
 }
 
 async function main() {
-    const proposedBytes = await readFile(proposedPath);
-    const proposedPayload = JSON.parse(proposedBytes.toString("utf8"));
-    const firstFitBytes = await buildFirstFitPayload(proposedPayload);
+    const opts = parseArgs(process.argv.slice(2));
+    const layoutABytes = await readFile(opts.a);
+    const layoutAPayload = JSON.parse(layoutABytes.toString("utf8"));
+    const expectedEdgesA = String(layoutAPayload.hyperedges.length);
 
-    const files = new Map([
-        ["/viewer_visnotes.html", await readFile(join(root, "viewer_visnotes.html"))],
-        ["/viewer_visnotes.js", await readFile(join(root, "viewer_visnotes.js"))],
-        ["/dblp_first_fit.json", firstFitBytes],
-        ["/dblp_proposed.json", proposedBytes],
-    ]);
+    let layoutBBytes = null;
+    let expectedEdgesB = null;
+    if (opts.b) {
+        layoutBBytes = await readFile(opts.b);
+        const layoutBPayload = JSON.parse(layoutBBytes.toString("utf8"));
+        expectedEdgesB = String(layoutBPayload.hyperedges.length);
+    }
 
-    const server = createServer((req, res) => {
-        const pathname = new URL(req.url, "http://127.0.0.1").pathname;
-        const body = files.get(pathname);
-        if (!body) {
-            res.writeHead(404).end();
-            return;
+    const dynamicFiles = new Map([["/layout_a.json", layoutABytes]]);
+    if (layoutBBytes) dynamicFiles.set("/layout_b.json", layoutBBytes);
+
+    const server = createServer(async (req, res) => {
+        try {
+            const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+            if (dynamicFiles.has(pathname)) {
+                res.writeHead(200, { "Content-Type": MIME[".json"] }).end(dynamicFiles.get(pathname));
+                return;
+            }
+            const found = await resolveStaticFile(pathname);
+            if (!found) {
+                res.writeHead(404).end();
+                return;
+            }
+            const ext = extname(found.abs).toLowerCase();
+            res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" }).end(found.body);
+        } catch (err) {
+            res.writeHead(500).end(String(err));
         }
-        const ext = pathname.split(".").at(-1);
-        res.writeHead(200, { "Content-Type": mime[ext] || "application/octet-stream" }).end(body);
     });
 
     await once(server.listen(0, "127.0.0.1"), "listening");
     const base = `http://127.0.0.1:${server.address().port}`;
-    const chrome = process.env.CHROME_BIN || join(process.env.ProgramFiles || "", "Google/Chrome/Application/chrome.exe");
+    const chrome = findChrome();
     const profile = await mkdtemp(join(await realpath(tmpdir()), "visnotes-shot-"));
     let child, socket;
 
@@ -88,7 +162,7 @@ async function main() {
             if (child?.exitCode !== null) throw Error(`Chrome exited with code ${child.exitCode}`);
             const value = await test();
             if (value) return value;
-            await delay(150);
+            await delay(120);
         }
         throw Error(`Timed out waiting for: ${label}`);
     }
@@ -129,7 +203,7 @@ async function main() {
                 const timer = setTimeout(() => {
                     pending.delete(id);
                     rejectCall(Error(`${method} timed out`));
-                }, 20_000);
+                }, 25_000);
                 pending.set(id, (msg) => {
                     clearTimeout(timer);
                     if (msg.error) rejectCall(Error(`${method}: ${msg.error.message}`));
@@ -145,24 +219,59 @@ async function main() {
         }
 
         await send("Page.enable");
-        await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1020, deviceScaleFactor: 1, mobile: false });
-        const url = `${base}/viewer_visnotes.html?a=/dblp_first_fit.json&b=/dblp_proposed.json&theme=light&style=focus&vertex=103&focuszoom=1`;
+        await send("Emulation.setDeviceMetricsOverride", {
+            width: opts.width,
+            height: opts.height,
+            deviceScaleFactor: opts.dpr,
+            mobile: false,
+        });
+
+        const qp = new URLSearchParams();
+        qp.set("a", "/layout_a.json");
+        if (opts.b) qp.set("b", "/layout_b.json");
+        qp.set("theme", opts.theme);
+        qp.set("style", opts.style);
+        if (opts.vertex !== null) {
+            qp.set("vertex", opts.vertex);
+            if (opts.focuszoom) qp.set("focuszoom", "1");
+        }
+        if (opts.az !== null) qp.set("az", String(opts.az));
+        if (opts.el !== null) qp.set("el", String(opts.el));
+        if (opts.spacing !== null) qp.set("spacing", String(opts.spacing));
+        if (opts.chromeless) qp.set("chromeless", "1");
+        if (!opts.cues) qp.set("cues", "0");
+        if (opts.xray) qp.set("xray", "1");
+        if (opts.anonymize) qp.set("anonymize", "1");
+
+        const url = `${base}/viewer_visnotes.html?${qp.toString()}`;
         await send("Page.navigate", { url });
+
+        const expectA = JSON.stringify(expectedEdgesA);
+        const expectB = JSON.stringify(expectedEdgesB);
+        const expectMemberships = opts.vertex !== null ? (opts.b ? 2 : 1) : 0;
+
         await wait(
             () => evaluate(`(() => {
                 const st = document.querySelector("#status");
                 if (st?.classList.contains("error")) throw Error(st.textContent);
                 const ca = document.querySelector("#pane-a .counts")?.textContent || "";
-                const cb = document.querySelector("#pane-b .counts")?.textContent || "";
-                return ca.includes("429") && cb.includes("429") && document.querySelectorAll("#node-details .memberships").length === 2;
+                if (!ca.includes(${expectA})) return false;
+                if (${expectB} !== null) {
+                    const cb = document.querySelector("#pane-b .counts")?.textContent || "";
+                    if (!cb.includes(${expectB})) return false;
+                }
+                if (${expectMemberships} > 0) {
+                    return document.querySelectorAll("#node-details .memberships").length === ${expectMemberships};
+                }
+                return true;
             })()`),
-            "viewer rendered both panes",
+            "viewer rendered target layout(s)",
         );
         await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
-        await mkdir(dirname(outPng), { recursive: true });
+        await mkdir(dirname(opts.out), { recursive: true });
         const shot = await send("Page.captureScreenshot", { format: "png" });
-        await writeFile(outPng, Buffer.from(shot.data, "base64"));
-        console.log("Captured fullscreen viewer screenshot:", outPng);
+        await writeFile(opts.out, Buffer.from(shot.data, "base64"));
+        console.log("Captured viewer screenshot:", opts.out);
     } finally {
         socket?.close();
         child?.kill();

@@ -7,61 +7,48 @@
     "jsVersion": "15.8.62.31"
   },
   "fixture": "/experiments/visnotes_revision_01/render/audit_fixture.json",
-  "passed": 15,
-  "total": 15,
-  "uiExtras": {
-    "selectHeights": {
-      "styleA": 29.9375,
-      "theme": 31.875,
-      "nodeResults": 104.796875
-    },
-    "darkClear": "0b1120",
-    "darkRGB": [
-      11,
-      17,
-      32
-    ],
-    "lightClear": "f8fafc",
-    "lightRGB": [
-      248,
-      250,
-      252
-    ]
+  "passed": 21,
+  "total": 21,
+  "selectHeights": {
+    "styleA": 28.3125,
+    "theme": 29.59375,
+    "lang": 29.59375,
+    "nodeResults": 104.796875
   },
   "checks": [
     {
       "number": 1,
-      "description": "Transparent faces sort back-to-front and segmented pillar is naturally occluded by front nonmember faces",
+      "description": "Role-based transparent face sorting, cylinder pillar natural occlusion vs X-ray, and ExtrudeGeometry opaque slab",
       "result": "pass",
       "observed": {
         "reversal": [
           {
             "elevation": 35,
             "color": [
-              158,
-              170,
-              211,
+              43,
+              88,
+              124,
               255
             ],
             "orders": [
-              1,
-              21,
-              11
+              2,
+              42,
+              22
             ],
             "image": "occlusion-front.png"
           },
           {
             "elevation": -35,
             "color": [
-              157,
-              172,
-              206,
+              171,
+              180,
+              223,
               255
             ],
             "orders": [
-              21,
-              1,
-              11
+              42,
+              2,
+              22
             ],
             "image": "occlusion-reversed.png"
           }
@@ -69,169 +56,169 @@
         "blocker": {
           "occludedPatch": [
             [
-              123,
-              15,
-              28,
-              255
-            ],
-            [
-              123,
-              15,
-              28,
-              255
-            ],
-            [
-              123,
-              15,
-              28,
-              255
-            ],
-            [
-              230,
-              232,
-              236,
-              255
-            ],
-            [
-              127,
-              24,
-              36,
-              255
-            ],
-            [
-              230,
-              232,
-              236,
-              255
-            ],
-            [
-              205,
-              213,
-              222,
-              255
-            ],
-            [
-              119,
-              16,
+              92,
+              23,
               31,
               255
             ],
             [
-              11,
-              50,
-              116,
+              95,
+              23,
+              31,
+              255
+            ],
+            [
+              93,
+              23,
+              31,
+              255
+            ],
+            [
+              92,
+              23,
+              31,
+              255
+            ],
+            [
+              95,
+              23,
+              31,
+              255
+            ],
+            [
+              93,
+              23,
+              31,
+              255
+            ],
+            [
+              92,
+              23,
+              31,
+              255
+            ],
+            [
+              95,
+              23,
+              31,
+              255
+            ],
+            [
+              93,
+              23,
+              31,
               255
             ]
           ],
           "unoccludedPatch": [
             [
-              127,
-              9,
-              20,
+              89,
+              15,
+              22,
               255
             ],
             [
-              127,
-              9,
-              20,
+              92,
+              15,
+              22,
               255
             ],
             [
-              127,
-              9,
-              20,
+              90,
+              15,
+              23,
               255
             ],
             [
-              242,
-              243,
-              245,
+              89,
+              15,
+              22,
               255
             ],
             [
-              131,
-              18,
-              29,
+              92,
+              15,
+              22,
               255
             ],
             [
-              242,
-              243,
-              245,
+              90,
+              15,
+              23,
               255
             ],
             [
-              216,
-              223,
-              230,
+              89,
+              15,
+              22,
               255
             ],
             [
-              122,
-              10,
-              24,
+              92,
+              15,
+              22,
               255
             ],
             [
-              6,
-              47,
-              115,
+              90,
+              15,
+              23,
               255
             ]
           ],
           "xrayPatch": [
             [
-              131,
-              2,
-              12,
+              86,
+              7,
+              13,
               255
             ],
             [
-              131,
-              2,
-              12,
+              89,
+              7,
+              13,
               255
             ],
             [
-              131,
-              2,
-              12,
+              87,
+              7,
+              14,
               255
             ],
             [
-              255,
-              255,
-              255,
+              86,
+              7,
+              13,
               255
             ],
             [
-              255,
-              255,
-              255,
+              89,
+              7,
+              13,
               255
             ],
             [
-              255,
-              255,
-              255,
+              87,
+              7,
+              14,
               255
             ],
             [
-              205,
-              213,
-              222,
+              86,
+              7,
+              13,
               255
             ],
             [
-              126,
-              3,
-              16,
+              89,
+              7,
+              13,
               255
             ],
             [
-              11,
-              50,
-              116,
+              87,
+              7,
+              14,
               255
             ]
           ],
@@ -243,17 +230,41 @@
             [
               0,
               1,
-              6
+              13,
+              "CylinderGeometry"
             ],
             [
               1,
               2,
-              16
+              33,
+              "CylinderGeometry"
             ]
           ],
-          "blockerOrder": 11,
-          "depthWrite": false,
-          "segmentCount": 2
+          "haloCount": 2,
+          "blockerOrder": 22,
+          "blockerDepthWrite": false,
+          "segmentCount": 2,
+          "selectedRoleAudit": {
+            "invalid": [],
+            "counts": {
+              "face_outline": 11,
+              "face_fill": 3,
+              "node_sphere": 4,
+              "pillar_main": 2,
+              "pillar_halo": 2,
+              "socket": 2,
+              "layer_plate": 7,
+              "footprint": 3,
+              "layer_bracket": 11
+            }
+          },
+          "transSlabDw": false,
+          "opaqueSlabInfo": {
+            "depthWrite": true,
+            "opacity": 1,
+            "geom": "ExtrudeGeometry",
+            "mat": "MeshStandardMaterial"
+          }
         },
         "faceSortingWorked": true,
         "pixelColorChanged": true,
@@ -270,8 +281,8 @@
       "description": "Projection matrix follows the view matrix",
       "result": "pass",
       "observed": {
-        "error": 0,
-        "reversedError": 1.7204802392242629
+        "error": 1.1102230246251565e-16,
+        "reversedError": 1.7710793190051304
       },
       "evidence": "technical-audit.json"
     },
@@ -282,15 +293,15 @@
       "observed": [
         {
           "pt": {
-            "x": 468.0457263073862,
-            "y": 557.891905830026
+            "x": 503.9814922651073,
+            "y": 543.5896587454122
           },
           "selected": 12
         },
         {
           "pt": {
-            "x": 468.04572630738636,
-            "y": 626.286122505019
+            "x": 496.48223645542646,
+            "y": 606.689576606037
           },
           "selected": 12
         }
@@ -304,14 +315,14 @@
       "observed": {
         "projected": [
           0,
-          -1.3769470870450537e-16,
-          -0.8234689133358511
+          1.5863686341970892e-16,
+          -0.8256736709352799
         ],
-        "expectedZ": 0.01,
+        "expectedZ": 0.055,
         "target": [
           0,
           0,
-          0.01
+          0.055
         ]
       },
       "evidence": "technical-audit.json"
@@ -322,14 +333,14 @@
       "result": "pass",
       "observed": {
         "position": [
-          1.6384679107961395,
-          1.638467910796139,
-          1.632481374494839
+          1.6432524852820327,
+          1.6432524852820323,
+          1.682219265873177
         ],
         "target": [
           0,
           0,
-          0.01
+          0.055
         ],
         "zoom": 1
       },
@@ -337,18 +348,18 @@
     },
     {
       "number": 6,
-      "description": "Renderer initializes antialiasing, opaque light clear and a nonempty drawing buffer",
+      "description": "Renderer initializes antialiasing, light theme, 3-point lighting, and 100% userData.role coverage",
       "result": "pass",
       "observed": {
         "position": [
-          1.6384679107961395,
-          1.638467910796139,
-          1.632481374494839
+          1.6432524852820327,
+          1.6432524852820323,
+          1.682219265873177
         ],
         "target": [
           0,
           0,
-          0.01
+          0.055
         ],
         "zoom": 1,
         "contextAlpha": true,
@@ -361,33 +372,38 @@
         ],
         "antialias": true,
         "buffer": [
-          1090,
-          627
+          1068,
+          637
         ],
         "backplaneIsOrthographic": true,
         "degrees": [
           [
             2,
-            1
+            1,
+            "face_outline"
           ],
           [
             2,
-            1
+            1,
+            "face_outline"
           ],
           [
             1,
-            1
+            1,
+            "face_outline"
           ],
           [
             1,
-            1
+            1,
+            "face_outline"
           ],
           [
             1,
-            1
+            1,
+            "face_outline"
           ]
         ],
-        "materialDepthWrites": [
+        "translucentDepthWrites": [
           false,
           false,
           false,
@@ -400,9 +416,29 @@
           false,
           false
         ],
+        "idleRoleAudit": {
+          "invalid": [],
+          "counts": {
+            "face_fill": 3,
+            "face_outline": 8,
+            "node_sphere": 3,
+            "pillar_sub": 10,
+            "socket": 10,
+            "layer_plate": 7,
+            "footprint": 5,
+            "layer_bracket": 7
+          }
+        },
+        "lights": [
+          "HemisphereLight",
+          "DirectionalLight",
+          "DirectionalLight",
+          "DirectionalLight"
+        ],
         "selectHeights": {
-          "styleA": 29.9375,
-          "theme": 31.875,
+          "styleA": 28.3125,
+          "theme": 29.59375,
+          "lang": 29.59375,
           "nodeResults": 104.796875
         },
         "theme": "light",
@@ -431,75 +467,90 @@
     },
     {
       "number": 8,
-      "description": "Unary and binary edges both build one glyph",
+      "description": "Unary and binary edges each build one face_outline glyph",
       "result": "pass",
       "observed": [
         [
           2,
-          1
+          1,
+          "face_outline"
         ],
         [
           2,
-          1
+          1,
+          "face_outline"
         ],
         [
           1,
-          1
+          1,
+          "face_outline"
         ],
         [
           1,
-          1
+          1,
+          "face_outline"
         ],
         [
           1,
-          1
+          1,
+          "face_outline"
         ]
       ],
       "evidence": "technical-audit.json"
     },
     {
       "number": 9,
-      "description": "Selection dims nonselected boundaries in both fill and outline modes and isolates 1-hop Focus+Context",
+      "description": "Role-based selection dims nonselected boundaries in fill & outline modes and isolates 1-hop Focus+Context",
       "result": "pass",
       "observed": {
         "clearedFill": {
-          "fill": 0.2,
-          "outline": 0.85,
+          "fill": 0.16,
+          "outline": 0.8,
           "visible": true,
-          "pillarCount": 0,
-          "dotCount": 0,
-          "pointOpacity": 0.7
+          "mainPillarCount": 0,
+          "haloPillarCount": 0,
+          "primarySocketCount": 0,
+          "instancedSphereCount": 0,
+          "pointOpacity": 0.68
         },
         "clearedOutline": {
           "fill": 0.035,
           "outline": 0.68,
           "visible": true,
-          "pillarCount": 0,
-          "dotCount": 0,
-          "pointOpacity": 0.7
+          "mainPillarCount": 0,
+          "haloPillarCount": 0,
+          "primarySocketCount": 0,
+          "instancedSphereCount": 0,
+          "pointOpacity": 0.68
         },
         "selectedFill": {
-          "fill": 0.075,
-          "outline": 0.14,
+          "fill": 0.05,
+          "outline": 0.13,
           "visible": true,
-          "pillarCount": 2,
-          "dotCount": 2,
+          "mainPillarCount": 2,
+          "haloPillarCount": 2,
+          "primarySocketCount": 2,
+          "instancedSphereCount": 1,
           "pointOpacity": 0.1
         },
         "selectedOutline": {
           "fill": 0.015,
           "outline": 0.12,
           "visible": true,
-          "pillarCount": 2,
-          "dotCount": 2,
+          "mainPillarCount": 2,
+          "haloPillarCount": 2,
+          "primarySocketCount": 2,
+          "instancedSphereCount": 1,
           "pointOpacity": 0.1
         },
         "selectedFocus": {
-          "fill": 0.07,
-          "outline": 0.26,
+          "fill": 0.045,
+          "outline": 0.17,
           "visible": true,
-          "pillarCount": 2,
-          "dotCount": 2,
+          "mainPillarCount": 2,
+          "haloPillarCount": 2,
+          "primarySocketCount": 2,
+          "instancedSphereCount": 1,
           "pointOpacity": 0.1
         },
         "farHiddenInFocus": true,
@@ -507,16 +558,20 @@
           "fill": 0.035,
           "outline": 0.68,
           "visible": true,
-          "pillarCount": 0,
-          "dotCount": 0,
-          "pointOpacity": 0.7
+          "mainPillarCount": 0,
+          "haloPillarCount": 0,
+          "primarySocketCount": 0,
+          "instancedSphereCount": 0,
+          "pointOpacity": 0.68
         },
         "duplicate": {
           "fill": 0.015,
           "outline": 0.12,
           "visible": true,
-          "pillarCount": 0,
-          "dotCount": 1,
+          "mainPillarCount": 0,
+          "haloPillarCount": 0,
+          "primarySocketCount": 1,
+          "instancedSphereCount": 1,
           "pointOpacity": 0.1
         },
         "uniqueLevelsForShared": [
@@ -528,21 +583,23 @@
     },
     {
       "number": 10,
-      "description": "Repeated membership on one layer creates no zero-length pillar",
+      "description": "Repeated membership on one layer creates no zero-length pillar_main",
       "result": "pass",
       "observed": {
         "fill": 0.015,
         "outline": 0.12,
         "visible": true,
-        "pillarCount": 0,
-        "dotCount": 1,
+        "mainPillarCount": 0,
+        "haloPillarCount": 0,
+        "primarySocketCount": 1,
+        "instancedSphereCount": 1,
         "pointOpacity": 0.1
       },
       "evidence": "technical-audit.json"
     },
     {
       "number": 11,
-      "description": "Pillar contacts and point list contain one marker per occupied layer",
+      "description": "Primary contact sockets and point list contain one marker per occupied layer",
       "result": "pass",
       "observed": {
         "levels": [
@@ -553,16 +610,20 @@
           "fill": 0.015,
           "outline": 0.12,
           "visible": true,
-          "pillarCount": 2,
-          "dotCount": 2,
+          "mainPillarCount": 2,
+          "haloPillarCount": 2,
+          "primarySocketCount": 2,
+          "instancedSphereCount": 1,
           "pointOpacity": 0.1
         },
         "duplicate": {
           "fill": 0.015,
           "outline": 0.12,
           "visible": true,
-          "pillarCount": 0,
-          "dotCount": 1,
+          "mainPillarCount": 0,
+          "haloPillarCount": 0,
+          "primarySocketCount": 1,
+          "instancedSphereCount": 1,
           "pointOpacity": 0.1
         }
       },
@@ -574,14 +635,14 @@
       "result": "pass",
       "observed": {
         "camBefore": [
-          1.6384679107961395,
-          1.638467910796139,
-          1.632481374494839
+          1.6432524852820327,
+          1.6432524852820323,
+          1.682219265873177
         ],
         "camAfter": [
-          1.6384679107961395,
-          1.638467910796139,
-          1.632481374494839
+          1.6432524852820327,
+          1.6432524852820323,
+          1.682219265873177
         ]
       },
       "evidence": "technical-audit.json"
@@ -622,10 +683,79 @@
       "result": "pass",
       "observed": {
         "widths": [
-          83.23226639322615,
-          83.23226639322615
+          76.80110087206754,
+          76.80110087206754
         ],
         "orthographic": true
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 16,
+      "description": "A/B comparison keeps 100% identical edge-ID colors across layer permutations",
+      "result": "pass",
+      "observed": {
+        "total": 7,
+        "matches": 7,
+        "layerChanged": 7,
+        "invalidRoles": 0
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 17,
+      "description": "Adaptive Z-scale keeps high-K contact sockets non-overlapping with minimum spacing and thins idle frames",
+      "result": "pass",
+      "observed": {
+        "idleFrames": 0,
+        "socketCount": 23,
+        "outerR": 0.006923076923076898,
+        "minDz": 0.019230769230769162,
+        "any3DOverlap": false,
+        "anyProjOverlap": false
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 18,
+      "description": "1-hop Focus+Context boundary enforces unified pad=0.02",
+      "result": "pass",
+      "observed": {
+        "insidePad019Visible": true,
+        "outsidePad021Visible": false
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 19,
+      "description": "?lang=en has zero untranslated Japanese characters across DOM text, options, and attributes",
+      "result": "pass",
+      "observed": {
+        "langAttr": "en",
+        "stringCount": 141,
+        "leaks": []
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 20,
+      "description": "?anonymize=1 leaks zero original vertex/edge labels or raw filenames",
+      "result": "pass",
+      "observed": {
+        "leaked": [],
+        "hasV1": true,
+        "hasE10": true,
+        "datasetText": "Anonymized A"
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 21,
+      "description": "Zero external network requests (100% offline operation)",
+      "result": "pass",
+      "observed": {
+        "totalRequests": 27,
+        "externalRequests": []
       },
       "evidence": "technical-audit.json"
     }
