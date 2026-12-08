@@ -524,8 +524,12 @@ def _audit_criterion_5(root: Path, c3_data: dict[str, Any]) -> dict[str, Any]:
     three_pkg = _load_json(root / "vendor/three/package.json") if (root / "vendor/three/package.json").is_file() else {}
     three_bundled_ok = all(p.is_file() for p in vendor_files) and three_pkg.get("name") == "three"
 
-    pad_unified_ok = (
+    js_pad_002_ok = (
         "const pad = 0.02;" in js_text
+        or ("const ONE_HOP_PAD = 0.02;" in js_text and "const pad = ONE_HOP_PAD;" in js_text)
+    )
+    pad_unified_ok = (
+        js_pad_002_ok
         and "pad_norm=0.02" in plot_text
         and "pad_norm: float = 0.02" in opt1_text
         and "pad_norm: float = 0.02" in gen_fig1_text
