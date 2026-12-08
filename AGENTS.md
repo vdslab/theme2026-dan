@@ -23,10 +23,52 @@
 
 ## 参照資料
 
-- 全体の構成とコマンドは [README](README.md)。
+- 処理内容と実行コマンドは [README](README.md)。
 - レイヤー割り当ての設計は [根付き木の実装計画](rooted_tree_layer_assignment_plan.md) と [ダミーレイヤー探索の実装計画](dummy_layers_implementation_plan.md)。
 - XY 平面の処理は [自動配置手法の調査](polygon_auto_layout_research.md)、[ポリゴン整形](polygon_layout_reproduction.md)、[整形後の配置調整](polygon_arrangement.md)。
 - 保存済みの計測条件と結果は [過去の実験と結果](docs/experiment-history.md) と [根付き木の探索法・目的関数の比較](results/experiments/tree_optimization_comparison_01/summary.md)。
+
+## フォルダ構成
+
+ルートには `solve` で始まる Python ファイル、`original.json`、`original.txt`、`masuta.csv`、`layered_hypergraph.json`、`layers_hypergraph.json`、`index.html`、Markdown を配置する。Git・Python 環境・エディター設定・自動生成キャッシュは従来の場所に保持する。
+
+| フォルダ | 内容 |
+| --- | --- |
+| polygon_layout/ | ポリゴン配置の補助 Python モジュールと C++ カーネル |
+| tools/ | データ変換、比較画像の作成、esa への実験報告 |
+| tests/ | ソルバーとポリゴン処理のテスト |
+| results/layouts/ | 過去の XY 配置・実験候補 JSON |
+| results/layers/ | 過去のレイヤー割り当て、初期解、チェックポイント |
+| results/reports/ | 計算・品質評価レポート |
+| results/previews/ | 比較画像、SVG、全ポリゴン確認 HTML |
+| backups/ | 入力の退避データ、以前のバックアップ、移動記録 |
+
+移動したファイルの一覧と移動直後のハッシュは [移動記録](backups/reorganization_20261113.json) に記録している。ソースと Markdown は、その後に import・参照先を更新している。既存ソルバーの既定出力先は従来どおりなので、新しい結果を分類して保存する場合は出力ファイル名や `--report` / `--preview` / `--initial-output` / `--checkpoint` を指定する。
+
+以下のコマンドはプロジェクトのルートから実行する。
+
+~~~powershell
+python tools/convert.py
+python tools/plot_polygon_comparison.py backups/original_before_polygon_layout.json original.json results/previews/polygon_layout_comparison.png
+python -B -m unittest discover -s tests -v
+~~~
+
+## esa への実験レポート投稿
+
+`vdslab` チーム向けに `write:post` の PAT v2 を発行する。API 経由で画像も添付する場合は `write:attachment` を含める。リポジトリ直下に `.env.esa.local` がなければ、次のコマンドで作成する。
+
+~~~powershell
+Copy-Item .env.esa.example .env.esa.local
+~~~
+
+`.env.esa.local` の `ESA_ACCESS_TOKEN=` の直後にトークンを 1 行で記入する。このファイルは Git の追跡対象外。環境変数 `ESA_ACCESS_TOKEN` が設定されている場合はそちらを優先する。
+
+~~~powershell
+python tools/post_esa_report.py --check-config
+python tools/post_esa_report.py --title "実験報告 tree_optimization_comparison_01" --report "results/experiments/tree_optimization_comparison_01/report.md"
+~~~
+
+`--check-config` はトークンが設定されているかを通信せずに確認する。投稿時は `--report` に作成済みの UTF-8 Markdown を指定する。投稿が成功すると、`vdslab` の `ゼミ/大学院/dan` に作成した記事の URL が出力される。
 
 ## 先行研究ライブラリ
 

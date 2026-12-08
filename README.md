@@ -1,116 +1,11 @@
 # Layered Hypergraph Drawing Visualizer
 
-## フォルダ構成
-
-ルートには solve で始まるPythonファイル、original.json、original.txt、
-masuta.csv、layered_hypergraph.json、layers_hypergraph.json、index.html、Markdownを配置する。
-Git・Python環境・エディター設定・自動生成キャッシュは従来の場所に保持する。
-
-| フォルダ | 内容 |
-| --- | --- |
-| polygon_layout/ | ポリゴン配置の補助PythonモジュールとC++カーネル |
-| tools/ | データ変換、比較画像の作成、esa への実験報告 |
-| tests/ | ソルバーとポリゴン処理のテスト |
-| results/layouts/ | 過去のXY配置・実験候補JSON |
-| results/layers/ | 過去のレイヤー割り当て、初期解、チェックポイント |
-| results/reports/ | 計算・品質評価レポート |
-| results/previews/ | 比較画像、SVG、全ポリゴン確認HTML |
-| backups/ | 入力の退避データ、以前のバックアップ、移動記録 |
-
-移動したファイルの一覧と移動直後のハッシュは
-[移動記録](backups/reorganization_20261113.json)に記録している。
-ソースとMarkdownは、その後にimport・参照先を更新している。
-既存ソルバーの既定出力先は従来どおりなので、新しい結果を分類して保存する場合は
-出力ファイル名や --report / --preview / --initial-output / --checkpoint を指定する。
-
-以下のコマンドはプロジェクトのルートから実行する。
-
-~~~powershell
-python tools/convert.py
-python tools/plot_polygon_comparison.py backups/original_before_polygon_layout.json original.json results/previews/polygon_layout_comparison.png
-python -B -m unittest discover -s tests -v
-~~~
-
-## esa への実験レポート投稿
-
-`vdslab` チーム向けに `write:post` の PAT v2 を発行する。API 経由で画像も添付する場合は `write:attachment` を含める。リポジトリ直下に `.env.esa.local` がなければ、次のコマンドで作成する。
-
-~~~powershell
-Copy-Item .env.esa.example .env.esa.local
-~~~
-
-`.env.esa.local` の `ESA_ACCESS_TOKEN=` の直後にトークンを 1 行で記入する。このファイルは Git の追跡対象外。環境変数 `ESA_ACCESS_TOKEN` が設定されている場合はそちらを優先する。
-
-~~~powershell
-python tools/post_esa_report.py --check-config
-python tools/post_esa_report.py --title "実験報告 tree_optimization_comparison_01" --report "results/experiments/tree_optimization_comparison_01/report.md"
-~~~
-
-`--check-config` はトークンが設定されているかを通信せずに確認する。投稿時は `--report` に作成済みの UTF-8 Markdown を指定する。投稿が成功すると、`vdslab` の `ゼミ/大学院/dan` に作成した記事の URL が出力される。
-
-## C++によるレイヤー直接探索
-
-[直接探索ソルバー](solve_layers_compact.py) は、4種の近傍の生成・評価、焼きなまし法、制約のない辺の座標降下を [C++17](native/compact_search.cpp) で実行できる。既存の Python CLI が入力、重なり判定、初期彩色、出力の検証と保存を担当する。ビューアには従来と同じ形式の配置 JSON を渡せる。
-
-MinGW-w64 の `g++` を使う Windows のビルドと実行例。
-
-~~~powershell
-New-Item -ItemType Directory -Force native/build | Out-Null
-g++ -O3 -DNDEBUG -std=c++17 -shared -static-libstdc++ -static-libgcc native/compact_search.cpp -o native/build/compact_search.dll
-python -B solve_layers_compact.py original.json results/experiments/local-native/layout.json --report results/experiments/local-native/report.json --backend native
-~~~
-
-Linux は `g++ -O3 -DNDEBUG -std=c++17 -fPIC -shared native/compact_search.cpp -o native/build/libcompact_search.so`、macOS は `c++ -O3 -DNDEBUG -std=c++17 -dynamiclib native/compact_search.cpp -o native/build/libcompact_search.dylib` を使う。
-
-既定の `--backend auto` は標準の場所にライブラリがあれば C++ を使う。`--backend python` は比較用の Python 探索を選ぶ。別の場所にビルドした場合は `--native-library` で指定する。レポートの `backend` に使用した実装を記録する。検証と速度計測は [比較実験](experiments/visnotes_native_comparison_01/run_experiment.py) を参照する。
-
-seed は探索の乱数列に使う。C++ と Python で浮動小数点の加算順が異なるため、目的値が同じ配置間では選択する層が異なる場合がある。
-
-## 根付き木によるレイヤー割り当て
-
-[solve_layers_tree.py](solve_layers_tree.py) は、仮想根付きのBFS木を初期値とし、
-重なり違反を修復してから、移動・交換・部分木の付け替えを焼きなまし法で探索する。
-修復では移動側と外側を区別せず、一手の二乗距離目的値の増分が小さい合法な移動を選ぶ。
-維持可能な親子関係と子の順序を保持し、候補ごとのQP再求解は行わない。
-
-~~~powershell
-python solve_layers_tree.py --seed 0 --time-budget 300
-python solve_layers_tree.py --time-budget 0 --max-iterations 10000 --seed 0
-python solve_layers_tree.py original.json results/layers/tree_bfs.json --initial-only
-python solve_layers_tree.py original.json results/layers/tree_greedy.json --method greedy --time-budget 60 --compare layered_hypergraph.json
-python -B -m unittest tests.test_solve_layers_tree -v
-~~~
-
-入力の既定値は `original.json`。出力先を省略すると、完了時にビューアが読む
-`layered_hypergraph.json` を上書きする。比較に使う場合は例のように別の出力先を指定する。
-完成JSONは solve_layers.py と同じ nodes / hyperedges / overlaps の3項目とし、
-各hyperedgeにlayerを付ける。元のXY・所属・頂点順序・hyperedgeのメタデータを保持する。
-既定出力時の木の詳細と入力の独自メタデータは `results/layers/layered_hypergraph_rooted_tree_initial.json` と
-`results/layers/layered_hypergraph_rooted_tree_checkpoint.json` に保存する。
-レポートは `results/reports/layered_hypergraph_rooted_tree_report.json` に保存する。
-ビューアは配信先の index.html と同じディレクトリにある layered_hypergraph.json を読む。
-
-実行ログには読み込み件数、重なり件数、重み・正則化、目的値、制約検証、座標範囲、
-保存先を表示する。Objective value (solve_layers.py) は、旧版と同じ
-2 * scale * y.T @ L_yy @ y を用い、y = z[1:] - z[0] として再計算した値である。
-新方式の探索目的も同じ式と等価であり、正規化前の二乗和も別に表示する。
---compare を指定すると、その保存配置の目的値と改善量も表示する。
-焼きなましの結果は探索中に見つかった最良値として報告し、大域最適や収束を断定しない。
-
---time-budget 0 は時間制限を無効にする。固定試行回数と同じseedを使う場合に指定する。
-時間予算には前処理・初期化・温度調整も含め、終了時の検証と保存は最後まで行う。
---initial-temperature で温度を指定でき、未指定時は修復済み候補の目的値差から調整する。
---max-repair-steps、--move-weights MOVE SWAP SUBTREE REWIRE、--log-limit も指定できる。
-最良解の途中保存は既定で5秒間隔とし、--checkpoint-interval で変更できる。
-最良状態はメモリ上で毎回更新し、正常終了・時間切れ・中断時には最新の最良解を保存する。
-詳細は [実装計画と実装状況](rooted_tree_layer_assignment_plan.md) を参照。
-
 This project is a complete pipeline for assigning layers (Z-levels) to hyperedges in a hypergraph to avoid overlapping polygons, and rendering them in an interactive 2.5D 3D space.
 
 The system consists of four main components:
 1. **Data Converter (`tools/convert.py`)**: Converts raw hypergraph text data (`original.txt`) to structured JSON format (`original.json`).
 2. **Polygon Optimizer (`solve_polygon_layout.py`)**: Shapes polygons, then uses `--mode arrange` to reduce XY overlaps while preserving the cleaned shapes and shared vertices.
-3. **Layer Assignment Solver (`solve_layers.py`)**: Computes shared vertex weights and overlap constraints, determines layout ordering using Spectral Layout (Fiedler vector), and optimizes layer coordinates using a strictly convex QP formulation solved via SciPy.
+3. **Layer Assignment Solver (`solve_layers.py`, `solve_layers_tree.py`, `solve_layers_compact.py`)**: Computes shared vertex weights and overlap constraints, and optimizes layer coordinates using Spectral Layout + Convex QP (`solve_layers.py`), rooted-tree simulated annealing (`solve_layers_tree.py`), or direct local search with an optional C++17 backend (`solve_layers_compact.py`).
 4. **Interactive 2.5D Viewer (`index.html`)**: An interactive 3D WebGL-based visualizer built using p5.js, featuring translucent polygons, node spheres, vertical connector lines, search filtering, and hover tooltips.
 
 ---
@@ -312,6 +207,63 @@ This script runs the following optimization flow:
 - **Phase 1: Spectral Layout**: Builds the graph Laplacian of shared vertex weights $W$ (regularized by $\epsilon = 10^{-5}$ to ensure connectivity). Computes the Fiedler vector (eigenvector of the second-smallest eigenvalue) to determine a strict stable sorted order.
 - **Phase 2: Convex QP**: Sets up a strictly convex QP on a reduced system of $N-1$ variables by eliminating the anchor constraint ($x_0 = 0$). The objective is scaled for numerical stability and solved via `scipy.optimize.minimize(method='SLSQP')` to ensure $|x_i - x_j| \ge 1.0$ for all overlapping pairs $(i, j) \in C$.
 - Output is stored in `layered_hypergraph.json`.
+
+### 根付き木によるレイヤー割り当て
+
+[solve_layers_tree.py](solve_layers_tree.py) は、仮想根付きのBFS木を初期値とし、
+重なり違反を修復してから、移動・交換・部分木の付け替えを焼きなまし法で探索する。
+修復では移動側と外側を区別せず、一手の二乗距離目的値の増分が小さい合法な移動を選ぶ。
+維持可能な親子関係と子の順序を保持し、候補ごとのQP再求解は行わない。
+
+~~~powershell
+python solve_layers_tree.py --seed 0 --time-budget 300
+python solve_layers_tree.py --time-budget 0 --max-iterations 10000 --seed 0
+python solve_layers_tree.py original.json results/layers/tree_bfs.json --initial-only
+python solve_layers_tree.py original.json results/layers/tree_greedy.json --method greedy --time-budget 60 --compare layered_hypergraph.json
+python -B -m unittest tests.test_solve_layers_tree -v
+~~~
+
+入力の既定値は `original.json`。出力先を省略すると、完了時にビューアが読む
+`layered_hypergraph.json` を上書きする。比較に使う場合は例のように別の出力先を指定する。
+完成JSONは solve_layers.py と同じ nodes / hyperedges / overlaps の3項目とし、
+各hyperedgeにlayerを付ける。元のXY・所属・頂点順序・hyperedgeのメタデータを保持する。
+既定出力時の木の詳細と入力の独自メタデータは `results/layers/layered_hypergraph_rooted_tree_initial.json` と
+`results/layers/layered_hypergraph_rooted_tree_checkpoint.json` に保存する。
+レポートは `results/reports/layered_hypergraph_rooted_tree_report.json` に保存する。
+ビューアは配信先の index.html と同じディレクトリにある layered_hypergraph.json を読む。
+
+実行ログには読み込み件数、重なり件数、重み・正則化、目的値、制約検証、座標範囲、
+保存先を表示する。Objective value (solve_layers.py) は、旧版と同じ
+2 * scale * y.T @ L_yy @ y を用い、y = z[1:] - z[0] として再計算した値である。
+新方式の探索目的も同じ式と等価であり、正規化前の二乗和も別に表示する。
+--compare を指定すると、その保存配置の目的値と改善量も表示する。
+焼きなましの結果は探索中に見つかった最良値として報告し、大域最適や収束を断定しない。
+
+--time-budget 0 は時間制限を無効にする。固定試行回数と同じseedを使う場合に指定する。
+時間予算には前処理・初期化・温度調整も含め、終了時の検証と保存は最後まで行う。
+--initial-temperature で温度を指定でき、未指定時は修復済み候補の目的値差から調整する。
+--max-repair-steps、--move-weights MOVE SWAP SUBTREE REWIRE、--log-limit も指定できる。
+最良解の途中保存は既定で5秒間隔とし、--checkpoint-interval で変更できる。
+最良状態はメモリ上で毎回更新し、正常終了・時間切れ・中断時には最新の最良解を保存する。
+詳細は [実装計画と実装状況](rooted_tree_layer_assignment_plan.md) を参照。
+
+### C++によるレイヤー直接探索
+
+[直接探索ソルバー](solve_layers_compact.py) は、4種の近傍の生成・評価、焼きなまし法、制約のない辺の座標降下を [C++17](native/compact_search.cpp) で実行できる。既存の Python CLI が入力、重なり判定、初期彩色、出力の検証と保存を担当する。ビューアには従来と同じ形式の配置 JSON を渡せる。
+
+MinGW-w64 の `g++` を使う Windows のビルドと実行例。
+
+~~~powershell
+New-Item -ItemType Directory -Force native/build | Out-Null
+g++ -O3 -DNDEBUG -std=c++17 -shared -static-libstdc++ -static-libgcc native/compact_search.cpp -o native/build/compact_search.dll
+python -B solve_layers_compact.py original.json results/experiments/local-native/layout.json --report results/experiments/local-native/report.json --backend native
+~~~
+
+Linux は `g++ -O3 -DNDEBUG -std=c++17 -fPIC -shared native/compact_search.cpp -o native/build/libcompact_search.so`、macOS は `c++ -O3 -DNDEBUG -std=c++17 -dynamiclib native/compact_search.cpp -o native/build/libcompact_search.dylib` を使う。
+
+既定の `--backend auto` は標準の場所にライブラリがあれば C++ を使う。`--backend python` は比較用の Python 探索を選ぶ。別の場所にビルドした場合は `--native-library` で指定する。レポートの `backend` に使用した実装を記録する。検証と速度計測は [比較実験](experiments/visnotes_native_comparison_01/run_experiment.py) を参照する。
+
+seed は探索の乱数列に使う。C++ と Python で浮動小数点の加算順が異なるため、目的値が同じ配置間では選択する層が異なる場合がある。
 
 ### Step 3: Run the Visualizer
 From the repository root, copy the viewer and the layout you want to inspect into a fresh preview directory. The viewer loads the JSON by the name `layered_hypergraph.json`.
