@@ -338,6 +338,7 @@ async function runAudit() {
                 styleA: document.querySelector("#style-a").getBoundingClientRect().height,
                 theme: document.querySelector("#theme-mode").getBoundingClientRect().height,
                 lang: document.querySelector("#lang-mode").getBoundingClientRect().height,
+                framing: document.querySelector("#framing-mode").getBoundingClientRect().height,
                 nodeResults: document.querySelector("#node-results").getBoundingClientRect().height,
             };
             const lights = view.scene.children.filter(c => c.isLight).map(c => c.type);
@@ -834,6 +835,41 @@ async function runAudit() {
             anonObs,
         );
 
+        // 22. Regression (7): ?framing=core focuses on 5-95% core with scaled Z and valid roles
+        await send("Page.navigate", { url: `${base}/viewer_visnotes.html?a=${masutaPropUrl}&anonymize=1&lang=en&framing=core` });
+        await wait(async () => evaluate(`globalThis.__visnotesAudit?.views[0].entries.length > 300 && !globalThis.__visnotesAudit?.views[0].loading`), "framing=core viewer ready");
+        const coreObs = await evaluate(`(() => {
+            const view = __visnotesAudit.views[0];
+            const st = __visnotesAudit.state();
+            const coreZoom = view.camera.zoom;
+            const coreStep = st.step;
+            const coreTarget = view.controls.target.toArray();
+            const invalidRoles = [];
+            const allowed = new Set(${JSON.stringify(ALLOWED_ROLES)});
+            for (const grp of [view.objects, view.highlight, view.cues]) {
+                grp.traverse(obj => {
+                    if (obj.isGroup || obj.isScene || obj.isLight) return;
+                    if (!allowed.has(obj.userData?.role)) invalidRoles.push({ type: obj.type, role: obj.userData?.role });
+                });
+            }
+            const sel = document.querySelector("#framing-mode");
+            sel.value = "full";
+            sel.dispatchEvent(new Event("change"));
+            const fullZoom = view.camera.zoom;
+            const fullStep = __visnotesAudit.state().step;
+            return { framing: st.framing, coreZoom, coreStep, coreTarget, fullZoom, fullStep, invalidRoles };
+        })()`);
+        record(
+            22,
+            "?framing=core zooms onto dense core with proportional adaptive Z and full backward compatibility",
+            coreObs.framing === "core" &&
+                coreObs.coreZoom > 1.2 &&
+                coreObs.coreStep < coreObs.fullStep &&
+                coreObs.fullZoom === 1 &&
+                coreObs.invalidRoles.length === 0,
+            coreObs,
+        );
+
         // 21. Regression (6): Zero external network requests across entire browser session
         const externalRequests = networkRequests.filter(
             (u) => !u.startsWith(base) && !u.startsWith("data:") && !u.startsWith("blob:") && !u.startsWith("about:"),
@@ -846,7 +882,7 @@ async function runAudit() {
         );
 
         // UI extras check
-        assert.ok(initial.selectHeights.styleA < 48 && initial.selectHeights.theme < 48 && initial.selectHeights.lang < 48, "Dropdown selects must not expand to 6.55rem");
+        assert.ok(initial.selectHeights.styleA < 48 && initial.selectHeights.theme < 48 && initial.selectHeights.lang < 48 && initial.selectHeights.framing < 48, "Dropdown selects must not expand to 6.55rem");
         assert.ok(initial.selectHeights.nodeResults > 80, "#node-results must remain multi-row");
 
         checks.sort((a, b) => a.number - b.number);

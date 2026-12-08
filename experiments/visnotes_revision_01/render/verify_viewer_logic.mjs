@@ -42,7 +42,7 @@ for (const id of [
     "remove-b", "reset-view", "focus-zoom", "all-layers", "theme-mode", "lang-mode",
     "xray-toggle", "cues-toggle", "opaque-toggle", "fillet-toggle", "hub-pillars-toggle",
     "anonymize-toggle", "global-style", "elevation-presets", "azimuth-presets",
-    "style-a", "style-b", "file-a", "file-b", "pane-a", "pane-b",
+    "framing-mode", "style-a", "style-b", "file-a", "file-b", "pane-a", "pane-b",
 ]) {
     assert.ok(htmlText.includes(`id="${id}"`), `Missing DOM element #${id}`);
 }
@@ -453,6 +453,7 @@ const idTags = [
     ["chip-anonymize", "label"], ["label-anonymize", "span"], ["anonymize-toggle", "input"],
     ["camera-title", "h2"], ["label-elevation", "span"], ["elevation-presets", "div"],
     ["label-azimuth", "span"], ["azimuth-presets", "div"],
+    ["label-framing", "span"], ["framing-mode", "select"],
     ["layers-title", "h2"], ["layers-hint", "p"], ["label-low", "span"], ["layer-low", "input"],
     ["label-high", "span"], ["layer-high", "input"], ["all-layers", "button"],
     ["label-spacing", "span"], ["spacing", "input"], ["spacing-value", "output"],
@@ -471,6 +472,8 @@ elements.get("theme-mode").value = "light";
 elements.get("theme-mode").options = [makeElement("option", { textContent: "ライト" }), makeElement("option", { textContent: "ダーク" })];
 elements.get("lang-mode").value = "ja";
 elements.get("lang-mode").options = [makeElement("option", { textContent: "日本語" }), makeElement("option", { textContent: "English" })];
+elements.get("framing-mode").value = "full";
+elements.get("framing-mode").options = [makeElement("option", { textContent: "全体 (Full)" }), makeElement("option", { textContent: "主コア (5–95%)" })];
 elements.get("cues-toggle").checked = true;
 elements.get("hub-pillars-toggle").checked = true;
 for (const sId of ["style-a", "style-b"]) {
@@ -1006,6 +1009,33 @@ elements.get("anonymize-toggle").checked = false;
 elements.get("anonymize-toggle").dispatchEvent(new Event("change"));
 
 // =========================================================================
+// NEW REGRESSION AUDIT (7): ?framing=core (5-95% core zoom & adaptive Z)
+// =========================================================================
+await loadURL(view, "/masuta.json");
+elements.get("framing-mode").value = "full";
+elements.get("framing-mode").dispatchEvent(new Event("change"));
+const fullFramingStep = state().step;
+const fullFramingZoom = view.camera.zoom;
+const fullFramingTarget = view.controls.target.toArray();
+assert.equal(fullFramingZoom, 1, "framing=full must keep initial zoom=1");
+assert.ok(Math.abs(fullFramingTarget[0]) < 1e-8 && Math.abs(fullFramingTarget[1]) < 1e-8, "framing=full target must stay XY-centered");
+
+elements.get("framing-mode").value = "core";
+elements.get("framing-mode").dispatchEvent(new Event("change"));
+view.render();
+const coreFramingStep = state().step;
+const coreFramingZoom = view.camera.zoom;
+const coreFramingTarget = view.controls.target.toArray();
+assertAllRenderablesHaveValidRole(view, "masuta framing=core");
+assert.ok(coreFramingZoom > 1.2, `framing=core must zoom into dense core (got zoom=${coreFramingZoom})`);
+assert.ok(coreFramingStep < fullFramingStep, `framing=core must scale adaptive Z step (${coreFramingStep} < ${fullFramingStep})`);
+assert.ok(Math.hypot(coreFramingTarget[0], coreFramingTarget[1]) > 0.05, "framing=core must center camera target on core");
+
+elements.get("framing-mode").value = "full";
+elements.get("framing-mode").dispatchEvent(new Event("change"));
+assert.equal(view.camera.zoom, 1, "Switching back to framing=full restores zoom=1");
+
+// =========================================================================
 // NEW REGRESSION AUDIT (6): Zero external network access + Item 7 & 14 recovery
 // =========================================================================
 await loadURL(view, "https://cdn.example.com/evil.json");
@@ -1039,6 +1069,7 @@ const summary = {
         lang_en_zero_japanese: { pass: true, strings_checked: enStrings.length, jp_leaks: 0 },
         anonymize_zero_vocab_leak: { pass: true, tokens_checked: secretTokens.length, leaks: 0 },
         offline_zero_external_network: { pass: true, fetches_recorded: fetchedUrls.length, external_fetches: 0 },
+        framing_core_5_95_verified: { pass: true, full_zoom: fullFramingZoom, core_zoom: coreFramingZoom, full_step: fullFramingStep, core_step: coreFramingStep },
     },
 };
 await writeFile(join(here, "logic_verification_report.json"), JSON.stringify(summary, null, 2) + "\n", "utf8");

@@ -27,6 +27,7 @@ const UI = {
     globalStyle: byId("global-style"),
     elevationPresets: byId("elevation-presets"),
     azimuthPresets: byId("azimuth-presets"),
+    framing: byId("framing-mode"),
 };
 
 const I18N = {
@@ -73,6 +74,10 @@ const I18N = {
         azimuth: "方位",
         azimuthAria: "方位プリセット",
         topPreset: "Top 90°",
+        framing: "フレーミング",
+        framingAria: "フレーミング基準",
+        framingFull: "全体 (Full)",
+        framingCore: "主コア (5–95%)",
         layersTitle: "表示するレイヤー",
         layersHint: "各配置の最下層を 0 に揃えます。",
         low: "下限",
@@ -167,6 +172,10 @@ const I18N = {
         azimuth: "Azimuth",
         azimuthAria: "Azimuth presets",
         topPreset: "Top 90°",
+        framing: "Framing",
+        framingAria: "Framing mode",
+        framingFull: "Full bounds",
+        framingCore: "Core (5–95%)",
         layersTitle: "Layers",
         layersHint: "Aligns the lowest layer of each layout to 0.",
         low: "Min",
@@ -399,8 +408,46 @@ function notify(message, isError = false) {
     UI.status.classList.toggle("error", isError);
 }
 
+function largestComponentNodes(item) {
+    const all = Array.from(item.nodes.values());
+    if (all.length < 10) return all;
+    const visited = new Set();
+    let best = [];
+    for (const start of all) {
+        if (visited.has(start)) continue;
+        const comp = [];
+        const queue = [start];
+        visited.add(start);
+        while (queue.length) {
+            const cur = queue.shift();
+            comp.push(cur);
+            for (const edge of cur.edges) {
+                for (const nb of edge.members) {
+                    if (!visited.has(nb)) {
+                        visited.add(nb);
+                        queue.push(nb);
+                    }
+                }
+            }
+        }
+        if (comp.length > best.length) best = comp;
+    }
+    return best.length >= Math.max(4, all.length * 0.5) ? best : all;
+}
+
+function quantileSorted(sorted, q) {
+    if (!sorted.length) return 0;
+    const pos = (sorted.length - 1) * q;
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    if (lo === hi) return sorted[lo];
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
 function boundsOf(data) {
     const bounds = { left: Infinity, right: -Infinity, bottom: Infinity, top: -Infinity, degree: 1, height: 0 };
+    const coreXs = [];
+    const coreYs = [];
     for (const item of data) {
         bounds.degree = Math.max(bounds.degree, item.maxDegree);
         bounds.height = Math.max(bounds.height, item.maxHeight);
@@ -410,19 +457,85 @@ function boundsOf(data) {
             bounds.bottom = Math.min(bounds.bottom, point.y);
             bounds.top = Math.max(bounds.top, point.y);
         }
+        for (const point of largestComponentNodes(item)) {
+            coreXs.push(point.x);
+            coreYs.push(point.y);
+        }
     }
     if (!Number.isFinite(bounds.left)) bounds.left = bounds.right = bounds.bottom = bounds.top = 0;
     const width = bounds.right - bounds.left;
     const height = bounds.top - bounds.bottom;
     if (!Number.isFinite(Math.max(width, height))) throw new Error(t().errXYRange);
     const span = Math.max(width, height) || 1;
+    const midX = bounds.left + width / 2;
+    const midY = bounds.bottom + height / 2;
+    const halfX = width / (2 * span);
+    const halfY = height / (2 * span);
+
+    let core = {
+        left: bounds.left,
+        right: bounds.right,
+        bottom: bounds.bottom,
+        top: bounds.top,
+        normMidX: 0,
+        normMidY: 0,
+        halfX,
+        halfY,
+        minX: -halfX,
+        maxX: halfX,
+        minY: -halfY,
+        maxY: halfY,
+        scale: 1,
+    };
+    if (coreXs.length >= 10 && span > EPSILON) {
+        coreXs.sort((a, b) => a - b);
+        coreYs.sort((a, b) => a - b);
+        const qx0 = quantileSorted(coreXs, 0.05);
+        const qx1 = quantileSorted(coreXs, 0.95);
+        const qy0 = quantileSorted(coreYs, 0.05);
+        const qy1 = quantileSorted(coreYs, 0.95);
+        const qSpan = Math.max(qx1 - qx0, qy1 - qy0);
+        if (qSpan > EPSILON) {
+            const padCore = qSpan * 0.12;
+            const cLeft = Math.max(bounds.left, qx0 - padCore);
+            const cRight = Math.min(bounds.right, qx1 + padCore);
+            const cBottom = Math.max(bounds.bottom, qy0 - padCore);
+            const cTop = Math.min(bounds.top, qy1 + padCore);
+            const cWidth = Math.max(EPSILON, cRight - cLeft);
+            const cHeight = Math.max(EPSILON, cTop - cBottom);
+            const cSpan = Math.max(cWidth, cHeight);
+            const scale = Math.min(1, Math.max(0.12, cSpan / span));
+            const cMidX = (cLeft + cRight) / 2;
+            const cMidY = (cBottom + cTop) / 2;
+            const normMidX = (cMidX - midX) / span;
+            const normMidY = (cMidY - midY) / span;
+            const cHalfX = cWidth / (2 * span);
+            const cHalfY = cHeight / (2 * span);
+            core = {
+                left: cLeft,
+                right: cRight,
+                bottom: cBottom,
+                top: cTop,
+                normMidX,
+                normMidY,
+                halfX: cHalfX,
+                halfY: cHalfY,
+                minX: normMidX - cHalfX,
+                maxX: normMidX + cHalfX,
+                minY: normMidY - cHalfY,
+                maxY: normMidY + cHalfY,
+                scale,
+            };
+        }
+    }
     return {
         ...bounds,
-        midX: bounds.left + width / 2,
-        midY: bounds.bottom + height / 2,
+        midX,
+        midY,
         span,
-        halfX: width / (2 * span),
-        halfY: height / (2 * span),
+        halfX,
+        halfY,
+        core,
     };
 }
 
@@ -1271,12 +1384,19 @@ class View {
             locMaxY = Math.min(maxY, oneHop.focusBounds.fMaxY + lpad);
         }
         const useLocalCompact = Boolean(node) && (this.focusZoomed || (style === "focus" && this.camera.zoom > 1.45));
+        const useCoreFrame = !useLocalCompact && state.framing === "core" && this.bounds.core && this.bounds.core.scale < 0.999;
+        const cScale = useCoreFrame ? Math.max(0.42, this.bounds.core.scale) : 1;
+        const corePad = 0.036 * cScale;
+        const frameMinX = useCoreFrame ? Math.max(minX, this.bounds.core.minX - corePad) : minX;
+        const frameMaxX = useCoreFrame ? Math.min(maxX, this.bounds.core.maxX + corePad) : maxX;
+        const frameMinY = useCoreFrame ? Math.max(minY, this.bounds.core.minY - corePad) : minY;
+        const frameMaxY = useCoreFrame ? Math.min(maxY, this.bounds.core.maxY + corePad) : maxY;
 
         // 1. Clean architectural plinth plate on z=0 (base reference floor).
-        const px0 = useLocalCompact ? locMinX : minX;
-        const px1 = useLocalCompact ? locMaxX : maxX;
-        const py0 = useLocalCompact ? locMinY : minY;
-        const py1 = useLocalCompact ? locMaxY : maxY;
+        const px0 = useLocalCompact ? locMinX : frameMinX;
+        const px1 = useLocalCompact ? locMaxX : frameMaxX;
+        const py0 = useLocalCompact ? locMinY : frameMinY;
+        const py1 = useLocalCompact ? locMaxY : frameMaxY;
         const plinthZ = -0.0024;
         const plinthRing = rectPoints(px0, px1, py0, py1, 0);
         const plinthGeom = makeFlatFaceGeometry(THREE, plinthRing);
@@ -1361,15 +1481,15 @@ class View {
         } else if (K <= 12) {
             for (const height of visibleHeights) {
                 const isFoc = focusHeights.has(height);
-                addLayerFrame(height, minX, maxX, minY, maxY, isFoc ? theme.cueFrameFocus : theme.cueFrame, isFoc ? 0.36 : 0.22);
+                addLayerFrame(height, frameMinX, frameMaxX, frameMinY, frameMaxY, isFoc ? theme.cueFrameFocus : theme.cueFrame, isFoc ? 0.36 : 0.22);
             }
         } else if (K <= 25) {
             visibleHeights.forEach((height, idx) => {
                 const isFoc = focusHeights.has(height);
                 if (isFoc) {
-                    addLayerFrame(height, minX, maxX, minY, maxY, theme.cueFrameFocus, 0.34);
+                    addLayerFrame(height, frameMinX, frameMaxX, frameMinY, frameMaxY, theme.cueFrameFocus, 0.34);
                 } else if (idx % 5 === 0 || idx === K - 1) {
-                    addLayerFrame(height, minX, maxX, minY, maxY, theme.cueFrame, 0.16);
+                    addLayerFrame(height, frameMinX, frameMaxX, frameMinY, frameMaxY, theme.cueFrame, 0.16);
                 }
             });
         } else {
@@ -1383,8 +1503,8 @@ class View {
 
         // 4. Right-side Z-axis scale ticks & crimson Focus span bracket (synchronized with heightToZ).
         if (visibleHeights.length) {
-            const axisX = useLocalCompact ? locMinX : minX;
-            const axisY = useLocalCompact ? locMaxY : maxY;
+            const axisX = useLocalCompact ? locMinX : frameMinX;
+            const axisY = useLocalCompact ? locMaxY : frameMaxY;
             const axisHeights = useLocalCompact && focusHeights.size
                 ? visibleHeights.filter((h) => {
                     const fh = Array.from(focusHeights);
@@ -1410,13 +1530,13 @@ class View {
             this.cues.add(axisLine);
             this.axisObjects.push(axisLine);
 
-            const tickSpan = useLocalCompact ? 0.010 : 0.013;
-            const bx = axisX - (useLocalCompact ? 0.014 : 0.018);
-            const labelBaseX = (node && focusHeights.size ? bx : axisX) - (useLocalCompact ? 0.019 : 0.024);
+            const tickSpan = (useLocalCompact ? 0.010 : 0.013) * cScale;
+            const bx = axisX - (useLocalCompact ? 0.014 : 0.018) * cScale;
+            const labelBaseX = (node && focusHeights.size ? bx : axisX) - (useLocalCompact ? 0.019 : 0.024) * cScale;
             const maxLabels = useLocalCompact ? 7 : 8;
             const labelStride = Math.max(1, Math.ceil(axisHeights.length / maxLabels));
-            const labelScaleX = useLocalCompact ? 0.062 : 0.078;
-            const labelScaleY = useLocalCompact ? 0.023 : 0.028;
+            const labelScaleX = (useLocalCompact ? 0.062 : 0.078) * cScale;
+            const labelScaleY = (useLocalCompact ? 0.023 : 0.028) * cScale;
             axisHeights.forEach((height, idx) => {
                 const z = this.heightToZ(height);
                 const isFoc = focusHeights.has(height);
@@ -1577,6 +1697,7 @@ class View {
             return String(a.node.id).localeCompare(String(b.node.id), undefined, { numeric: true });
         });
         const topHubs = candidates.slice(0, 8);
+        const hubScale = state.framing === "core" && this.bounds.core ? Math.max(0.42, this.bounds.core.scale) : 1;
         for (const { node, occ } of topHubs) {
             const [hx, hy] = this.xy(node);
             this.buildVerticalCylinderSegments(
@@ -1584,7 +1705,7 @@ class View {
                 hy,
                 occ[0],
                 occ.at(-1),
-                0.0018,
+                0.0018 * hubScale,
                 () => makeStandardMaterial(this.THREE, {
                     color: theme.hubPillar,
                     roughness: 0.45,
@@ -1597,7 +1718,7 @@ class View {
                 this.subPillarSegments,
             );
             for (const h of occ) {
-                const ring = makeMesh(this.THREE, new this.THREE.RingGeometry(0.0016, 0.0034, 16), theme.hubPillar, 0.38, false, "socket");
+                const ring = makeMesh(this.THREE, new this.THREE.RingGeometry(0.0016 * hubScale, 0.0034 * hubScale, 16), theme.hubPillar, 0.38, false, "socket");
                 ring.position.set(hx, hy, this.heightToZ(h));
                 ring.userData.height = h;
                 ring.userData.isPrimarySocket = false;
@@ -2140,15 +2261,18 @@ async function launch() {
     function visibleViews() { return views.filter((view) => !view.element.hidden); }
     function activeViews() { return visibleViews().filter((view) => view.data); }
     function state() {
+        const framing = UI.framing?.value === "core" ? "core" : "full";
+        const coreFactor = framing === "core" ? (bounds.core?.scale ?? 1) : 1;
         const baseStep = bounds.height > 0 ? adaptiveLayerStep(bounds.height) : LAYER_STEP;
         return {
             selected,
             low: UI.low.valueAsNumber || 0,
             high: UI.high.valueAsNumber || 0,
-            step: baseStep * UI.spacing.valueAsNumber,
+            step: baseStep * coreFactor * UI.spacing.valueAsNumber,
             expand: UI.expand ? (UI.expand.valueAsNumber || 1.0) : 1.0,
             theme: UI.theme.value === "dark" ? "dark" : "light",
             lang: currentLang,
+            framing,
             xray: UI.xray.checked,
             cues: UI.cues.checked,
             opaque: UI.opaque ? UI.opaque.checked : false,
@@ -2209,6 +2333,12 @@ async function launch() {
         setAttr("elevation-presets", "aria-label", L.elevationAria);
         setText("label-azimuth", L.azimuth);
         setAttr("azimuth-presets", "aria-label", L.azimuthAria);
+        setText("label-framing", L.framing);
+        setAttr("framing-mode", "aria-label", L.framingAria);
+        if (UI.framing && UI.framing.options?.length >= 2) {
+            UI.framing.options[0].textContent = L.framingFull;
+            UI.framing.options[1].textContent = L.framingCore;
+        }
         setText("layers-title", L.layersTitle);
         setText("layers-hint", L.layersHint);
         setText("label-low", L.low);
@@ -2395,11 +2525,29 @@ async function launch() {
             for (const view of views) view.focusZoomed = false;
         }
         fit();
+        const st = state();
         const totalZ = currentMaxZ();
         const distance = Math.max(2, Math.hypot(1, 1, totalZ) * 2);
+        const isCore = st.framing === "core" && bounds.core && bounds.core.scale < 0.999;
+        let targetX = 0;
+        let targetY = 0;
+        let initialZoom = 1;
+        if (isCore) {
+            targetX = bounds.core.normMidX;
+            targetY = bounds.core.normMidY;
+            const visible = visibleViews().filter((v) => v.stage.clientWidth > 0 && v.stage.clientHeight > 0);
+            if (visible.length) {
+                const { projW, projH } = projectedSpan(bounds.core.halfX, bounds.core.halfY, totalZ, 0.055 * bounds.core.scale);
+                const camW = visible[0].camera.right - visible[0].camera.left;
+                const camH = visible[0].camera.top - visible[0].camera.bottom;
+                if (projW > EPSILON && projH > EPSILON && camW > EPSILON && camH > EPSILON) {
+                    initialZoom = Math.min(12, Math.max(1, Math.min(camW / projW, camH / projH) * 0.94));
+                }
+            }
+        }
         syncing = true;
         for (const view of views) {
-            const target = view.controls.target.set(0, 0, totalZ / 2);
+            const target = view.controls.target.set(targetX, targetY, totalZ / 2);
             view.camera.near = distance / 1000;
             view.camera.far = distance * 8 + totalZ * 2;
             view.camera.position.set(
@@ -2407,7 +2555,7 @@ async function launch() {
                 target.y + distance * Math.sin(viewAngles.azimuth) * Math.cos(viewAngles.elevation),
                 target.z + distance * Math.sin(viewAngles.elevation),
             );
-            view.camera.zoom = 1;
+            view.camera.zoom = initialZoom;
             view.camera.updateProjectionMatrix();
             view.controls.update();
         }
@@ -2653,6 +2801,7 @@ async function launch() {
     }
     UI.theme.addEventListener("change", applyTheme);
     if (UI.lang) UI.lang.addEventListener("change", () => applyLanguage(UI.lang.value));
+    if (UI.framing) UI.framing.addEventListener("change", resetView);
     UI.xray.addEventListener("change", refresh);
     UI.cues.addEventListener("change", refresh);
     if (UI.opaque) UI.opaque.addEventListener("change", refresh);
@@ -2740,6 +2889,7 @@ async function launch() {
     if (params.get("opaque") === "1" && UI.opaque) UI.opaque.checked = true;
     if (params.get("fillet") === "1" && UI.fillet) UI.fillet.checked = true;
     if (params.get("hubpillars") === "0" && UI.hubPillars) UI.hubPillars.checked = false;
+    if (params.get("framing") === "core" && UI.framing) UI.framing.value = "core";
     const styleParam = params.get("style");
     if (["fill", "outline", "focus"].includes(styleParam)) {
         for (const view of views) view.styleSelect.value = styleParam;

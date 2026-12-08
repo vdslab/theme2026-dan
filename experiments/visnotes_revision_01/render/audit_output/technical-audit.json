@@ -7,12 +7,13 @@
     "jsVersion": "15.8.62.31"
   },
   "fixture": "/experiments/visnotes_revision_01/render/audit_fixture.json",
-  "passed": 21,
-  "total": 21,
+  "passed": 22,
+  "total": 22,
   "selectHeights": {
     "styleA": 28.3125,
     "theme": 29.59375,
     "lang": 29.59375,
+    "framing": 30.53125,
     "nodeResults": 104.796875
   },
   "checks": [
@@ -439,6 +440,7 @@
           "styleA": 28.3125,
           "theme": 29.59375,
           "lang": 29.59375,
+          "framing": 30.53125,
           "nodeResults": 104.796875
         },
         "theme": "light",
@@ -732,7 +734,7 @@
       "result": "pass",
       "observed": {
         "langAttr": "en",
-        "stringCount": 141,
+        "stringCount": 147,
         "leaks": []
       },
       "evidence": "technical-audit.json"
@@ -754,8 +756,27 @@
       "description": "Zero external network requests (100% offline operation)",
       "result": "pass",
       "observed": {
-        "totalRequests": 27,
+        "totalRequests": 33,
         "externalRequests": []
+      },
+      "evidence": "technical-audit.json"
+    },
+    {
+      "number": 22,
+      "description": "?framing=core zooms onto dense core with proportional adaptive Z and full backward compatibility",
+      "result": "pass",
+      "observed": {
+        "framing": "core",
+        "coreZoom": 2.1269880922157136,
+        "coreStep": 0.0068879008188928,
+        "coreTarget": [
+          -0.14288457763254941,
+          -0.2689959863162499,
+          0.13431406596840956
+        ],
+        "fullZoom": 1,
+        "fullStep": 0.019230769230769232,
+        "invalidRoles": []
       },
       "evidence": "technical-audit.json"
     }
