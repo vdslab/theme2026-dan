@@ -15,7 +15,7 @@ Implements Phase 0/1 evaluation components for `free_xy_coopt_01`:
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 import hashlib
 from itertools import combinations, groupby
 import json
@@ -35,11 +35,66 @@ from solve_layers import dsatur_coloring
 from solve_polygon_layout import PolygonProblem, face_metrics, signed_area
 
 AREA_TOLERANCE = 1e-9
+MIN_AREA_TOLERANCE = 1e-18
+MIN_COORD_TOLERANCE = 1e-15
 PROJ_AREA_EPS = 1e-12
 AZIMUTHS_4DIR = (45, 135, 225, 315)
 DEFAULT_SPAN_Z_FACTOR = 0.01
 DEFAULT_CORE_Z_FACTOR = 0.01
 DEFAULT_MEDIAN_EDGE_Z_FACTOR = 0.10
+
+
+def compute_xy_span_raw(payload: dict) -> float:
+    """Return raw bounding-box max span of `payload['nodes']`, falling back to 1.0."""
+    nodes = payload.get("nodes", [])
+    if len(nodes) < 2:
+        return 1.0
+    pts = np.asarray([[float(n["x"]), float(n["y"])] for n in nodes], dtype=np.float64)
+    span = float(max(np.ptp(pts[:, 0]), np.ptp(pts[:, 1])))
+    return span if span > 0.0 else 1.0
+
+
+def compute_area_tolerance(payload: dict, span: float | None = None) -> float:
+    """Span-normalized area tolerance to avoid missing overlaps at tiny coordinate scales."""
+    s = compute_xy_span_raw(payload) if span is None else float(span)
+    if not math.isfinite(s) or s <= 0.0:
+        s = 1.0
+    return max(MIN_AREA_TOLERANCE, min(AREA_TOLERANCE, 1e-12 * s * s))
+
+
+def compute_coord_tolerance(payload: dict, span: float | None = None) -> float:
+    """Span-normalized coordinate coincidence tolerance."""
+    s = compute_xy_span_raw(payload) if span is None else float(span)
+    if not math.isfinite(s) or s <= 0.0:
+        s = 1.0
+    return max(MIN_COORD_TOLERANCE, min(1e-9, 1e-12 * s))
+
+
+def _validate_payload_references(payload: dict) -> tuple[dict, list[dict], list[dict]]:
+    """Validate node ID uniqueness, finite coordinates, and hyperedge node references."""
+    nodes = list(payload.get("nodes", []))
+    edges = list(payload.get("hyperedges", []))
+    nodes_by_id: dict = {}
+    for node in nodes:
+        nid = node["id"]
+        if nid in nodes_by_id:
+            raise ValueError("Node IDs must be unique")
+        x = float(node["x"])
+        y = float(node["y"])
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError(f"Node {nid} has non-finite coordinates")
+        nodes_by_id[nid] = node
+
+    seen_edge_ids: set = set()
+    for idx, edge in enumerate(edges):
+        eid = edge.get("id", idx)
+        if eid in seen_edge_ids:
+            raise ValueError("Hyperedge IDs must be unique")
+        seen_edge_ids.add(eid)
+        missing = [u for u in edge.get("nodes", []) if u not in nodes_by_id]
+        if missing:
+            raise ValueError(f"Edge {eid} references missing nodes: {set(missing)}")
+    return nodes_by_id, nodes, edges
 
 
 def sha256_file(path: Path) -> str:
@@ -63,6 +118,41 @@ def edge_ring_coords(nodes_by_id: dict, edge: dict) -> list[tuple[float, float]]
     return ring
 
 
+def detect_pinched_or_degenerate_ring(
+    nodes_by_id: dict,
+    edge: dict,
+    *,
+    coord_eps: float = 1e-12,
+) -> tuple[bool, str | None]:
+    """Detect degenerate/pinched face rings (e.g., adjacent or repeated coincident coords)."""
+    raw_ids = list(edge["nodes"])
+    uniq_ids = list(dict.fromkeys(raw_ids))
+    if len(uniq_ids) < 3:
+        return False, None
+    if len(raw_ids) != len(uniq_ids):
+        return True, "duplicate_node_id_in_edge"
+
+    coords = [(float(nodes_by_id[u]["x"]), float(nodes_by_id[u]["y"])) for u in uniq_ids]
+    n = len(coords)
+    for i in range(n):
+        x1, y1 = coords[i]
+        x2, y2 = coords[(i + 1) % n]
+        if math.hypot(x2 - x1, y2 - y1) <= coord_eps:
+            return True, "adjacent_coincident_vertices"
+
+    for i in range(n):
+        xi, yi = coords[i]
+        for j in range(i + 1, n):
+            xj, yj = coords[j]
+            if math.hypot(xj - xi, yj - yi) <= coord_eps:
+                return True, "coincident_vertices"
+
+    compressed = edge_ring_coords(nodes_by_id, edge)
+    if len(compressed) < n:
+        return True, "compressed_degenerate_ring"
+    return False, None
+
+
 def all_interior_angles_degrees(pts: np.ndarray) -> np.ndarray:
     ring = pts
     if len(ring) < 3:
@@ -75,7 +165,9 @@ def all_interior_angles_degrees(pts: np.ndarray) -> np.ndarray:
     v_next = next_pts - ring
     len_prev = np.linalg.norm(v_prev, axis=1)
     len_next = np.linalg.norm(v_next, axis=1)
-    if np.min(len_prev) <= 1e-12 or np.min(len_next) <= 1e-12:
+    scale_len = max(float(np.max(len_prev)), float(np.max(len_next)), 0.0)
+    len_tol = max(1e-15, min(1e-12, 1e-9 * scale_len)) if scale_len > 0.0 else 1e-15
+    if np.min(len_prev) <= len_tol or np.min(len_next) <= len_tol:
         return np.zeros(len(ring), dtype=np.float64)
     ang_next = np.arctan2(v_next[:, 1], v_next[:, 0])
     ang_prev = np.arctan2(v_prev[:, 1], v_prev[:, 0])
@@ -527,35 +619,295 @@ def _graph_bounds(
     }
 
 
-def extract_valid_polygons(payload: dict) -> tuple[list[tuple[int, Polygon, set]], int]:
-    """Build Shapely polygons for all >=3-vertex hyperedges and count self-crossing/invalid ones."""
-    nodes_by_id = {n["id"]: n for n in payload["nodes"]}
+def inspect_polygon_validity(payload: dict) -> dict:
+    """Inspect all >=3-vertex hyperedges for area validity, crossing, and pinched rings."""
+    nodes_by_id, _, edges = _validate_payload_references(payload)
+    span = compute_xy_span_raw(payload)
+    area_tol = compute_area_tolerance(payload, span=span)
+    coord_tol = compute_coord_tolerance(payload, span=span)
+
     valid_faces: list[tuple[int, Polygon, set]] = []
     invalid_or_self_crossing = 0
-    for idx, edge in enumerate(payload["hyperedges"]):
+    pinched_or_degenerate = 0
+    pinched_details: list[dict] = []
+
+    for idx, edge in enumerate(edges):
         mset = set(edge["nodes"])
         if len(mset) < 3:
             continue
+        is_pinched, pinch_reason = detect_pinched_or_degenerate_ring(
+            nodes_by_id,
+            edge,
+            coord_eps=coord_tol,
+        )
+        if is_pinched:
+            pinched_or_degenerate += 1
+            pinched_details.append({
+                "edge_index": idx,
+                "edge_id": edge.get("id", idx),
+                "reason": pinch_reason,
+            })
+
         ring = edge_ring_coords(nodes_by_id, edge)
         if len(ring) < 3:
             invalid_or_self_crossing += 1
             continue
+
         pts_arr = np.asarray(ring, dtype=np.float64)
         poly = Polygon(ring)
         is_simple = bool(
-            poly.is_valid
+            (not is_pinched)
+            and poly.is_valid
             and not poly.is_empty
-            and poly.area > AREA_TOLERANCE
+            and poly.area > area_tol
             and simple_ring_non_crossing(pts_arr)
         )
         if not is_simple:
             invalid_or_self_crossing += 1
             repaired = poly.buffer(0)
-            if repaired is not None and not repaired.is_empty and repaired.area > AREA_TOLERANCE:
+            if repaired is not None and not repaired.is_empty and repaired.area > area_tol:
                 valid_faces.append((idx, repaired, mset))
         else:
             valid_faces.append((idx, poly, mset))
-    return valid_faces, invalid_or_self_crossing
+
+    return {
+        "valid_faces": valid_faces,
+        "invalid_or_self_crossing": invalid_or_self_crossing,
+        "pinched_or_degenerate": pinched_or_degenerate,
+        "pinched_details": pinched_details,
+        "area_tolerance": area_tol,
+        "coord_tolerance": coord_tol,
+        "xy_span_raw": span,
+    }
+
+
+def extract_valid_polygons(payload: dict) -> tuple[list[tuple[int, Polygon, set]], int]:
+    """Build Shapely polygons for all >=3-vertex hyperedges and count self-crossing/invalid ones."""
+    info = inspect_polygon_validity(payload)
+    return info["valid_faces"], int(info["invalid_or_self_crossing"])
+
+
+def _find_proper_subset_bipartite_cycle(
+    left_adj: list[list[int]],
+    right_adj: list[list[int]],
+    total_left: int,
+    *,
+    max_visits: int = 2500,
+) -> list[int] | None:
+    """Find a bipartite simple cycle of length >= 6 using < total_left left-nodes.
+
+    A cycle of length 4 on two left-nodes and two right-nodes corresponds to a
+    3-adjacent 2-bundle (handled separately). A simple cycle of length >= 6 over
+    a proper subset of `left_adj` identifies a strangled vertex / hyperedge candidate
+    under Oliver et al. (2024/2025).
+    """
+    n_left = len(left_adj)
+    n_right = len(right_adj)
+    if total_left < 4 or n_left < 3 or n_right < 3:
+        return None
+
+    # 2-core peeling on the bipartite graph
+    deg_l = [len(left_adj[i]) for i in range(n_left)]
+    deg_r = [len(right_adj[j]) for j in range(n_right)]
+    alive_l = [deg_l[i] >= 2 for i in range(n_left)]
+    alive_r = [deg_r[j] >= 2 for j in range(n_right)]
+
+    q_l = deque(i for i in range(n_left) if not alive_l[i])
+    q_r = deque(j for j in range(n_right) if not alive_r[j])
+    while q_l or q_r:
+        while q_l:
+            li = q_l.popleft()
+            for rj in left_adj[li]:
+                if alive_r[rj]:
+                    deg_r[rj] -= 1
+                    if deg_r[rj] < 2:
+                        alive_r[rj] = False
+                        q_r.append(rj)
+        while q_r:
+            rj = q_r.popleft()
+            for li in right_adj[rj]:
+                if alive_l[li]:
+                    deg_l[li] -= 1
+                    if deg_l[li] < 2:
+                        alive_l[li] = False
+                        q_l.append(li)
+
+    core_left = [i for i in range(n_left) if alive_l[i]]
+    if len(core_left) < 3:
+        return None
+
+    core_left_adj = [[rj for rj in left_adj[i] if alive_r[rj]] for i in range(n_left)]
+    core_right_adj = [[li for li in right_adj[j] if alive_l[li]] for j in range(n_right)]
+    max_cycle_left = total_left - 1
+    visits = 0
+
+    for start in core_left:
+        used_r = [False] * n_right
+        used_l = [False] * n_left
+        used_l[start] = True
+        path_l = [start]
+
+        def dfs(cur_l: int) -> list[int] | None:
+            nonlocal visits
+            if visits >= max_visits:
+                return None
+            for rj in core_left_adj[cur_l]:
+                if used_r[rj]:
+                    continue
+                used_r[rj] = True
+                for nxt_l in core_right_adj[rj]:
+                    if nxt_l == start:
+                        if 3 <= len(path_l) <= max_cycle_left:
+                            return list(path_l)
+                        continue
+                    if nxt_l < start or used_l[nxt_l]:
+                        continue
+                    if len(path_l) >= max_cycle_left:
+                        continue
+                    visits += 1
+                    if visits >= max_visits:
+                        used_r[rj] = False
+                        return None
+                    used_l[nxt_l] = True
+                    path_l.append(nxt_l)
+                    found = dfs(nxt_l)
+                    if found is not None:
+                        return found
+                    path_l.pop()
+                    used_l[nxt_l] = False
+                used_r[rj] = False
+            return None
+
+        res = dfs(start)
+        if res is not None:
+            return res
+        if visits >= max_visits:
+            break
+    return None
+
+
+def diagnose_oliver_forbidden_structures(
+    face_edge_indices: list[int],
+    face_member_sets: dict[int, set],
+    edges: list[dict],
+    topo_ge3_pairs: list[tuple[int, int]],
+    bundles_ge3: list[dict],
+    *,
+    sample_limit: int = 10,
+) -> dict:
+    """Detect Oliver (2024/2025) forbidden sub-hypergraphs on face hyperedges."""
+    # (c) Strangled vertex candidates
+    vert_to_faces: dict = defaultdict(list)
+    for ei in face_edge_indices:
+        for v in face_member_sets[ei]:
+            vert_to_faces[v].append(ei)
+
+    strangled_vertices: list[dict] = []
+    for v, inc_faces in sorted(vert_to_faces.items(), key=lambda kv: (str(type(kv[0])), str(kv[0]))):
+        if len(inc_faces) < 4:
+            continue
+        face_to_local = {ei: idx for idx, ei in enumerate(inc_faces)}
+        right_map: dict = {}
+        left_adj: list[list[int]] = [[] for _ in inc_faces]
+        right_adj: list[list[int]] = []
+        # Count occurrences across incident faces so degree-1 outer vertices are pruned early
+        other_counts: dict = defaultdict(int)
+        for ei in inc_faces:
+            for u in face_member_sets[ei]:
+                if u != v:
+                    other_counts[u] += 1
+        for ei in inc_faces:
+            li = face_to_local[ei]
+            for u in face_member_sets[ei]:
+                if u == v or other_counts[u] < 2:
+                    continue
+                rj = right_map.get(u)
+                if rj is None:
+                    rj = len(right_adj)
+                    right_map[u] = rj
+                    right_adj.append([])
+                left_adj[li].append(rj)
+                right_adj[rj].append(li)
+        cyc = _find_proper_subset_bipartite_cycle(left_adj, right_adj, len(inc_faces))
+        if cyc is not None:
+            cyc_edges = [inc_faces[li] for li in cyc]
+            strangled_vertices.append({
+                "vertex_id": v,
+                "incident_face_count": len(inc_faces),
+                "cycle_face_count": len(cyc_edges),
+                "cycle_edge_indices": cyc_edges,
+                "cycle_edge_ids": [edges[idx]["id"] for idx in cyc_edges],
+            })
+
+    # (d) Strangled hyperedge candidates (primal-dual symmetric)
+    strangled_hyperedges: list[dict] = []
+    # Precompute face pairs sharing >= 2 vertices using vertex->faces inverted index
+    pair_shared_verts: dict[tuple[int, int], list] = defaultdict(list)
+    for v, f_list in vert_to_faces.items():
+        if len(f_list) < 2:
+            continue
+        for i in range(len(f_list)):
+            fi = f_list[i]
+            for j in range(i + 1, len(f_list)):
+                fj = f_list[j]
+                pair = (fi, fj) if fi < fj else (fj, fi)
+                pair_shared_verts[pair].append(v)
+
+    face_neighbor_shared: dict[int, list[tuple[int, list]]] = defaultdict(list)
+    for (fi, fj), shared_vs in pair_shared_verts.items():
+        if len(shared_vs) >= 2:
+            face_neighbor_shared[fi].append((fj, shared_vs))
+            face_neighbor_shared[fj].append((fi, shared_vs))
+
+    for ei in face_edge_indices:
+        verts = sorted(face_member_sets[ei], key=lambda x: (str(type(x)), str(x)))
+        if len(verts) < 4:
+            continue
+        neighbors = face_neighbor_shared.get(ei, [])
+        if len(neighbors) < 3:
+            continue
+        vert_to_local = {u: idx for idx, u in enumerate(verts)}
+        left_adj = [[] for _ in verts]
+        right_adj = []
+        right_faces: list[int] = []
+        for fj, shared_vs in neighbors:
+            rj = len(right_adj)
+            right_faces.append(fj)
+            rlist = []
+            for u in shared_vs:
+                li = vert_to_local[u]
+                left_adj[li].append(rj)
+                rlist.append(li)
+            right_adj.append(rlist)
+        cyc = _find_proper_subset_bipartite_cycle(left_adj, right_adj, len(verts))
+        if cyc is not None:
+            cyc_verts = [verts[li] for li in cyc]
+            strangled_hyperedges.append({
+                "edge_index": ei,
+                "edge_id": edges[ei]["id"],
+                "vertex_count": len(verts),
+                "cycle_vertex_count": len(cyc_verts),
+                "cycle_vertex_ids": cyc_verts,
+            })
+
+    has_3adj_2bundle = len(topo_ge3_pairs) > 0
+    has_2adj_3bundle = len(bundles_ge3) > 0
+    has_strangled_v = len(strangled_vertices) > 0
+    has_strangled_e = len(strangled_hyperedges) > 0
+    any_forbidden = has_3adj_2bundle or has_2adj_3bundle or has_strangled_v or has_strangled_e
+
+    lim = max(0, int(sample_limit))
+    return {
+        "three_adjacent_2_bundle_pair_count": len(topo_ge3_pairs),
+        "two_adjacent_3_bundle_count": len(bundles_ge3),
+        "strangled_vertex_candidate_count": len(strangled_vertices),
+        "strangled_hyperedge_candidate_count": len(strangled_hyperedges),
+        "has_forbidden_structure": any_forbidden,
+        "convex_polygon_planar_necessary_ok": not any_forbidden,
+        "oliver_min_layers_lb": 2 if (face_edge_indices and any_forbidden) else (1 if face_edge_indices else 0),
+        "strangled_vertex_samples": strangled_vertices[:lim],
+        "strangled_hyperedge_samples": strangled_hyperedges[:lim],
+    }
 
 
 def diagnose_overlaps_and_bounds(
@@ -565,7 +917,7 @@ def diagnose_overlaps_and_bounds(
     top_bundles_limit: int = 10,
 ) -> dict:
     """Separate XY-dependent overlap bounds, XY-independent >=3-shared clique bounds, and 2-adjacent bundle bounds."""
-    edges = payload["hyperedges"]
+    _, nodes, edges = _validate_payload_references(payload)
     n_edges = len(edges)
     face_edge_indices: list[int] = []
     face_member_sets: dict[int, set] = {}
@@ -576,7 +928,12 @@ def diagnose_overlaps_and_bounds(
             face_member_sets[idx] = mset
 
     # --- (1) Current / Input XY overlap graph via independent STRtree ---
-    valid_faces, invalid_faces_count = extract_valid_polygons(payload)
+    poly_info = inspect_polygon_validity(payload)
+    valid_faces = poly_info["valid_faces"]
+    invalid_faces_count = int(poly_info["invalid_or_self_crossing"])
+    pinched_count = int(poly_info["pinched_or_degenerate"])
+    area_tol = float(poly_info["area_tolerance"])
+
     overlaps_all: list[tuple[int, int]] = []
     buckets: dict[str, list[tuple[int, int]]] = {"0": [], "1": [], "2": [], ">=3": []}
 
@@ -587,7 +944,7 @@ def diagnose_overlaps_and_bounds(
         left, right = left[keep], right[keep]
         if len(left):
             areas = shapely.area(shapely.intersection(shapes[left], shapes[right]))
-            hits = np.flatnonzero(areas > AREA_TOLERANCE)
+            hits = np.flatnonzero(areas > area_tol)
             for k in hits:
                 ei, _, mi = valid_faces[int(left[k])]
                 ej, _, mj = valid_faces[int(right[k])]
@@ -671,15 +1028,32 @@ def diagnose_overlaps_and_bounds(
     bundles_ge3.sort(key=lambda row: (-row["q"], str(row["u"]), str(row["v"])))
     max_q_ge3 = bundles_ge3[0]["q"] if bundles_ge3 else 0
     bundle_lb = (max_q_ge3 + 1) // 2 if max_q_ge3 >= 3 else (1 if face_edge_indices else 0)
-    combined_topo_lb = max(int(topo_ge3_bounds["omega"]), int(bundle_lb))
+
+    # --- (4) Oliver (2024/2025) forbidden sub-hypergraph diagnostics ---
+    oliver_diag = diagnose_oliver_forbidden_structures(
+        face_edge_indices,
+        face_member_sets,
+        edges,
+        topo_ge3_pairs,
+        bundles_ge3,
+        sample_limit=top_bundles_limit,
+    )
+    combined_topo_lb = max(
+        int(topo_ge3_bounds["omega"]),
+        int(bundle_lb),
+        int(oliver_diag["oliver_min_layers_lb"]),
+    )
 
     return {
         "graph_counts": {
-            "node_count": len(payload["nodes"]),
+            "node_count": len(nodes),
             "hyperedge_count": n_edges,
             "face_hyperedge_count": len(face_edge_indices),
             "valid_polygon_count": len(valid_faces),
             "invalid_or_self_crossing_count": invalid_faces_count,
+            "pinched_or_degenerate_count": pinched_count,
+            "empty_input": len(nodes) == 0,
+            "area_tolerance_used": area_tol,
         },
         "xy_overlap_diagnosis": {
             "overlaps_total": len(overlaps_all),
@@ -713,6 +1087,7 @@ def diagnose_overlaps_and_bounds(
             "q_histogram": {str(k): q_hist[k] for k in sorted(q_hist)},
             "top_bundles": bundles_ge3[:max(0, int(top_bundles_limit))],
         },
+        "oliver_forbidden_diagnosis": oliver_diag,
         "summary": {
             "xy_omega_all": int(xy_all_bounds["omega"]),
             "xy_dsatur_K_all": int(xy_all_bounds["dsatur_K"]),
@@ -720,6 +1095,9 @@ def diagnose_overlaps_and_bounds(
             "xy_dsatur_K_ge1": int(xy_ge1_bounds["dsatur_K"]),
             "topo_omega_ge3": int(topo_ge3_bounds["omega"]),
             "bundle_lower_bound": int(bundle_lb),
+            "oliver_min_layers_lb": int(oliver_diag["oliver_min_layers_lb"]),
+            "strangled_vertex_count": int(oliver_diag["strangled_vertex_candidate_count"]),
+            "strangled_hyperedge_count": int(oliver_diag["strangled_hyperedge_candidate_count"]),
             "combined_topo_lower_bound": int(combined_topo_lb),
             "actual_K": actual_k,
         },
@@ -771,10 +1149,8 @@ def evaluate_layout_unified(
     fixed_center: tuple[float, float] | list[float] | None = None,
 ) -> dict:
     """Unified evaluation of 3D metrics, separated 4-Dir FP/TP, topological bounds, 2D shape, and STRtree checks."""
+    nodes_by_id, nodes, edges = _validate_payload_references(payload)
     ref = ref_payload if ref_payload is not None else payload
-    nodes = payload["nodes"]
-    edges = payload["hyperedges"]
-    nodes_by_id = {n["id"]: n for n in nodes}
 
     ref_node_ids = [n["id"] for n in ref["nodes"]]
     cur_node_ids = [n["id"] for n in nodes]
@@ -783,11 +1159,20 @@ def evaluate_layout_unified(
     cur_edge_members = {e["id"]: frozenset(e["nodes"]) for e in edges}
     memberships_ok = ref_edge_members == cur_edge_members
 
-    xy_ref = np.array([[float(n["x"]), float(n["y"])] for n in ref["nodes"]], dtype=np.float64)
-    xy_cur = np.array(
-        [[float(nodes_by_id[nid]["x"]), float(nodes_by_id[nid]["y"])] for nid in ref_node_ids],
-        dtype=np.float64,
-    ) if node_ids_ok else np.array([[float(n["x"]), float(n["y"])] for n in nodes], dtype=np.float64)
+    xy_ref = (
+        np.array([[float(n["x"]), float(n["y"])] for n in ref["nodes"]], dtype=np.float64)
+        if ref["nodes"]
+        else np.zeros((0, 2), dtype=np.float64)
+    )
+    if nodes and node_ids_ok:
+        xy_cur = np.array(
+            [[float(nodes_by_id[nid]["x"]), float(nodes_by_id[nid]["y"])] for nid in ref_node_ids],
+            dtype=np.float64,
+        )
+    elif nodes:
+        xy_cur = np.array([[float(n["x"]), float(n["y"])] for n in nodes], dtype=np.float64)
+    else:
+        xy_cur = np.zeros((0, 2), dtype=np.float64)
 
     ref_span = float(max(np.ptp(xy_ref[:, 0]), np.ptp(xy_ref[:, 1]))) if len(xy_ref) else 1.0
     ref_span = ref_span if ref_span > 1e-12 else 1.0
@@ -800,7 +1185,10 @@ def evaluate_layout_unified(
 
     # Bounds and overlap graph diagnostics (includes independent STRtree polygon validation)
     bounds_diag = diagnose_overlaps_and_bounds(payload)
-    valid_faces, invalid_or_self_crossing = extract_valid_polygons(payload)
+    poly_info = inspect_polygon_validity(payload)
+    valid_faces = poly_info["valid_faces"]
+    invalid_or_self_crossing = int(poly_info["invalid_or_self_crossing"])
+    pinched_or_degenerate = int(poly_info["pinched_or_degenerate"])
 
     levels = [int(e.get("layer", 0)) for e in edges]
     k_layers = len(set(levels)) if edges else 0
@@ -857,24 +1245,32 @@ def evaluate_layout_unified(
                 fi_covers = len(pairs)
 
     # 2D Shape Quality
-    prob = PolygonProblem(payload)
-    fmetrics = face_metrics(prob, prob.initial, reorder=False)
-    regs = [float(f["regularity_ratio"]) for f in fmetrics]
-    concave_count = sum(1 for f in fmetrics if float(f["hull_deficit"]) > 1e-6)
+    if nodes:
+        prob = PolygonProblem(payload)
+        fmetrics = face_metrics(prob, prob.initial, reorder=False)
+        regs = [float(f["regularity_ratio"]) for f in fmetrics]
+        concave_count = sum(1 for f in fmetrics if float(f["hull_deficit"]) > 1e-6)
 
-    min_angles = []
-    acute_lt15_faces = 0
-    acute_lt15_corners = 0
-    for f_idx in prob.faces:
-        pts_face = prob.initial[prob.members[f_idx]]
-        angs = all_interior_angles_degrees(pts_face)
-        if len(angs):
-            m_ang = float(np.min(angs))
-            min_angles.append(m_ang)
-            n_ac = int(np.count_nonzero(angs < 15.0))
-            if n_ac > 0:
-                acute_lt15_faces += 1
-                acute_lt15_corners += n_ac
+        min_angles = []
+        acute_lt15_faces = 0
+        acute_lt15_corners = 0
+        for f_idx in prob.faces:
+            pts_face = prob.initial[prob.members[f_idx]]
+            angs = all_interior_angles_degrees(pts_face)
+            if len(angs):
+                m_ang = float(np.min(angs))
+                min_angles.append(m_ang)
+                n_ac = int(np.count_nonzero(angs < 15.0))
+                if n_ac > 0:
+                    acute_lt15_faces += 1
+                    acute_lt15_corners += n_ac
+    else:
+        fmetrics = []
+        regs = []
+        concave_count = 0
+        min_angles = []
+        acute_lt15_faces = 0
+        acute_lt15_corners = 0
 
     # Separated 4-Dir FP/TP across scales
     proj4 = compute_4dir_fp_tp_multi(
@@ -959,11 +1355,14 @@ def evaluate_layout_unified(
         "verification": {
             "same_layer_overlap_violations": same_layer_violations,
             "invalid_or_self_intersecting_faces": invalid_or_self_crossing,
+            "pinched_or_degenerate_faces": pinched_or_degenerate,
+            "empty_input": len(nodes) == 0,
             "node_ids_preserved": node_ids_ok,
             "memberships_preserved": memberships_ok,
             "all_valid": bool(
                 same_layer_violations == 0
                 and invalid_or_self_crossing == 0
+                and pinched_or_degenerate == 0
                 and node_ids_ok
                 and memberships_ok
             ),

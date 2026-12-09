@@ -321,6 +321,180 @@ class TestFreeXyMetricsAndBounds(unittest.TestCase):
                 self.assertTrue(any("circular" in note for note in fb_res["fallback_notes"]))
                 self.assertTrue(fb_res["evaluation"]["verification"]["all_valid"])
 
+    def test_tiny_scale_overlap_detected_not_bypassed_by_area_tol(self):
+        # Case 1: Fully overlapping 1e-5 x 1e-5 squares (area = 1e-10 < 1e-9) on the same layer
+        tiny_full = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 1e-5, "y": 0.0},
+                {"id": 2, "x": 1e-5, "y": 1e-5},
+                {"id": 3, "x": 0.0, "y": 1e-5},
+                {"id": 4, "x": 0.0, "y": 0.0},
+                {"id": 5, "x": 1e-5, "y": 0.0},
+                {"id": 6, "x": 1e-5, "y": 1e-5},
+                {"id": 7, "x": 0.0, "y": 1e-5},
+            ],
+            "hyperedges": [
+                {"id": "e0", "nodes": [0, 1, 2, 3], "layer": 0},
+                {"id": "e1", "nodes": [4, 5, 6, 7], "layer": 0},
+            ],
+        }
+        diag_full = diagnose_overlaps_and_bounds(tiny_full)
+        ev_full = evaluate_layout_unified(tiny_full)
+        self.assertEqual(diag_full["xy_overlap_diagnosis"]["overlaps_0_shared"], 1)
+        self.assertEqual(diag_full["xy_overlap_diagnosis"]["same_layer_violations"], 1)
+        self.assertFalse(ev_full["verification"]["all_valid"])
+
+        # Case 2: Partially overlapping 1e-4 squares with overlap area 5e-10 < 1e-9
+        tiny_partial = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 1e-4, "y": 0.0},
+                {"id": 2, "x": 1e-4, "y": 1e-4},
+                {"id": 3, "x": 0.0, "y": 1e-4},
+                {"id": 4, "x": 0.95e-4, "y": 0.0},
+                {"id": 5, "x": 1.95e-4, "y": 0.0},
+                {"id": 6, "x": 1.95e-4, "y": 1e-4},
+                {"id": 7, "x": 0.95e-4, "y": 1e-4},
+            ],
+            "hyperedges": [
+                {"id": "e0", "nodes": [0, 1, 2, 3], "layer": 0},
+                {"id": "e1", "nodes": [4, 5, 6, 7], "layer": 0},
+            ],
+        }
+        diag_part = diagnose_overlaps_and_bounds(tiny_partial)
+        ev_part = evaluate_layout_unified(tiny_partial)
+        self.assertEqual(diag_part["xy_overlap_diagnosis"]["overlaps_0_shared"], 1)
+        self.assertEqual(diag_part["xy_overlap_diagnosis"]["same_layer_violations"], 1)
+        self.assertFalse(ev_part["verification"]["all_valid"])
+
+        # Putting the two overlapping tiny squares on different layers makes it valid
+        tiny_sep_layers = copy.deepcopy(tiny_partial)
+        tiny_sep_layers["hyperedges"][1]["layer"] = 1
+        ev_sep = evaluate_layout_unified(tiny_sep_layers)
+        self.assertTrue(ev_sep["verification"]["all_valid"])
+
+    def test_pinched_adjacent_coincident_quad_rejected(self):
+        pinched = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 1.0, "y": 0.0},
+                {"id": 2, "x": 1.0, "y": 1.0},
+                {"id": 3, "x": 0.0, "y": 0.0},  # adjacent coincident with node 0!
+            ],
+            "hyperedges": [
+                {"id": "pinched_quad", "nodes": [0, 1, 2, 3], "layer": 0},
+            ],
+        }
+        diag = diagnose_overlaps_and_bounds(pinched)
+        ev = evaluate_layout_unified(pinched)
+        self.assertEqual(diag["graph_counts"]["pinched_or_degenerate_count"], 1)
+        self.assertEqual(diag["graph_counts"]["invalid_or_self_crossing_count"], 1)
+        self.assertEqual(ev["verification"]["pinched_or_degenerate_faces"], 1)
+        self.assertEqual(ev["verification"]["invalid_or_self_intersecting_faces"], 1)
+        self.assertFalse(ev["verification"]["all_valid"])
+
+    def test_empty_nodes_input_consistency(self):
+        empty_payload = {"nodes": [], "hyperedges": []}
+        diag = diagnose_overlaps_and_bounds(empty_payload)
+        ev = evaluate_layout_unified(empty_payload)
+        self.assertTrue(diag["graph_counts"]["empty_input"])
+        self.assertEqual(diag["graph_counts"]["node_count"], 0)
+        self.assertEqual(diag["xy_overlap_diagnosis"]["overlaps_total"], 0)
+        self.assertTrue(ev["verification"]["empty_input"])
+        self.assertTrue(ev["verification"]["all_valid"])
+
+        nonempty_ref = {
+            "nodes": [{"id": 0, "x": 0.0, "y": 0.0}],
+            "hyperedges": [],
+        }
+        ev_mismatch = evaluate_layout_unified(empty_payload, ref_payload=nonempty_ref)
+        self.assertFalse(ev_mismatch["verification"]["node_ids_preserved"])
+        self.assertFalse(ev_mismatch["verification"]["all_valid"])
+
+        # Dangling edge references with empty nodes must fail consistently in both functions
+        dangling = {"nodes": [], "hyperedges": [{"id": 0, "nodes": [1, 2, 3]}]}
+        with self.assertRaises(ValueError):
+            diagnose_overlaps_and_bounds(dangling)
+        with self.assertRaises(ValueError):
+            evaluate_layout_unified(dangling)
+
+    def test_oliver_forbidden_strangled_vertex_and_hyperedge_diagnosis(self):
+        # Strangled vertex `0`: 3 faces around `0` form a 6-cycle in B - 0:
+        # e0=[0,1,2], e1=[0,2,3], e2=[0,3,1], plus extra face e3=[0,4,5].
+        # Note: no 3-adjacent 2-bundle and no 2-adjacent 3-bundle exist!
+        sv_payload = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 1.0, "y": 0.0},
+                {"id": 2, "x": -0.5, "y": 0.9},
+                {"id": 3, "x": -0.5, "y": -0.9},
+                {"id": 4, "x": 0.2, "y": 0.4},
+                {"id": 5, "x": -0.2, "y": 0.4},
+            ],
+            "hyperedges": [
+                {"id": "e0", "nodes": [0, 1, 2]},
+                {"id": "e1", "nodes": [0, 2, 3]},
+                {"id": "e2", "nodes": [0, 3, 1]},
+                {"id": "e3", "nodes": [0, 4, 5]},
+            ],
+        }
+        d_sv = diagnose_overlaps_and_bounds(sv_payload)
+        ol_sv = d_sv["oliver_forbidden_diagnosis"]
+        self.assertEqual(ol_sv["three_adjacent_2_bundle_pair_count"], 0)
+        self.assertEqual(ol_sv["two_adjacent_3_bundle_count"], 0)
+        self.assertGreaterEqual(ol_sv["strangled_vertex_candidate_count"], 1)
+        self.assertEqual(ol_sv["strangled_vertex_samples"][0]["vertex_id"], 0)
+        self.assertFalse(ol_sv["convex_polygon_planar_necessary_ok"])
+        self.assertGreaterEqual(d_sv["summary"]["combined_topo_lower_bound"], 2)
+
+        # Strangled hyperedge `e_center`=[0,1,2,3]:
+        # Faces e1=[0,1,4], e2=[1,2,5], e3=[2,0,6] form a 6-cycle on proper subset {0,1,2} of e_center,
+        # leaving vertex 3 outside the cycle. No 3-adjacent 2-bundle or 2-adjacent 3-bundle.
+        se_payload = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 2.0, "y": 0.0},
+                {"id": 2, "x": 1.0, "y": 2.0},
+                {"id": 3, "x": 1.0, "y": 0.5},
+                {"id": 4, "x": 1.0, "y": -1.0},
+                {"id": 5, "x": 2.5, "y": 1.5},
+                {"id": 6, "x": -0.5, "y": 1.5},
+            ],
+            "hyperedges": [
+                {"id": "e_center", "nodes": [0, 1, 2, 3]},
+                {"id": "e1", "nodes": [0, 1, 4]},
+                {"id": "e2", "nodes": [1, 2, 5]},
+                {"id": "e3", "nodes": [2, 0, 6]},
+            ],
+        }
+        d_se = diagnose_overlaps_and_bounds(se_payload)
+        ol_se = d_se["oliver_forbidden_diagnosis"]
+        self.assertEqual(ol_se["three_adjacent_2_bundle_pair_count"], 0)
+        self.assertEqual(ol_se["two_adjacent_3_bundle_count"], 0)
+        self.assertGreaterEqual(ol_se["strangled_hyperedge_candidate_count"], 1)
+        self.assertEqual(ol_se["strangled_hyperedge_samples"][0]["edge_id"], "e_center")
+        self.assertGreaterEqual(d_se["summary"]["combined_topo_lower_bound"], 2)
+
+        # Planar fan around vertex 0 (no cycle in B - 0) must not trigger strangled false positives
+        planar_fan = {
+            "nodes": [
+                {"id": i, "x": float(i), "y": float((i % 2) + 0.1 * i)} for i in range(6)
+            ],
+            "hyperedges": [
+                {"id": "f0", "nodes": [0, 1, 2]},
+                {"id": "f1", "nodes": [0, 2, 3]},
+                {"id": "f2", "nodes": [0, 3, 4]},
+                {"id": "f3", "nodes": [0, 4, 5]},
+            ],
+        }
+        d_fan = diagnose_overlaps_and_bounds(planar_fan)
+        ol_fan = d_fan["oliver_forbidden_diagnosis"]
+        self.assertEqual(ol_fan["strangled_vertex_candidate_count"], 0)
+        self.assertEqual(ol_fan["strangled_hyperedge_candidate_count"], 0)
+        self.assertTrue(ol_fan["convex_polygon_planar_necessary_ok"])
+        self.assertEqual(d_fan["summary"]["combined_topo_lower_bound"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
