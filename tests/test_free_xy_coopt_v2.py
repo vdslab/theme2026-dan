@@ -22,9 +22,11 @@ from experiments.free_xy_coopt_01.coopt_v2 import (
     _eval_shape_energy_and_grad,
     _lse_convex_hull_separation,
     _repair_layers_greedy,
+    initialize_mode_b_spectral_25d,
     run_coopt_v2,
     verify_same_layer_zero_overlaps,
 )
+from native.coopt_25d import is_native_available, optimize_xy_coopt_25d
 from solve_layers_compact import Config as LayerConfig, solve as solve_layers
 from solve_polygon_layout import assert_preserved
 
@@ -326,6 +328,189 @@ class TestCooptV2(unittest.TestCase):
         invalid, violations = _independent_strtree_check(layout)
         self.assertEqual((invalid, violations), (0, 0))
         self.assertLessEqual(report["metrics_3d"]["K"], base_k)
+
+    def test_native_vs_python_backend_consistency_and_unified_report(self) -> None:
+        self.assertTrue(is_native_available(auto_build=True))
+        data = _make_overlapping_synthetic_dataset()
+
+        for free_init, mu in ((False, 0.25), (True, 0.0)):
+            cfg = CooptV2Config(
+                level_id="backend_cons_b" if free_init else "backend_cons_a",
+                mu=mu,
+                free_init=free_init,
+                outer_cycles=2,
+                inner_steps=30,
+                w_sep=22.0,
+                w_scale=4.0,
+                step_scale=0.45,
+                inter_z_budget=0.5,
+                inter_z_iters=600,
+                final_z_budget=1.0,
+                final_z_iters=1200,
+            )
+            lay_nat, rep_nat = run_coopt_v2(data, data, cfg, backend="native")
+            lay_py, rep_py = run_coopt_v2(data, data, cfg, backend="python")
+
+            self.assertEqual(rep_nat["xy_backend_used"], "native")
+            self.assertEqual(rep_py["xy_backend_used"], "python")
+            for lay, rep in ((lay_nat, rep_nat), (lay_py, rep_py)):
+                assert_preserved(data, _strip_layer_fields(lay))
+                self.assertEqual(_independent_strtree_check(lay), (0, 0))
+                self.assertEqual(rep["verification"]["invalid_faces"], 0)
+                self.assertEqual(rep["verification"]["degenerate_faces"], 0)
+                self.assertEqual(rep["verification"]["same_layer_overlap_violations"], 0)
+                self.assertIsNotNone(rep["metrics_3d"]["proj4_median_edge_mean_fp"])
+                self.assertIsNotNone(rep["metrics_3d"]["proj4_core_q5_95_mean_fp"])
+                self.assertIsNotNone(rep["bounds_summary"])
+                self.assertGreaterEqual(rep["bounds_summary"]["combined_topo_lower_bound"], 1)
+                self.assertIn("unified_evaluation", rep)
+                self.assertTrue(rep["unified_evaluation"]["verification"]["all_valid"])
+
+            # Native (L-BFGS+2-opt) and Python (BB-Jacobi) both preserve/improve K and 0-shared overlaps
+            self.assertLessEqual(rep_nat["metrics_3d"]["K"], 3)
+            self.assertLessEqual(rep_py["metrics_3d"]["K"], 3)
+            self.assertLessEqual(rep_nat["metrics_3d"]["K"], rep_py["metrics_3d"]["K"])
+            if free_init:
+                self.assertEqual(rep_nat["metrics_3d"]["K"], rep_py["metrics_3d"]["K"])
+                self.assertEqual(rep_nat["overlaps"]["shared_0"], 0)
+                self.assertEqual(rep_py["overlaps"]["shared_0"], 0)
+
+        # Direct single-step XY consistency between optimize_xy_coopt_25d native vs python
+        xy_init, members = initialize_mode_b_spectral_25d(data)
+        lo, hi = xy_init.min(axis=0), xy_init.max(axis=0)
+        span = max(float(hi[0] - lo[0]), float(hi[1] - lo[1]), 1.0)
+        xy_norm = (xy_init - 0.5 * (lo + hi)) / span
+        face_indices = [i for i, m in enumerate(members) if len(m) >= 3]
+        layers = np.arange(len(members), dtype=int) % 2
+        cfg_step = CooptV2Config(level_id="step_cmp", mu=0.0, free_init=True, inner_steps=20)
+        min_areas = np.full(len(face_indices), 1e-4, dtype=float)
+        _, mem_nat, info_nat = optimize_xy_coopt_25d(
+            xy_norm, xy_norm, members, face_indices, [], min_areas, np.zeros(0),
+            layers, [None] * len(xy_norm), cfg_step,
+            med_edge_ref=0.25, rms_ref=0.35, d_min_norm=0.003, backend="native",
+        )
+        _, mem_py, info_py = optimize_xy_coopt_25d(
+            xy_norm, xy_norm, members, face_indices, [], min_areas, np.zeros(0),
+            layers, [None] * len(xy_norm), cfg_step,
+            med_edge_ref=0.25, rms_ref=0.35, d_min_norm=0.003, backend="python",
+        )
+        self.assertEqual(info_nat["backend"], "native")
+        self.assertEqual(info_py["backend"], "python")
+        self.assertEqual(len(mem_nat), len(mem_py))
+
+    def test_mode_b_multilevel_integration_and_warm_start_selection(self) -> None:
+        # 1. Heavily overlapping input -> Mode B selects multilevel init and eliminates 0-shared overlaps
+        bad_input = _make_overlapping_synthetic_dataset()
+        cfg = CooptV2Config(
+            level_id="mode_b_ml",
+            mu=0.0,
+            free_init=True,
+            outer_cycles=2,
+            inner_steps=25,
+            inter_z_budget=0.4,
+            inter_z_iters=500,
+            final_z_budget=0.8,
+            final_z_iters=1000,
+        )
+        lay_ml, rep_ml = run_coopt_v2(bad_input, bad_input, cfg, backend="native")
+        self.assertIsNotNone(rep_ml["init_selection"])
+        self.assertEqual(rep_ml["overlaps"]["shared_0"], 0)
+        self.assertEqual(rep_ml["verification"]["same_layer_overlap_violations"], 0)
+        assert_preserved(bad_input, _strip_layer_fields(lay_ml))
+
+        # 2. High-quality warm-start candidate (0 overlaps, low regularity) -> selected over degraded raw/multilevel
+        clean_warm = {
+            "nodes": [
+                {"id": "a0", "x": 0.0, "y": 0.0},
+                {"id": "a1", "x": 2.0, "y": 0.0},
+                {"id": "a2", "x": 2.0, "y": 2.0},
+                {"id": "a3", "x": 0.0, "y": 2.0},
+                {"id": "b0", "x": 4.0, "y": 0.0},
+                {"id": "b1", "x": 6.0, "y": 0.0},
+                {"id": "b2", "x": 6.0, "y": 2.0},
+                {"id": "b3", "x": 4.0, "y": 2.0},
+                {"id": "c0", "x": 1.0, "y": -2.0},
+                {"id": "d0", "x": 8.0, "y": 0.0},
+                {"id": "d1", "x": 10.0, "y": 0.0},
+                {"id": "d2", "x": 10.0, "y": 2.0},
+                {"id": "d3", "x": 8.0, "y": 2.0},
+            ],
+            "hyperedges": bad_input["hyperedges"],
+        }
+        lay_ws, rep_ws = run_coopt_v2(
+            bad_input,
+            bad_input,
+            cfg,
+            backend="native",
+            warm_start_candidates=[("L1_clean", clean_warm)],
+        )
+        self.assertEqual(rep_ws["overlaps"]["shared_0"], 0)
+        self.assertEqual(rep_ws["metrics_3d"]["K"], 1)
+        self.assertEqual(rep_ws["verification"]["same_layer_overlap_violations"], 0)
+        assert_preserved(bad_input, _strip_layer_fields(lay_ws))
+
+    def test_verify_same_layer_zero_overlaps_tiny_scale_and_pinched_quad(self) -> None:
+        # 1. Tiny-scale (1e-5 x 1e-5) overlapping squares on same layer must NOT pass due to fixed 1e-9 tolerance
+        tiny_same = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 1e-5, "y": 0.0},
+                {"id": 2, "x": 1e-5, "y": 1e-5},
+                {"id": 3, "x": 0.0, "y": 1e-5},
+                {"id": 4, "x": 0.0, "y": 0.0},
+                {"id": 5, "x": 1e-5, "y": 0.0},
+                {"id": 6, "x": 1e-5, "y": 1e-5},
+                {"id": 7, "x": 0.0, "y": 1e-5},
+            ],
+            "hyperedges": [
+                {"id": "e0", "nodes": [0, 1, 2, 3], "layer": 0},
+                {"id": "e1", "nodes": [4, 5, 6, 7], "layer": 0},
+            ],
+        }
+        ver_tiny = verify_same_layer_zero_overlaps(tiny_same)
+        self.assertEqual(ver_tiny["invalid_faces"], 0)
+        self.assertEqual(ver_tiny["degenerate_faces"], 0)
+        self.assertEqual(ver_tiny["same_layer_overlap_violations"], 1)
+
+        # Different layers on 1e-5 scale -> 0 violations
+        tiny_diff = {
+            "nodes": tiny_same["nodes"],
+            "hyperedges": [
+                {"id": "e0", "nodes": [0, 1, 2, 3], "layer": 0},
+                {"id": "e1", "nodes": [4, 5, 6, 7], "layer": 1},
+            ],
+        }
+        ver_tiny_ok = verify_same_layer_zero_overlaps(tiny_diff)
+        self.assertEqual(ver_tiny_ok["same_layer_overlap_violations"], 0)
+
+        # 2. Adjacent coincident vertex pinched quad [(0,0),(1,0),(1,1),(0,0)] must be rejected
+        pinched = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": 1.0, "y": 0.0},
+                {"id": 2, "x": 1.0, "y": 1.0},
+                {"id": 3, "x": 0.0, "y": 0.0},
+            ],
+            "hyperedges": [{"id": "pinched_q", "nodes": [0, 1, 2, 3], "layer": 0}],
+        }
+        ver_pinch = verify_same_layer_zero_overlaps(pinched)
+        self.assertEqual(ver_pinch["pinched_faces"], 1)
+        self.assertEqual(ver_pinch["degenerate_faces"], 1)
+        self.assertEqual(ver_pinch["invalid_faces"], 1)
+        self.assertEqual(ver_pinch["non_crossing_faces"], 0)
+
+        # 3. Empty input guard
+        empty_layout = {"nodes": [], "hyperedges": []}
+        ver_empty = verify_same_layer_zero_overlaps(empty_layout)
+        self.assertTrue(ver_empty["empty_input"])
+        self.assertEqual(ver_empty["face_count"], 0)
+        self.assertEqual(ver_empty["invalid_faces"], 0)
+        self.assertEqual(ver_empty["same_layer_overlap_violations"], 0)
+
+        cfg_empty = CooptV2Config(level_id="empty", mu=0.0, free_init=True)
+        lay_e, rep_e = run_coopt_v2(empty_layout, empty_layout, cfg_empty, backend="native")
+        self.assertEqual(lay_e["nodes"], [])
+        self.assertTrue(rep_e["verification"]["empty_input"])
 
 
 if __name__ == "__main__":
