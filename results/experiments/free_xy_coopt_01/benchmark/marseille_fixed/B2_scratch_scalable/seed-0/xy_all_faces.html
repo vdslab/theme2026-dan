@@ -1,0 +1,1411 @@
+<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>全ポリゴン判定</title>
+<style>body{font:15px system-ui;margin:24px;background:#f4f6f8;color:#192b3b}h1{font-size:24px}
+header{position:sticky;top:0;background:#f4f6f8;padding:8px 0;z-index:2}input,select{padding:8px;margin:4px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+.card{background:white;border:1px solid #ccd7df;border-radius:8px;padding:14px}.card.failed{border-left:5px solid #bb6741}
+.card.regressed{border-left:5px solid #b51d38}.card[hidden]{display:none}.pair{display:flex}.panel{width:50%;text-align:center}
+svg{width:100%}polygon{fill:#89bace66;stroke:#356b86;stroke-width:1}circle{fill:#192b3b}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid #dde4ea;text-align:left;padding:4px}
+.bad{color:#a42d21}small{color:#526372}h2{font-size:16px;margin:0 0 8px}</style>
+<header><h1>全ポリゴン判定</h1>
+<p>全ハイパーエッジ 126件／面として判定 126件。
+品質基準達成 107件、未達 19件、
+許容範囲を超えた悪化 10件。</p>
+<p>品質基準の達成と、入力より悪化しないことは別の判定です。基準は本実装の確認用設定で、論文の定数ではありません。</p>
+<p>基準：{&#x27;regularity_ratio&#x27;: 1.2, &#x27;hull_deficit&#x27;: 0.02, &#x27;side_length_cv&#x27;: 0.25}。形状比は1が理想。全メンバーを表示。各パネルは独立した表示倍率。</p>
+<input id="query" placeholder="名前・IDで検索" aria-label="名前・IDで検索">
+<select id="filter" aria-label="判定で絞り込み"><option value="all">全件</option><option value="failed">品質未達</option>
+<option value="regressed">悪化して不採用</option><option value="passed">品質達成</option></select>
+<span id="visible"></span></header><main>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 22 — ID 21 / 4 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="185.77268,15.00000 83.66557,24.46162 185.77268,165.00000 196.33443,157.62074"/><circle cx="185.77268" cy="15.00000" r="2"/><circle cx="83.66557" cy="24.46162" r="2"/><circle cx="185.77268" cy="165.00000" r="2"/><circle cx="196.33443" cy="157.62074" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="125.67902,165.00000 224.24371,100.22393 196.67566,15.00000 55.75629,62.17783"/><circle cx="125.67902" cy="165.00000" r="2"/><circle cx="224.24371" cy="100.22393" r="2"/><circle cx="196.67566" cy="15.00000" r="2"/><circle cx="55.75629" cy="62.17783" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.38132</td><td>1.03153</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.559602</td><td>0.174992</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 101 — ID 100 / 4 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,145.80945 234.84631,62.96287 71.67040,34.19055 15.00000,101.72770"/><circle cx="265.00000" cy="145.80945" r="2"/><circle cx="234.84631" cy="62.96287" r="2"/><circle cx="71.67040" cy="34.19055" r="2"/><circle cx="15.00000" cy="101.72770" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="125.88524,165.00000 188.54872,77.50902 194.43934,15.00000 85.56066,53.71822"/><circle cx="125.88524" cy="165.00000" r="2"/><circle cx="188.54872" cy="77.50902" r="2"/><circle cx="194.43934" cy="15.00000" r="2"/><circle cx="85.56066" cy="53.71822" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.38554</td><td>1.19647</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.458683</td><td>0.22218</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 102 — ID 101 / 4 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,93.02308 178.17591,42.89517 79.44320,60.30441 15.00000,137.10483"/><circle cx="265.00000" cy="93.02308" r="2"/><circle cx="178.17591" cy="42.89517" r="2"/><circle cx="79.44320" cy="60.30441" r="2"/><circle cx="15.00000" cy="137.10483" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="89.22542,165.00000 245.12927,123.68830 173.69138,47.06832 34.87073,15.00000"/><circle cx="89.22542" cy="165.00000" r="2"/><circle cx="245.12927" cy="123.68830" r="2"/><circle cx="173.69138" cy="47.06832" r="2"/><circle cx="34.87073" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.68496</td><td>1.18719</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>1.11022e-16</td></tr>
+<tr><td>side_length_cv</td><td>0.479684</td><td>0.160067</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 1 — ID 0 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：unchanged / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="204.95191,90.00000 75.04809,15.00000 75.04809,165.00000"/><circle cx="204.95191" cy="90.00000" r="2"/><circle cx="75.04809" cy="15.00000" r="2"/><circle cx="75.04809" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="127.46421,165.00000 222.42394,29.47508 57.57606,15.00000"/><circle cx="127.46421" cy="165.00000" r="2"/><circle cx="222.42394" cy="29.47508" r="2"/><circle cx="57.57606" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>1.79093e-13</td><td>9.32016e-15</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 2 — ID 1 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="184.08389,15.00000 95.91611,43.64745 184.08389,165.00000"/><circle cx="184.08389" cy="15.00000" r="2"/><circle cx="95.91611" cy="43.64745" r="2"/><circle cx="184.08389" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="170.27164,165.00000 216.51199,15.00000 63.48801,49.95468"/><circle cx="170.27164" cy="165.00000" r="2"/><circle cx="216.51199" cy="15.00000" r="2"/><circle cx="63.48801" cy="49.95468" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.12207</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.206331</td><td>1.14912e-08</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 3 — ID 2 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="183.30127,15.00000 96.69873,15.00000 96.69873,165.00000"/><circle cx="183.30127" cy="15.00000" r="2"/><circle cx="96.69873" cy="15.00000" r="2"/><circle cx="96.69873" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="62.40706,133.56730 217.59294,165.00000 167.28682,15.00000"/><circle cx="62.40706" cy="133.56730" r="2"/><circle cx="217.59294" cy="165.00000" r="2"/><circle cx="167.28682" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.24402</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.267949</td><td>0.000332776</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 4 — ID 3 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,72.08932 243.40118,16.33635 15.00000,163.66365"/><circle cx="265.00000" cy="72.08932" r="2"/><circle cx="243.40118" cy="16.33635" r="2"/><circle cx="15.00000" cy="163.66365" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="126.71047,165.00000 200.40149,33.92413 79.59851,15.00000"/><circle cx="126.71047" cy="165.00000" r="2"/><circle cx="200.40149" cy="33.92413" r="2"/><circle cx="79.59851" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.16075</td><td>1.03207</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.495079</td><td>0.105523</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 5 — ID 4 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="71.62847,15.00000 133.95463,134.57754 208.37153,165.00000"/><circle cx="71.62847" cy="15.00000" r="2"/><circle cx="133.95463" cy="134.57754" r="2"/><circle cx="208.37153" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="137.22338,165.00000 225.48517,18.67105 54.51483,15.00000"/><circle cx="137.22338" cy="165.00000" r="2"/><circle cx="225.48517" cy="18.67105" r="2"/><circle cx="54.51483" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.40346</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.359718</td><td>0.000989721</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 6 — ID 5 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,49.38504 96.25401,82.60259 265.00000,130.61496"/><circle cx="15.00000" cy="49.38504" r="2"/><circle cx="96.25401" cy="82.60259" r="2"/><circle cx="265.00000" cy="130.61496" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="63.87966,165.00000 236.15676,15.00000 43.84324,21.33427"/><circle cx="63.87966" cy="165.00000" r="2"/><circle cx="236.15676" cy="15.00000" r="2"/><circle cx="43.84324" cy="21.33427" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>15.6281</td><td>1.11024</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.407597</td><td>0.180993</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 7 — ID 6 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,85.57934 36.62690,94.42066 265.00000,90.19985"/><circle cx="15.00000" cy="85.57934" r="2"/><circle cx="36.62690" cy="94.42066" r="2"/><circle cx="265.00000" cy="90.19985" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="187.61817,165.00000 166.69834,15.00000 92.38183,57.20083"/><circle cx="187.61817" cy="165.00000" r="2"/><circle cx="166.69834" cy="15.00000" r="2"/><circle cx="92.38183" cy="57.20083" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>11.482</td><td>1.1596</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.610626</td><td>0.23226</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 8 — ID 7 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="117.44312,15.00000 151.26326,165.00000 162.55688,163.10414"/><circle cx="117.44312" cy="15.00000" r="2"/><circle cx="151.26326" cy="165.00000" r="2"/><circle cx="162.55688" cy="163.10414" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="190.25435,165.00000 171.76837,15.00000 89.74565,39.08203"/><circle cx="190.25435" cy="165.00000" r="2"/><circle cx="171.76837" cy="15.00000" r="2"/><circle cx="89.74565" cy="39.08203" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>5.6058</td><td>1.19401</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.631215</td><td>0.253042</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 9 — ID 8 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="203.45915,15.00000 98.59114,16.93818 76.54085,165.00000"/><circle cx="203.45915" cy="15.00000" r="2"/><circle cx="98.59114" cy="16.93818" r="2"/><circle cx="76.54085" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="179.49952,165.00000 180.32837,15.00000 99.67163,57.26645"/><circle cx="179.49952" cy="165.00000" r="2"/><circle cx="180.32837" cy="15.00000" r="2"/><circle cx="99.67163" cy="57.26645" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.26441</td><td>1.12259</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.248742</td><td>0.199097</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 10 — ID 9 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,78.41704 41.29874,89.16827 265.00000,101.58296"/><circle cx="15.00000" cy="78.41704" r="2"/><circle cx="41.29874" cy="89.16827" r="2"/><circle cx="265.00000" cy="101.58296" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="94.99261,165.00000 205.92722,78.66512 74.07278,15.00000"/><circle cx="94.99261" cy="165.00000" r="2"/><circle cx="205.92722" cy="78.66512" r="2"/><circle cx="74.07278" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>11.7374</td><td>1.00278</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.591078</td><td>0.0304229</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 11 — ID 10 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="241.46779,34.09896 209.30899,15.00000 38.53221,165.00000"/><circle cx="241.46779" cy="34.09896" r="2"/><circle cx="209.30899" cy="15.00000" r="2"/><circle cx="38.53221" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="81.07902,165.00000 198.92098,147.60762 101.94913,15.00000"/><circle cx="81.07902" cy="165.00000" r="2"/><circle cx="198.92098" cy="147.60762" r="2"/><circle cx="101.94913" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.04939</td><td>1.05094</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.551432</td><td>0.13109</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 12 — ID 11 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="229.66230,18.86901 221.11447,15.00000 50.33770,165.00000"/><circle cx="229.66230" cy="18.86901" r="2"/><circle cx="221.11447" cy="15.00000" r="2"/><circle cx="50.33770" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="168.21909,165.00000 221.47126,53.52641 58.52874,15.00000"/><circle cx="168.21909" cy="165.00000" r="2"/><circle cx="221.47126" cy="53.52641" r="2"/><circle cx="58.52874" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>10.8478</td><td>1.08214</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.664662</td><td>0.164405</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 13 — ID 12 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="154.01993,15.00000 134.44589,88.96176 125.98007,165.00000"/><circle cx="154.01993" cy="15.00000" r="2"/><circle cx="134.44589" cy="88.96176" r="2"/><circle cx="125.98007" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="50.25542,93.64579 229.74458,165.00000 150.42658,15.00000"/><circle cx="50.25542" cy="93.64579" r="2"/><circle cx="229.74458" cy="165.00000" r="2"/><circle cx="150.42658" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>10.4235</td><td>1.08736</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.352103</td><td>0.166629</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 14 — ID 13 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,73.71662 208.99941,106.28338 265.00000,96.88254"/><circle cx="15.00000" cy="73.71662" r="2"/><circle cx="208.99941" cy="106.28338" r="2"/><circle cx="265.00000" cy="96.88254" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="76.09877,103.29136 203.90123,165.00000 185.41525,15.00000"/><circle cx="76.09877" cy="103.29136" r="2"/><circle cx="203.90123" cy="165.00000" r="2"/><circle cx="185.41525" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>6.71634</td><td>1.00329</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.486603</td><td>0.0325829</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 15 — ID 14 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,146.57877 80.59510,37.06155 15.00000,33.42123"/><circle cx="265.00000" cy="146.57877" r="2"/><circle cx="80.59510" cy="37.06155" r="2"/><circle cx="15.00000" cy="33.42123" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="151.19128,165.00000 218.37326,15.00000 61.62674,27.17487"/><circle cx="151.19128" cy="165.00000" r="2"/><circle cx="218.37326" cy="15.00000" r="2"/><circle cx="61.62674" cy="27.17487" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>4.54443</td><td>1.00127</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.47465</td><td>0.0207944</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 16 — ID 15 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,126.44740 142.25986,53.55260 15.00000,74.91575"/><circle cx="265.00000" cy="126.44740" r="2"/><circle cx="142.25986" cy="53.55260" r="2"/><circle cx="15.00000" cy="74.91575" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,149.47241 252.02994,30.52759 15.00000,48.93825"/><circle cx="265.00000" cy="149.47241" r="2"/><circle cx="252.02994" cy="30.52759" r="2"/><circle cx="15.00000" cy="48.93825" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.24643</td><td>1.32986</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.321851</td><td>0.308487</td></tr>
+</table></article>
+<article class="card failed regressed" data-pass="false" data-regressed="true">
+<h2>Group 17 — ID 16 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：worsened / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="194.60341,37.51043 85.39659,15.00000 170.77148,165.00000"/><circle cx="194.60341" cy="37.51043" r="2"/><circle cx="85.39659" cy="15.00000" r="2"/><circle cx="170.77148" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="185.11558,165.00000 174.64346,68.96309 94.88442,15.00000"/><circle cx="185.11558" cy="165.00000" r="2"/><circle cx="174.64346" cy="68.96309" r="2"/><circle cx="94.88442" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.1395</td><td>1.83628</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.18568</td><td>0.302079</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 18 — ID 17 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,122.34472 201.49511,57.65528 15.00000,61.10210"/><circle cx="265.00000" cy="122.34472" r="2"/><circle cx="201.49511" cy="57.65528" r="2"/><circle cx="15.00000" cy="61.10210" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="63.21391,95.47624 210.69135,165.00000 216.78609,15.00000"/><circle cx="63.21391" cy="95.47624" r="2"/><circle cx="210.69135" cy="165.00000" r="2"/><circle cx="216.78609" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.23866</td><td>1.01037</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.383448</td><td>0.0586627</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 19 — ID 18 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="182.73406,15.00000 86.15772,16.78493 193.84228,165.00000"/><circle cx="182.73406" cy="15.00000" r="2"/><circle cx="86.15772" cy="16.78493" r="2"/><circle cx="193.84228" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="57.61304,155.86704 265.00000,47.19030 15.00000,24.13296"/><circle cx="57.61304" cy="155.86704" r="2"/><circle cx="265.00000" cy="47.19030" r="2"/><circle cx="15.00000" cy="24.13296" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.22769</td><td>1.17136</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.24898</td><td>0.238488</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 20 — ID 19 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="123.08993,15.00000 134.10442,163.73436 156.91007,165.00000"/><circle cx="123.08993" cy="15.00000" r="2"/><circle cx="134.10442" cy="163.73436" r="2"/><circle cx="156.91007" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,151.16793 137.54752,28.83207 15.00000,64.81225"/><circle cx="265.00000" cy="151.16793" r="2"/><circle cx="137.54752" cy="28.83207" r="2"/><circle cx="15.00000" cy="64.81225" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.02264</td><td>1.59062</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.558635</td><td>0.298403</td></tr>
+</table></article>
+<article class="card failed regressed" data-pass="false" data-regressed="true">
+<h2>Group 21 — ID 20 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：worsened / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="111.99754,15.00000 145.81768,165.00000 168.00246,159.56538"/><circle cx="111.99754" cy="15.00000" r="2"/><circle cx="145.81768" cy="165.00000" r="2"/><circle cx="168.00246" cy="159.56538" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="34.72383,165.00000 245.27617,15.00000 150.04511,42.96002"/><circle cx="34.72383" cy="165.00000" r="2"/><circle cx="245.27617" cy="15.00000" r="2"/><circle cx="150.04511" cy="42.96002" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.0139</td><td>3.16644</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.561027</td><td>0.372244</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 23 — ID 22 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="145.80150,19.82866 128.83053,15.00000 151.16947,165.00000"/><circle cx="145.80150" cy="19.82866" r="2"/><circle cx="128.83053" cy="15.00000" r="2"/><circle cx="151.16947" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="55.38037,165.00000 224.61963,120.67039 123.93313,15.00000"/><circle cx="55.38037" cy="165.00000" r="2"/><circle cx="224.61963" cy="120.67039" r="2"/><circle cx="123.93313" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.90595</td><td>1.01634</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.588645</td><td>0.07423</td></tr>
+</table></article>
+<article class="card regressed" data-pass="true" data-regressed="true">
+<h2>Group 24 — ID 23 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：worsened / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="220.76275,105.83365 117.34756,15.00000 59.23725,165.00000"/><circle cx="220.76275" cy="105.83365" r="2"/><circle cx="117.34756" cy="15.00000" r="2"/><circle cx="59.23725" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="79.34456,165.00000 200.65544,112.21809 143.87084,15.00000"/><circle cx="79.34456" cy="165.00000" r="2"/><circle cx="200.65544" cy="112.21809" r="2"/><circle cx="143.87084" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.02468</td><td>1.08389</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.0913017</td><td>0.153388</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 25 — ID 24 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="244.15428,30.63319 219.91818,15.00000 35.84572,165.00000"/><circle cx="244.15428" cy="30.63319" r="2"/><circle cx="219.91818" cy="15.00000" r="2"/><circle cx="35.84572" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="57.54021,165.00000 222.45979,49.05931 78.41032,15.00000"/><circle cx="57.54021" cy="165.00000" r="2"/><circle cx="222.45979" cy="49.05931" r="2"/><circle cx="78.41032" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.90595</td><td>1.08246</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.588645</td><td>0.146617</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 26 — ID 25 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="238.45226,37.98922 126.92264,15.00000 41.54774,165.00000"/><circle cx="238.45226" cy="37.98922" r="2"/><circle cx="126.92264" cy="15.00000" r="2"/><circle cx="41.54774" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="192.10686,165.00000 212.97697,15.00000 67.02303,68.71838"/><circle cx="192.10686" cy="165.00000" r="2"/><circle cx="212.97697" cy="15.00000" r="2"/><circle cx="67.02303" cy="68.71838" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.39618</td><td>1.00087</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.283272</td><td>0.0170831</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 27 — ID 26 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,135.78716 232.68562,114.94318 15.00000,44.21284"/><circle cx="265.00000" cy="135.78716" r="2"/><circle cx="232.68562" cy="114.94318" r="2"/><circle cx="15.00000" cy="44.21284" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="240.53126,165.00000 214.11843,17.13973 39.46874,15.00000"/><circle cx="240.53126" cy="165.00000" r="2"/><circle cx="214.11843" cy="17.13973" r="2"/><circle cx="39.46874" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>12.1664</td><td>1.23775</td></tr>
+<tr><td>hull_deficit</td><td>6.66134e-15</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.560824</td><td>0.223344</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 28 — ID 27 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,55.88450 193.15659,32.54117 15.00000,147.45883"/><circle cx="265.00000" cy="55.88450" r="2"/><circle cx="193.15659" cy="32.54117" r="2"/><circle cx="15.00000" cy="147.45883" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="65.98850,165.00000 238.98758,15.00000 41.01242,25.18275"/><circle cx="65.98850" cy="165.00000" r="2"/><circle cx="238.98758" cy="15.00000" r="2"/><circle cx="41.01242" cy="25.18275" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.37703</td><td>1.11618</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.434625</td><td>0.189717</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 29 — ID 28 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="117.15437,15.00000 117.15437,162.46428 162.84563,165.00000"/><circle cx="117.15437" cy="15.00000" r="2"/><circle cx="117.15437" cy="162.46428" r="2"/><circle cx="162.84563" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="101.52469,165.00000 178.47531,105.11317 106.54628,15.00000"/><circle cx="101.52469" cy="165.00000" r="2"/><circle cx="178.47531" cy="105.11317" r="2"/><circle cx="106.54628" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.74977</td><td>1.12721</td></tr>
+<tr><td>hull_deficit</td><td>2.22045e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.431015</td><td>0.180504</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 30 — ID 29 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="117.25117,15.00000 128.35939,165.00000 162.74883,164.36441"/><circle cx="117.25117" cy="15.00000" r="2"/><circle cx="128.35939" cy="165.00000" r="2"/><circle cx="162.74883" cy="164.36441" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="160.06603,165.00000 239.66512,83.85319 40.33488,15.00000"/><circle cx="160.06603" cy="165.00000" r="2"/><circle cx="239.66512" cy="83.85319" r="2"/><circle cx="40.33488" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.16546</td><td>1.1853</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.493533</td><td>0.244409</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 31 — ID 30 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="101.05790,15.00000 146.74916,165.00000 178.94210,151.83917"/><circle cx="101.05790" cy="15.00000" r="2"/><circle cx="146.74916" cy="165.00000" r="2"/><circle cx="178.94210" cy="151.83917" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="113.53930,165.00000 217.98998,46.64379 62.01002,15.00000"/><circle cx="113.53930" cy="165.00000" r="2"/><circle cx="217.98998" cy="46.64379" r="2"/><circle cx="62.01002" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.15876</td><td>1.00003</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.495735</td><td>0.00336694</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 32 — ID 31 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="203.45915,15.00000 148.85756,26.25484 76.54085,165.00000"/><circle cx="203.45915" cy="15.00000" r="2"/><circle cx="148.85756" cy="26.25484" r="2"/><circle cx="76.54085" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="189.27151,165.00000 210.18094,15.00000 69.81906,71.94477"/><circle cx="189.27151" cy="165.00000" r="2"/><circle cx="210.18094" cy="15.00000" r="2"/><circle cx="69.81906" cy="71.94477" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.37703</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.434625</td><td>0.000142808</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 33 — ID 32 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="172.29098,15.00000 107.70902,165.00000 172.29098,156.59878"/><circle cx="172.29098" cy="15.00000" r="2"/><circle cx="107.70902" cy="165.00000" r="2"/><circle cx="172.29098" cy="156.59878" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="73.34276,96.38372 206.65724,165.00000 197.17801,15.00000"/><circle cx="73.34276" cy="96.38372" r="2"/><circle cx="206.65724" cy="165.00000" r="2"/><circle cx="197.17801" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.44081</td><td>1.00011</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.341406</td><td>0.00617905</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 34 — ID 33 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="197.71531,15.00000 76.73818,26.21018 203.26182,165.00000"/><circle cx="197.71531" cy="15.00000" r="2"/><circle cx="76.73818" cy="26.21018" r="2"/><circle cx="203.26182" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="97.95309,165.00000 199.98848,83.74482 80.01152,15.00000"/><circle cx="97.95309" cy="165.00000" r="2"/><circle cx="199.98848" cy="83.74482" r="2"/><circle cx="80.01152" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.11531</td><td>1.01153</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.177332</td><td>0.0607734</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 35 — ID 34 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="191.05356,15.00000 88.94644,24.46162 191.05356,165.00000"/><circle cx="191.05356" cy="15.00000" r="2"/><circle cx="88.94644" cy="24.46162" r="2"/><circle cx="191.05356" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="119.10813,165.00000 262.89720,70.50277 17.10280,15.00000"/><circle cx="119.10813" cy="165.00000" r="2"/><circle cx="262.89720" cy="70.50277" r="2"/><circle cx="17.10280" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.14153</td><td>1.13025</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.208247</td><td>0.176792</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 36 — ID 35 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,44.79760 194.97429,22.04486 15.00000,157.95514"/><circle cx="265.00000" cy="44.79760" r="2"/><circle cx="194.97429" cy="22.04486" r="2"/><circle cx="15.00000" cy="157.95514" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="100.37068,165.00000 206.42437,66.52734 73.57563,15.00000"/><circle cx="100.37068" cy="165.00000" r="2"/><circle cx="206.42437" cy="66.52734" r="2"/><circle cx="73.57563" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.32563</td><td>1.00257</td></tr>
+<tr><td>hull_deficit</td><td>2.22045e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.447151</td><td>0.0288839</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 37 — ID 36 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="134.71913,15.00000 134.71913,165.00000 145.28087,157.62074"/><circle cx="134.71913" cy="15.00000" r="2"/><circle cx="134.71913" cy="165.00000" r="2"/><circle cx="145.28087" cy="157.62074" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="90.71766,165.00000 189.28234,100.22393 161.71430,15.00000"/><circle cx="90.71766" cy="165.00000" r="2"/><circle cx="189.28234" cy="100.22393" r="2"/><circle cx="161.71430" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>5.68339</td><td>1.31766</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.618391</td><td>0.253227</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 38 — ID 37 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="79.87291,15.00000 188.85429,165.00000 200.12709,157.12393"/><circle cx="79.87291" cy="15.00000" r="2"/><circle cx="188.85429" cy="165.00000" r="2"/><circle cx="200.12709" cy="157.12393" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="139.46304,165.00000 210.45969,15.00000 69.54031,62.17783"/><circle cx="139.46304" cy="165.00000" r="2"/><circle cx="210.45969" cy="15.00000" r="2"/><circle cx="69.54031" cy="62.17783" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>5.60466</td><td>1.04206</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.631407</td><td>0.116641</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 39 — ID 38 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="257.27472,111.46562 210.81933,15.00000 22.72528,165.00000"/><circle cx="257.27472" cy="111.46562" r="2"/><circle cx="210.81933" cy="15.00000" r="2"/><circle cx="22.72528" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="134.14651,165.00000 224.64927,21.74807 55.35073,15.00000"/><circle cx="134.14651" cy="165.00000" r="2"/><circle cx="224.64927" cy="21.74807" r="2"/><circle cx="55.35073" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.32583</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>3.33067e-16</td></tr>
+<tr><td>side_length_cv</td><td>0.320988</td><td>3.17493e-05</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 40 — ID 39 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,114.66997 133.58635,116.86169 265.00000,63.13831"/><circle cx="15.00000" cy="114.66997" r="2"/><circle cx="133.58635" cy="116.86169" r="2"/><circle cx="265.00000" cy="63.13831" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="59.25858,135.84109 220.74142,165.00000 169.21213,15.00000"/><circle cx="59.25858" cy="135.84109" r="2"/><circle cx="220.74142" cy="165.00000" r="2"/><circle cx="169.21213" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.84508</td><td>1.00067</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.347073</td><td>0.01504</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 41 — ID 40 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="192.11538,76.90217 87.88462,15.00000 98.99284,165.00000"/><circle cx="192.11538" cy="76.90217" r="2"/><circle cx="87.88462" cy="15.00000" r="2"/><circle cx="98.99284" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="77.49160,121.81636 202.50840,165.00000 177.25541,15.00000"/><circle cx="77.49160" cy="121.81636" r="2"/><circle cx="202.50840" cy="165.00000" r="2"/><circle cx="177.25541" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.02916</td><td>1.00987</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.0933777</td><td>0.0579432</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 42 — ID 41 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="198.56247,15.00000 81.43753,164.28027 120.37952,165.00000"/><circle cx="198.56247" cy="15.00000" r="2"/><circle cx="81.43753" cy="164.28027" r="2"/><circle cx="120.37952" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="119.60189,165.00000 220.14327,43.94290 59.85673,15.00000"/><circle cx="119.60189" cy="165.00000" r="2"/><circle cx="220.14327" cy="43.94290" r="2"/><circle cx="59.85673" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.58252</td><td>1.00063</td></tr>
+<tr><td>hull_deficit</td><td>2.22045e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.503439</td><td>0.0145624</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 43 — ID 42 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,25.89270 15.00000,82.95356 104.22397,154.10730"/><circle cx="265.00000" cy="25.89270" r="2"/><circle cx="15.00000" cy="82.95356" r="2"/><circle cx="104.22397" cy="154.10730" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="55.36200,158.25109 224.63800,165.00000 145.86422,15.00000"/><circle cx="55.36200" cy="158.25109" r="2"/><circle cx="224.63800" cy="165.00000" r="2"/><circle cx="145.86422" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.39628</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>3.33067e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.306589</td><td>8.26528e-05</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 44 — ID 43 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="239.31605,165.00000 113.53704,16.34648 40.68395,15.00000"/><circle cx="239.31605" cy="165.00000" r="2"/><circle cx="113.53704" cy="16.34648" r="2"/><circle cx="40.68395" cy="15.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="66.56805,165.00000 213.43195,119.18528 99.91438,15.00000"/><circle cx="66.56805" cy="165.00000" r="2"/><circle cx="213.43195" cy="119.18528" r="2"/><circle cx="99.91438" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.40796</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>1.11022e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.427597</td><td>0.00111391</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 45 — ID 44 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="159.51791,15.00000 92.44223,34.08468 187.55777,165.00000"/><circle cx="159.51791" cy="15.00000" r="2"/><circle cx="92.44223" cy="34.08468" r="2"/><circle cx="187.55777" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="95.03485,165.00000 184.96515,109.54680 120.66997,15.00000"/><circle cx="95.03485" cy="165.00000" r="2"/><circle cx="184.96515" cy="109.54680" r="2"/><circle cx="120.66997" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.34012</td><td>1.10439</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.323352</td><td>0.16281</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 46 — ID 45 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="151.38731,15.00000 76.79123,36.22441 203.20877,165.00000"/><circle cx="151.38731" cy="15.00000" r="2"/><circle cx="76.79123" cy="36.22441" r="2"/><circle cx="203.20877" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="92.65019,165.00000 187.34981,125.22781 118.28531,15.00000"/><circle cx="92.65019" cy="165.00000" r="2"/><circle cx="187.34981" cy="125.22781" r="2"/><circle cx="118.28531" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.35967</td><td>1.08153</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.318775</td><td>0.157659</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 47 — ID 46 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="103.88190,15.00000 103.88190,107.39356 176.11810,165.00000"/><circle cx="103.88190" cy="15.00000" r="2"/><circle cx="103.88190" cy="107.39356" r="2"/><circle cx="176.11810" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="134.12465,165.00000 224.64913,21.75770 55.35087,15.00000"/><circle cx="134.12465" cy="165.00000" r="2"/><circle cx="224.64913" cy="21.75770" r="2"/><circle cx="55.35087" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.77904</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>3.33067e-16</td></tr>
+<tr><td>side_length_cv</td><td>0.298298</td><td>5.65224e-05</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 48 — ID 47 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="177.50000,15.00000 102.50000,90.00000 177.50000,165.00000"/><circle cx="177.50000" cy="15.00000" r="2"/><circle cx="102.50000" cy="90.00000" r="2"/><circle cx="177.50000" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="75.04700,90.00378 204.95300,165.00000 204.94863,15.00000"/><circle cx="75.04700" cy="90.00378" r="2"/><circle cx="204.95300" cy="165.00000" r="2"/><circle cx="204.94863" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.12168</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.171573</td><td>5.87297e-09</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 49 — ID 48 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="177.50000,90.00000 102.50000,15.00000 102.50000,165.00000"/><circle cx="177.50000" cy="90.00000" r="2"/><circle cx="102.50000" cy="15.00000" r="2"/><circle cx="102.50000" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="75.05137,165.00000 204.95300,89.99622 75.04700,15.00000"/><circle cx="75.05137" cy="165.00000" r="2"/><circle cx="204.95300" cy="89.99622" r="2"/><circle cx="75.04700" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.12168</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.171573</td><td>5.87332e-09</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 50 — ID 49 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="117.15437,165.00000 159.93065,41.18177 162.84563,15.00000"/><circle cx="117.15437" cy="165.00000" r="2"/><circle cx="159.93065" cy="41.18177" r="2"/><circle cx="162.84563" cy="15.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="36.85181,165.00000 243.14819,75.27519 86.45239,15.00000"/><circle cx="36.85181" cy="165.00000" r="2"/><circle cx="243.14819" cy="75.27519" r="2"/><circle cx="86.45239" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>12.5111</td><td>1.10203</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.538697</td><td>0.160757</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 51 — ID 50 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="126.31711,15.00000 113.98527,55.48425 166.01473,165.00000"/><circle cx="126.31711" cy="15.00000" r="2"/><circle cx="113.98527" cy="55.48425" r="2"/><circle cx="166.01473" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,138.24518 265.00000,160.65532 122.47767,19.34468"/><circle cx="15.00000" cy="138.24518" r="2"/><circle cx="265.00000" cy="160.65532" r="2"/><circle cx="122.47767" cy="19.34468" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.82781</td><td>1.12151</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.444956</td><td>0.181925</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 52 — ID 51 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="150.18255,15.00000 129.81745,81.85664 139.07433,165.00000"/><circle cx="150.18255" cy="15.00000" r="2"/><circle cx="129.81745" cy="81.85664" r="2"/><circle cx="139.07433" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="136.26674,120.98676 265.00000,81.42338 15.00000,59.01324"/><circle cx="136.26674" cy="120.98676" r="2"/><circle cx="265.00000" cy="81.42338" r="2"/><circle cx="15.00000" cy="59.01324" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.84508</td><td>2.05123</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.347073</td><td>0.313213</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 53 — ID 52 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：unchanged / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="204.95191,90.00000 75.04809,15.00000 75.04809,165.00000"/><circle cx="204.95191" cy="90.00000" r="2"/><circle cx="75.04809" cy="15.00000" r="2"/><circle cx="75.04809" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="127.45516,165.00000 222.42093,29.48553 57.57907,15.00000"/><circle cx="127.45516" cy="165.00000" r="2"/><circle cx="222.42093" cy="29.48553" r="2"/><circle cx="57.57907" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>1.79123e-13</td><td>1.04955e-14</td></tr>
+</table></article>
+<article class="card regressed" data-pass="true" data-regressed="true">
+<h2>Group 54 — ID 53 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：worsened / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="227.79093,15.00000 52.20907,18.24511 91.04786,165.00000"/><circle cx="227.79093" cy="15.00000" r="2"/><circle cx="52.20907" cy="18.24511" r="2"/><circle cx="91.04786" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="112.26413,165.00000 197.73475,98.84707 82.26525,15.00000"/><circle cx="112.26413" cy="165.00000" r="2"/><circle cx="197.73475" cy="98.84707" r="2"/><circle cx="82.26525" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.04543</td><td>1.05951</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.118247</td><td>0.142691</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 55 — ID 54 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="184.85607,15.00000 67.10407,63.13834 212.89593,165.00000"/><circle cx="184.85607" cy="15.00000" r="2"/><circle cx="67.10407" cy="63.13834" r="2"/><circle cx="212.89593" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="173.31581,165.00000 210.26150,15.00000 69.73850,62.51828"/><circle cx="173.31581" cy="165.00000" r="2"/><circle cx="210.26150" cy="15.00000" r="2"/><circle cx="69.73850" cy="62.51828" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.06007</td><td>1.00185</td></tr>
+<tr><td>hull_deficit</td><td>2.22045e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.135516</td><td>0.0245922</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 56 — ID 55 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="149.55519,15.00000 72.33450,36.97118 207.66550,165.00000"/><circle cx="149.55519" cy="15.00000" r="2"/><circle cx="72.33450" cy="36.97118" r="2"/><circle cx="207.66550" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="182.02629,165.00000 207.66141,15.00000 72.33859,71.25253"/><circle cx="182.02629" cy="165.00000" r="2"/><circle cx="207.66141" cy="15.00000" r="2"/><circle cx="72.33859" cy="71.25253" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.36713</td><td>1.00154</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.31715</td><td>0.0224476</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 57 — ID 56 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="104.36851,15.00000 112.04603,83.95787 175.63149,165.00000"/><circle cx="104.36851" cy="15.00000" r="2"/><circle cx="112.04603" cy="83.95787" r="2"/><circle cx="175.63149" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="89.71636,113.60495 190.28364,165.00000 178.84828,15.00000"/><circle cx="89.71636" cy="113.60495" r="2"/><circle cx="190.28364" cy="165.00000" r="2"/><circle cx="178.84828" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.92972</td><td>1.04239</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.355219</td><td>0.115965</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 58 — ID 57 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="205.60501,21.02370 15.00000,45.81877 265.00000,158.97630"/><circle cx="205.60501" cy="21.02370" r="2"/><circle cx="15.00000" cy="45.81877" r="2"/><circle cx="265.00000" cy="158.97630" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="71.07884,98.26202 208.92116,165.00000 155.31316,15.00000"/><circle cx="71.07884" cy="98.26202" r="2"/><circle cx="208.92116" cy="165.00000" r="2"/><circle cx="155.31316" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.31849</td><td>1.04481</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.250916</td><td>0.125224</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 59 — ID 58 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="143.29251,15.00000 88.69698,165.00000 191.30302,146.90779"/><circle cx="143.29251" cy="15.00000" r="2"/><circle cx="88.69698" cy="165.00000" r="2"/><circle cx="191.30302" cy="146.90779" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="89.46178,165.00000 190.53822,108.48396 106.16168,15.00000"/><circle cx="89.46178" cy="165.00000" r="2"/><circle cx="190.53822" cy="108.48396" r="2"/><circle cx="106.16168" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.09144</td><td>1.04351</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.170575</td><td>0.112776</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 60 — ID 59 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="24.76364,15.00000 239.45462,165.00000 255.23636,119.31890"/><circle cx="24.76364" cy="15.00000" r="2"/><circle cx="239.45462" cy="165.00000" r="2"/><circle cx="255.23636" cy="119.31890" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="116.37257,165.00000 212.04825,70.42869 67.95175,15.00000"/><circle cx="116.37257" cy="165.00000" r="2"/><circle cx="212.04825" cy="70.42869" r="2"/><circle cx="67.95175" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.50715</td><td>1.01354</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.525431</td><td>0.0685985</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 61 — ID 60 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="24.22591,15.00000 238.91690,165.00000 255.77409,109.65949"/><circle cx="24.22591" cy="15.00000" r="2"/><circle cx="238.91690" cy="165.00000" r="2"/><circle cx="255.77409" cy="109.65949" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="92.98339,152.93908 187.01661,165.00000 138.59579,15.00000"/><circle cx="92.98339" cy="152.93908" r="2"/><circle cx="187.01661" cy="165.00000" r="2"/><circle cx="138.59579" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.16887</td><td>1.12567</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.492419</td><td>0.204991</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 62 — ID 61 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：unchanged / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="204.95191,90.00000 75.04809,15.00000 75.04809,165.00000"/><circle cx="204.95191" cy="90.00000" r="2"/><circle cx="75.04809" cy="15.00000" r="2"/><circle cx="75.04809" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="76.67066,165.00000 205.49244,88.12657 74.50756,15.00000"/><circle cx="76.67066" cy="165.00000" r="2"/><circle cx="205.49244" cy="88.12657" r="2"/><circle cx="74.50756" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>1.79063e-13</td><td>1.35972e-06</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 63 — ID 62 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="165.65151,15.00000 114.34849,24.04611 165.65151,165.00000"/><circle cx="165.65151" cy="15.00000" r="2"/><circle cx="114.34849" cy="24.04611" r="2"/><circle cx="165.65151" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="180.67340,165.00000 230.23279,15.00000 49.76721,62.82012"/><circle cx="180.67340" cy="165.00000" r="2"/><circle cx="230.23279" cy="15.00000" r="2"/><circle cx="49.76721" cy="62.82012" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.55014</td><td>1.0162</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.393245</td><td>0.0710232</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 64 — ID 63 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="143.74411,15.00000 81.66036,25.94704 198.33964,165.00000"/><circle cx="143.74411" cy="15.00000" r="2"/><circle cx="81.66036" cy="25.94704" r="2"/><circle cx="198.33964" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="180.62778,165.00000 197.32769,15.00000 82.67231,45.38160"/><circle cx="180.62778" cy="165.00000" r="2"/><circle cx="197.32769" cy="15.00000" r="2"/><circle cx="82.67231" cy="45.38160" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.58626</td><td>1.03715</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.382048</td><td>0.114377</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 65 — ID 64 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="165.65151,15.00000 114.34849,155.95389 165.65151,165.00000"/><circle cx="165.65151" cy="15.00000" r="2"/><circle cx="114.34849" cy="155.95389" r="2"/><circle cx="165.65151" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="48.81669,165.00000 231.18331,162.14214 98.37608,15.00000"/><circle cx="48.81669" cy="165.00000" r="2"/><circle cx="231.18331" cy="162.14214" r="2"/><circle cx="98.37608" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.55014</td><td>1.02566</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.393245</td><td>0.0921957</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 66 — ID 65 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,158.11892 127.59693,28.12984 15.00000,21.88108"/><circle cx="265.00000" cy="158.11892" r="2"/><circle cx="127.59693" cy="28.12984" r="2"/><circle cx="15.00000" cy="21.88108" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="163.55602,165.00000 218.67492,15.00000 61.32508,42.84514"/><circle cx="163.55602" cy="165.00000" r="2"/><circle cx="218.67492" cy="15.00000" r="2"/><circle cx="61.32508" cy="42.84514" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.40346</td><td>1.00001</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.359718</td><td>0.00151099</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 67 — ID 66 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：unchanged / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="204.95191,90.00000 75.04809,15.00000 75.04809,165.00000"/><circle cx="204.95191" cy="90.00000" r="2"/><circle cx="75.04809" cy="15.00000" r="2"/><circle cx="75.04809" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="127.45484,165.00000 222.42082,29.48591 57.57918,15.00000"/><circle cx="127.45484" cy="165.00000" r="2"/><circle cx="222.42082" cy="29.48591" r="2"/><circle cx="57.57918" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>1.79063e-13</td><td>1.16025e-14</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 68 — ID 67 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="144.73899,15.00000 135.26101,142.98615 144.73899,165.00000"/><circle cx="144.73899" cy="15.00000" r="2"/><circle cx="135.26101" cy="142.98615" r="2"/><circle cx="144.73899" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="73.10219,165.00000 206.89781,15.00000 92.40185,50.18785"/><circle cx="73.10219" cy="165.00000" r="2"/><circle cx="206.89781" cy="15.00000" r="2"/><circle cx="92.40185" cy="50.18785" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>6.18542</td><td>1.47542</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.546022</td><td>0.268315</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 69 — ID 68 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="125.98007,15.00000 138.72549,129.47667 154.01993,165.00000"/><circle cx="125.98007" cy="15.00000" r="2"/><circle cx="138.72549" cy="129.47667" r="2"/><circle cx="154.01993" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="170.56635,165.00000 187.60230,63.65444 92.39770,15.00000"/><circle cx="170.56635" cy="165.00000" r="2"/><circle cx="187.60230" cy="63.65444" r="2"/><circle cx="92.39770" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>6.96183</td><td>1.31802</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.464135</td><td>0.240428</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 70 — ID 69 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="232.03623,15.00000 51.79826,113.22093 47.96377,165.00000"/><circle cx="232.03623" cy="15.00000" r="2"/><circle cx="51.79826" cy="113.22093" r="2"/><circle cx="47.96377" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="69.95356,98.31528 162.62266,165.00000 210.04644,15.00000"/><circle cx="69.95356" cy="98.31528" r="2"/><circle cx="162.62266" cy="165.00000" r="2"/><circle cx="210.04644" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.62873</td><td>1.06459</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.490948</td><td>0.150542</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 71 — ID 70 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="148.68817,15.00000 131.31183,72.04483 148.68817,165.00000"/><circle cx="148.68817" cy="15.00000" r="2"/><circle cx="131.31183" cy="72.04483" r="2"/><circle cx="148.68817" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="120.03312,165.00000 238.13553,32.59385 41.86447,15.00000"/><circle cx="120.03312" cy="165.00000" r="2"/><circle cx="238.13553" cy="32.59385" r="2"/><circle cx="41.86447" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.41626</td><td>1.01326</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>7.77156e-16</td></tr>
+<tr><td>side_length_cv</td><td>0.36694</td><td>0.0645945</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 72 — ID 71 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,24.28361 15.00000,105.51354 169.50850,155.71639"/><circle cx="265.00000" cy="24.28361" r="2"/><circle cx="15.00000" cy="105.51354" r="2"/><circle cx="169.50850" cy="155.71639" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="178.46562,165.00000 213.78067,15.00000 66.21933,59.41627"/><circle cx="178.46562" cy="165.00000" r="2"/><circle cx="213.78067" cy="15.00000" r="2"/><circle cx="66.21933" cy="59.41627" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.32442</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.241577</td><td>2.24989e-08</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 73 — ID 72 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="254.23549,165.00000 128.37055,15.00000 25.76451,33.09221"/><circle cx="254.23549" cy="165.00000" r="2"/><circle cx="128.37055" cy="15.00000" r="2"/><circle cx="25.76451" cy="33.09221" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="82.16914,165.00000 197.83086,134.35173 150.72325,15.00000"/><circle cx="82.16914" cy="165.00000" r="2"/><circle cx="197.83086" cy="134.35173" r="2"/><circle cx="150.72325" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.7313</td><td>1.07581</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.348011</td><td>0.142561</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 74 — ID 73 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="204.95191,90.00000 161.65064,15.00000 75.04809,165.00000"/><circle cx="204.95191" cy="90.00000" r="2"/><circle cx="161.65064" cy="15.00000" r="2"/><circle cx="75.04809" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="112.93920,165.00000 217.70752,46.47912 62.29248,15.00000"/><circle cx="112.93920" cy="165.00000" r="2"/><circle cx="217.70752" cy="46.47912" r="2"/><circle cx="62.29248" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.24402</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>3.33067e-16</td></tr>
+<tr><td>side_length_cv</td><td>0.267949</td><td>0.0010023</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 75 — ID 74 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="120.15119,15.00000 120.15119,121.45379 159.84881,165.00000"/><circle cx="120.15119" cy="15.00000" r="2"/><circle cx="120.15119" cy="121.45379" r="2"/><circle cx="159.84881" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="103.60060,165.00000 176.39940,83.38433 107.42870,15.00000"/><circle cx="103.60060" cy="165.00000" r="2"/><circle cx="176.39940" cy="83.38433" r="2"/><circle cx="107.42870" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.33957</td><td>1.15318</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.367723</td><td>0.190347</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 76 — ID 75 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="92.08017,15.00000 61.00153,54.61092 218.99847,165.00000"/><circle cx="92.08017" cy="15.00000" r="2"/><circle cx="61.00153" cy="54.61092" r="2"/><circle cx="218.99847" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="64.46170,165.00000 215.53830,126.22543 103.12379,15.00000"/><circle cx="64.46170" cy="165.00000" r="2"/><circle cx="215.53830" cy="126.22543" r="2"/><circle cx="103.12379" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.919</td><td>1.00022</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.464255</td><td>0.0086131</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 77 — ID 76 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="122.27957,15.00000 118.02281,72.48132 161.97719,165.00000"/><circle cx="122.27957" cy="15.00000" r="2"/><circle cx="118.02281" cy="72.48132" r="2"/><circle cx="161.97719" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="56.97463,165.00000 242.23333,54.82395 37.76667,15.00000"/><circle cx="56.97463" cy="165.00000" r="2"/><circle cx="242.23333" cy="54.82395" r="2"/><circle cx="37.76667" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.27422</td><td>1.06414</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.379326</td><td>0.15007</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 78 — ID 77 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,107.09233 184.07860,59.03348 15.00000,120.96652"/><circle cx="265.00000" cy="107.09233" r="2"/><circle cx="184.07860" cy="59.03348" r="2"/><circle cx="15.00000" cy="120.96652" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="104.46971,165.00000 190.88560,45.43563 89.11440,15.00000"/><circle cx="104.46971" cy="165.00000" r="2"/><circle cx="190.88560" cy="45.43563" r="2"/><circle cx="89.11440" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.01548</td><td>1.0641</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.365459</td><td>0.150401</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 79 — ID 78 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="214.46889,43.63112 166.25987,15.00000 65.53111,165.00000"/><circle cx="214.46889" cy="43.63112" r="2"/><circle cx="166.25987" cy="15.00000" r="2"/><circle cx="65.53111" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="153.92094,165.00000 262.33438,15.00000 17.66562,38.00403"/><circle cx="153.92094" cy="165.00000" r="2"/><circle cx="262.33438" cy="15.00000" r="2"/><circle cx="17.66562" cy="38.00403" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.74977</td><td>1.07121</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.431015</td><td>0.137705</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 80 — ID 79 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="197.93181,15.00000 82.06819,78.14004 105.05574,165.00000"/><circle cx="197.93181" cy="15.00000" r="2"/><circle cx="82.06819" cy="78.14004" r="2"/><circle cx="105.05574" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="164.88844,165.00000 204.38304,40.07976 75.61696,15.00000"/><circle cx="164.88844" cy="165.00000" r="2"/><circle cx="204.38304" cy="40.07976" r="2"/><circle cx="75.61696" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.32517</td><td>1.07493</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.266295</td><td>0.140707</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 81 — ID 80 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,164.23693 259.79230,149.16297 15.00000,15.76307"/><circle cx="265.00000" cy="164.23693" r="2"/><circle cx="259.79230" cy="149.16297" r="2"/><circle cx="15.00000" cy="15.76307" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="61.16665,165.00000 218.83335,137.83538 116.28555,15.00000"/><circle cx="61.16665" cy="165.00000" r="2"/><circle cx="218.83335" cy="137.83538" r="2"/><circle cx="116.28555" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>11.0128</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>1.77636e-15</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.649808</td><td>0.000579896</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 82 — ID 81 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="233.54250,23.71997 230.52996,15.00000 46.45750,165.00000"/><circle cx="233.54250" cy="23.71997" r="2"/><circle cx="230.52996" cy="15.00000" r="2"/><circle cx="46.45750" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="163.30085,165.00000 217.97364,15.00000 62.02636,41.86838"/><circle cx="163.30085" cy="165.00000" r="2"/><circle cx="217.97364" cy="15.00000" r="2"/><circle cx="62.02636" cy="41.86838" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>10.8281</td><td>1.00005</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.666473</td><td>0.00388391</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 83 — ID 82 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="159.84881,15.00000 120.15119,165.00000 155.06910,144.26241"/><circle cx="159.84881" cy="15.00000" r="2"/><circle cx="120.15119" cy="165.00000" r="2"/><circle cx="155.06910" cy="144.26241" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="150.69390,165.00000 220.17389,15.00000 59.82611,31.75099"/><circle cx="150.69390" cy="165.00000" r="2"/><circle cx="220.17389" cy="15.00000" r="2"/><circle cx="59.82611" cy="31.75099" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.30418</td><td>1.00042</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>3.33067e-16</td></tr>
+<tr><td>side_length_cv</td><td>0.452698</td><td>0.0117669</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 84 — ID 83 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="190.36438,15.00000 89.63562,51.89668 89.63562,165.00000"/><circle cx="190.36438" cy="15.00000" r="2"/><circle cx="89.63562" cy="51.89668" r="2"/><circle cx="89.63562" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="194.30427,165.00000 178.94896,15.00000 85.69573,63.77205"/><circle cx="194.30427" cy="165.00000" r="2"/><circle cx="178.94896" cy="15.00000" r="2"/><circle cx="85.69573" cy="63.77205" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.35856</td><td>1.06831</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.249213</td><td>0.155355</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 85 — ID 84 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,162.16878 226.00741,55.03752 15.00000,17.83122"/><circle cx="265.00000" cy="162.16878" r="2"/><circle cx="226.00741" cy="55.03752" r="2"/><circle cx="15.00000" cy="17.83122" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="125.88524,165.00000 194.43934,15.00000 85.56066,53.71822"/><circle cx="125.88524" cy="165.00000" r="2"/><circle cx="194.43934" cy="15.00000" r="2"/><circle cx="85.56066" cy="53.71822" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.7313</td><td>1.11915</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.348011</td><td>0.170284</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 86 — ID 85 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="264.86614,16.68514 173.68918,15.00000 15.13386,165.00000"/><circle cx="264.86614" cy="16.68514" r="2"/><circle cx="173.68918" cy="15.00000" r="2"/><circle cx="15.13386" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="178.77439,165.00000 212.12072,15.00000 67.87928,60.31474"/><circle cx="178.77439" cy="165.00000" r="2"/><circle cx="212.12072" cy="15.00000" r="2"/><circle cx="67.87928" cy="60.31474" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.48361</td><td>1.00013</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.411912</td><td>0.00661815</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 87 — ID 86 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="197.95072,15.00000 82.04928,83.83334 97.22195,165.00000"/><circle cx="197.95072" cy="15.00000" r="2"/><circle cx="82.04928" cy="83.83334" r="2"/><circle cx="97.22195" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="64.98701,165.00000 215.01299,117.86799 104.64484,15.00000"/><circle cx="64.98701" cy="165.00000" r="2"/><circle cx="215.01299" cy="117.86799" r="2"/><circle cx="104.64484" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.45878</td><td>1.00088</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.302077</td><td>0.0171944</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 88 — ID 87 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,100.31317 148.02222,123.76858 265.00000,56.23142"/><circle cx="15.00000" cy="100.31317" r="2"/><circle cx="148.02222" cy="123.76858" r="2"/><circle cx="265.00000" cy="56.23142" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="46.90556,150.97284 265.00000,29.02716 15.00000,32.94491"/><circle cx="46.90556" cy="150.97284" r="2"/><circle cx="265.00000" cy="29.02716" r="2"/><circle cx="15.00000" cy="32.94491" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.25292</td><td>1.25702</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.320576</td><td>0.290238</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 89 — ID 88 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="202.93247,15.00000 126.77548,28.42853 77.06753,165.00000"/><circle cx="202.93247" cy="15.00000" r="2"/><circle cx="126.77548" cy="28.42853" r="2"/><circle cx="77.06753" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="44.42223,165.00000 200.18410,123.72592 235.57777,15.00000"/><circle cx="44.42223" cy="165.00000" r="2"/><circle cx="200.18410" cy="123.72592" r="2"/><circle cx="235.57777" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.7313</td><td>1.67149</td></tr>
+<tr><td>hull_deficit</td><td>5.55112e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.348011</td><td>0.30762</td></tr>
+</table></article>
+<article class="card failed regressed" data-pass="false" data-regressed="true">
+<h2>Group 90 — ID 89 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：worsened / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="202.95969,15.00000 65.93210,77.02282 214.06790,165.00000"/><circle cx="202.95969" cy="15.00000" r="2"/><circle cx="65.93210" cy="77.02282" r="2"/><circle cx="214.06790" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="96.48205,118.28333 216.92781,165.00000 63.07219,15.00000"/><circle cx="96.48205" cy="118.28333" r="2"/><circle cx="216.92781" cy="165.00000" r="2"/><circle cx="63.07219" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.01391</td><td>1.81197</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.0654039</td><td>0.305124</td></tr>
+</table></article>
+<article class="card failed regressed" data-pass="false" data-regressed="true">
+<h2>Group 91 — ID 90 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：worsened / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="220.56156,105.98103 137.62139,15.00000 59.43844,165.00000"/><circle cx="220.56156" cy="105.98103" r="2"/><circle cx="137.62139" cy="15.00000" r="2"/><circle cx="59.43844" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,164.27402 181.19959,20.80351 15.00000,15.72598"/><circle cx="265.00000" cy="164.27402" r="2"/><circle cx="181.19959" cy="20.80351" r="2"/><circle cx="15.00000" cy="15.72598" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.05881</td><td>1.59593</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>2.22045e-16</td></tr>
+<tr><td>side_length_cv</td><td>0.144231</td><td>0.282713</td></tr>
+</table></article>
+<article class="card failed regressed" data-pass="false" data-regressed="true">
+<h2>Group 92 — ID 91 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：worsened / 未達項目：regularity_ratio</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="249.64267,126.33408 156.22228,15.00000 30.35733,165.00000"/><circle cx="249.64267" cy="126.33408" r="2"/><circle cx="156.22228" cy="15.00000" r="2"/><circle cx="30.35733" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="153.08687,165.00000 186.11748,63.53317 93.88252,15.00000"/><circle cx="153.08687" cy="165.00000" r="2"/><circle cx="186.11748" cy="63.53317" r="2"/><circle cx="93.88252" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.09144</td><td>1.21602</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.170575</td><td>0.21216</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 93 — ID 92 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="202.93247,165.00000 167.29777,67.09445 77.06753,15.00000"/><circle cx="202.93247" cy="165.00000" r="2"/><circle cx="167.29777" cy="67.09445" r="2"/><circle cx="77.06753" cy="15.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="238.02097,165.00000 178.81662,15.00000 41.97903,63.66065"/><circle cx="238.02097" cy="165.00000" r="2"/><circle cx="178.81662" cy="15.00000" r="2"/><circle cx="41.97903" cy="63.66065" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.25292</td><td>1.14253</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.320576</td><td>0.184705</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 94 — ID 93 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="120.15119,15.00000 120.15119,127.44439 159.84881,165.00000"/><circle cx="120.15119" cy="15.00000" r="2"/><circle cx="120.15119" cy="127.44439" r="2"/><circle cx="159.84881" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="44.31508,165.00000 235.68492,107.36032 108.49145,15.00000"/><circle cx="44.31508" cy="165.00000" r="2"/><circle cx="235.68492" cy="107.36032" r="2"/><circle cx="108.49145" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.23866</td><td>1.04132</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.383448</td><td>0.108812</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 95 — ID 94 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="175.26571,29.68005 162.84460,15.00000 104.73429,165.00000"/><circle cx="175.26571" cy="29.68005" r="2"/><circle cx="162.84460" cy="15.00000" r="2"/><circle cx="104.73429" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="119.81065,165.00000 220.08818,38.49191 59.91182,15.00000"/><circle cx="119.81065" cy="165.00000" r="2"/><circle cx="220.08818" cy="38.49191" r="2"/><circle cx="59.91182" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>3.92106</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.585284</td><td>0.00123252</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 96 — ID 95 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="179.09147,15.00000 100.90853,61.43250 100.90853,165.00000"/><circle cx="179.09147" cy="15.00000" r="2"/><circle cx="100.90853" cy="61.43250" r="2"/><circle cx="100.90853" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="157.49070,165.00000 221.66707,15.00000 58.33293,25.16292"/><circle cx="157.49070" cy="165.00000" r="2"/><circle cx="221.66707" cy="15.00000" r="2"/><circle cx="58.33293" cy="25.16292" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.57153</td><td>1.0016</td></tr>
+<tr><td>hull_deficit</td><td>1.11022e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.282845</td><td>0.0228099</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 97 — ID 96 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,152.76776 150.55926,27.23224 15.00000,129.60184"/><circle cx="265.00000" cy="152.76776" r="2"/><circle cx="150.55926" cy="27.23224" r="2"/><circle cx="15.00000" cy="129.60184" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="61.66102,160.47815 209.67197,165.00000 218.33898,15.00000"/><circle cx="61.66102" cy="160.47815" r="2"/><circle cx="209.67197" cy="165.00000" r="2"/><circle cx="218.33898" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.16898</td><td>1.13476</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.194369</td><td>0.178569</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 98 — ID 97 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,131.42329 234.84631,48.57671 15.00000,87.34155"/><circle cx="265.00000" cy="131.42329" r="2"/><circle cx="234.84631" cy="48.57671" r="2"/><circle cx="15.00000" cy="87.34155" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,107.13767 251.47433,161.76452 265.00000,18.23548"/><circle cx="15.00000" cy="107.13767" r="2"/><circle cx="251.47433" cy="161.76452" r="2"/><circle cx="265.00000" cy="18.23548" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.58626</td><td>1.18026</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.382048</td><td>0.241967</td></tr>
+</table></article>
+<article class="card failed regressed" data-pass="false" data-regressed="true">
+<h2>Group 99 — ID 98 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：worsened / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,153.46416 158.49449,26.53584 15.00000,109.38242"/><circle cx="265.00000" cy="153.46416" r="2"/><circle cx="158.49449" cy="26.53584" r="2"/><circle cx="15.00000" cy="109.38242" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="106.69619,93.56067 173.30381,165.00000 114.09946,15.00000"/><circle cx="106.69619" cy="93.56067" r="2"/><circle cx="173.30381" cy="165.00000" r="2"/><circle cx="114.09946" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.21899</td><td>1.90623</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.213043</td><td>0.312935</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 100 — ID 99 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="202.93247,15.00000 77.06753,87.66816 77.06753,165.00000"/><circle cx="202.93247" cy="15.00000" r="2"/><circle cx="77.06753" cy="87.66816" r="2"/><circle cx="77.06753" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="164.81872,165.00000 213.64838,15.00000 66.35162,59.39012"/><circle cx="164.81872" cy="165.00000" r="2"/><circle cx="213.64838" cy="15.00000" r="2"/><circle cx="66.35162" cy="59.39012" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.7313</td><td>1.00401</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.348011</td><td>0.0368858</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 103 — ID 102 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,123.76858 148.02222,56.23142 15.00000,79.68683"/><circle cx="265.00000" cy="123.76858" r="2"/><circle cx="148.02222" cy="56.23142" r="2"/><circle cx="15.00000" cy="79.68683" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="89.22542,165.00000 245.12927,123.68830 34.87073,15.00000"/><circle cx="89.22542" cy="165.00000" r="2"/><circle cx="245.12927" cy="123.68830" r="2"/><circle cx="34.87073" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.25292</td><td>1.16692</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.320576</td><td>0.193518</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 104 — ID 103 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="251.36342,165.00000 114.62036,15.00000 28.63658,32.72354"/><circle cx="251.36342" cy="165.00000" r="2"/><circle cx="114.62036" cy="15.00000" r="2"/><circle cx="28.63658" cy="32.72354" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="37.75356,165.00000 242.24644,19.08948 108.38799,15.00000"/><circle cx="37.75356" cy="165.00000" r="2"/><circle cx="242.24644" cy="19.08948" r="2"/><circle cx="108.38799" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.89856</td><td>1.43398</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.388982</td><td>0.269644</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 105 — ID 104 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,164.23693 178.87119,82.75545 15.00000,15.76307"/><circle cx="265.00000" cy="164.23693" r="2"/><circle cx="178.87119" cy="82.75545" r="2"/><circle cx="15.00000" cy="15.76307" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="40.74359,165.00000 239.25641,149.58105 116.29400,15.00000"/><circle cx="40.74359" cy="165.00000" r="2"/><circle cx="239.25641" cy="149.58105" r="2"/><circle cx="116.29400" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>4.36328</td><td>1.01497</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.365799</td><td>0.0695384</td></tr>
+</table></article>
+<article class="card failed" data-pass="false" data-regressed="false">
+<h2>Group 106 — ID 105 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：improved / 未達項目：side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,34.95120 99.43694,31.89126 15.00000,148.10874"/><circle cx="265.00000" cy="34.95120" r="2"/><circle cx="99.43694" cy="31.89126" r="2"/><circle cx="15.00000" cy="148.10874" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="94.55406,165.00000 185.44594,44.47021 109.46531,15.00000"/><circle cx="94.55406" cy="165.00000" r="2"/><circle cx="185.44594" cy="44.47021" r="2"/><circle cx="109.46531" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.68105</td><td>1.19372</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.293892</td><td>0.255957</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 107 — ID 106 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,84.31846 79.44320,51.59979 15.00000,128.40021"/><circle cx="265.00000" cy="84.31846" r="2"/><circle cx="79.44320" cy="51.59979" r="2"/><circle cx="15.00000" cy="128.40021" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="124.94437,165.00000 209.41032,47.06832 70.58968,15.00000"/><circle cx="124.94437" cy="165.00000" r="2"/><circle cx="209.41032" cy="47.06832" r="2"/><circle cx="70.58968" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.7313</td><td>1.00805</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.348011</td><td>0.050403</td></tr>
+</table></article>
+<article class="card failed regressed" data-pass="false" data-regressed="true">
+<h2>Group 108 — ID 107 / 3 vertices</h2>
+<p class="bad">品質：未達 / 変化：worsened / 未達項目：regularity_ratio, side_length_cv</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="226.78088,101.42479 81.25898,15.00000 53.21912,165.00000"/><circle cx="226.78088" cy="101.42479" r="2"/><circle cx="81.25898" cy="15.00000" r="2"/><circle cx="53.21912" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,157.05783 265.00000,129.15362 202.96242,22.94217"/><circle cx="15.00000" cy="157.05783" r="2"/><circle cx="265.00000" cy="129.15362" r="2"/><circle cx="202.96242" cy="22.94217" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.01866</td><td>1.24715</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.0779453</td><td>0.27929</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 109 — ID 108 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,76.50865 225.99467,42.24873 15.00000,137.75127"/><circle cx="265.00000" cy="76.50865" r="2"/><circle cx="225.99467" cy="42.24873" r="2"/><circle cx="15.00000" cy="137.75127" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="54.28645,165.00000 225.71355,66.60007 92.67731,15.00000"/><circle cx="54.28645" cy="165.00000" r="2"/><circle cx="225.71355" cy="66.60007" r="2"/><circle cx="92.67731" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.57024</td><td>1.07563</td></tr>
+<tr><td>hull_deficit</td><td>2.22045e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.506883</td><td>0.142838</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 110 — ID 109 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,17.83122 98.33333,162.16878 265.00000,162.16878"/><circle cx="15.00000" cy="17.83122" r="2"/><circle cx="98.33333" cy="162.16878" r="2"/><circle cx="265.00000" cy="162.16878" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="71.16211,165.00000 208.83789,103.47534 86.72370,15.00000"/><circle cx="71.16211" cy="165.00000" r="2"/><circle cx="208.83789" cy="103.47534" r="2"/><circle cx="86.72370" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.54758</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.277401</td><td>2.418e-05</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 111 — ID 110 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,22.81652 15.00000,104.04644 56.69120,157.18348"/><circle cx="265.00000" cy="22.81652" r="2"/><circle cx="15.00000" cy="104.04644" r="2"/><circle cx="56.69120" cy="157.18348" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="106.59185,165.00000 219.89031,41.84924 60.10969,15.00000"/><circle cx="106.59185" cy="165.00000" r="2"/><circle cx="219.89031" cy="41.84924" r="2"/><circle cx="60.10969" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.9303</td><td>1.00203</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.460446</td><td>0.0259475</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 112 — ID 111 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="107.45872,15.00000 107.45872,165.00000 172.54128,150.14533"/><circle cx="107.45872" cy="15.00000" r="2"/><circle cx="107.45872" cy="165.00000" r="2"/><circle cx="172.54128" cy="150.14533" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="185.38136,165.00000 211.46078,15.00000 68.53922,67.42257"/><circle cx="185.38136" cy="165.00000" r="2"/><circle cx="211.46078" cy="15.00000" r="2"/><circle cx="68.53922" cy="67.42257" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.32583</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.320988</td><td>6.26923e-05</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 113 — ID 112 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="110.94485,165.00000 148.35023,93.23490 169.05515,15.00000"/><circle cx="110.94485" cy="165.00000" r="2"/><circle cx="148.35023" cy="93.23490" r="2"/><circle cx="169.05515" cy="15.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="68.88802,165.00000 211.11198,112.02858 97.47429,15.00000"/><circle cx="68.88802" cy="165.00000" r="2"/><circle cx="211.11198" cy="112.02858" r="2"/><circle cx="97.47429" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>6.95697</td><td>1.00025</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.350287</td><td>0.00910323</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 114 — ID 113 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="120.15119,165.00000 150.32770,65.93344 159.84881,15.00000"/><circle cx="120.15119" cy="165.00000" r="2"/><circle cx="150.32770" cy="65.93344" r="2"/><circle cx="159.84881" cy="15.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="182.05294,165.00000 210.63920,15.00000 69.36080,63.03741"/><circle cx="182.05294" cy="165.00000" r="2"/><circle cx="210.63920" cy="15.00000" r="2"/><circle cx="69.36080" cy="63.03741" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>15.6281</td><td>1.00029</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.407597</td><td>0.00990001</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 115 — ID 114 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,144.12659 202.50000,35.87341 15.00000,144.12659"/><circle cx="265.00000" cy="144.12659" r="2"/><circle cx="202.50000" cy="35.87341" r="2"/><circle cx="15.00000" cy="144.12659" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="163.48824,165.00000 188.23145,15.00000 91.76855,76.12867"/><circle cx="163.48824" cy="165.00000" r="2"/><circle cx="188.23145" cy="15.00000" r="2"/><circle cx="91.76855" cy="76.12867" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.24402</td><td>1.07481</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.267949</td><td>0.140616</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 116 — ID 115 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,17.83122 98.33333,17.83122 15.00000,162.16878"/><circle cx="265.00000" cy="17.83122" r="2"/><circle cx="98.33333" cy="17.83122" r="2"/><circle cx="15.00000" cy="162.16878" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="162.64138,165.00000 238.40952,47.46634 41.59048,15.00000"/><circle cx="162.64138" cy="165.00000" r="2"/><circle cx="238.40952" cy="47.46634" r="2"/><circle cx="41.59048" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.54758</td><td>1.06441</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.277401</td><td>0.150379</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 117 — ID 116 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,144.12659 77.50000,35.87341 15.00000,144.12659"/><circle cx="265.00000" cy="144.12659" r="2"/><circle cx="77.50000" cy="35.87341" r="2"/><circle cx="15.00000" cy="144.12659" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="31.17310,129.09686 248.82690,165.00000 211.22141,15.00000"/><circle cx="31.17310" cy="129.09686" r="2"/><circle cx="248.82690" cy="165.00000" r="2"/><circle cx="211.22141" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.24402</td><td>1.06441</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.267949</td><td>0.150379</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 118 — ID 117 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：unchanged / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="204.95191,90.00000 75.04809,15.00000 75.04809,165.00000"/><circle cx="204.95191" cy="90.00000" r="2"/><circle cx="75.04809" cy="15.00000" r="2"/><circle cx="75.04809" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="127.45516,165.00000 222.42093,29.48553 57.57907,15.00000"/><circle cx="127.45516" cy="165.00000" r="2"/><circle cx="222.42093" cy="29.48553" r="2"/><circle cx="57.57907" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>1.79093e-13</td><td>9.14403e-15</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 119 — ID 118 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="175.63149,15.00000 104.36851,165.00000 125.13038,145.35840"/><circle cx="175.63149" cy="15.00000" r="2"/><circle cx="104.36851" cy="165.00000" r="2"/><circle cx="125.13038" cy="145.35840" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="69.26414,140.45937 210.73586,165.00000 118.68823,15.00000"/><circle cx="69.26414" cy="140.45937" r="2"/><circle cx="210.73586" cy="165.00000" r="2"/><circle cx="118.68823" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>6.27753</td><td>1.0479</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.534554</td><td>0.116854</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 120 — ID 119 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,17.83122 113.73271,44.50372 15.00000,162.16878"/><circle cx="265.00000" cy="17.83122" r="2"/><circle cx="113.73271" cy="44.50372" r="2"/><circle cx="15.00000" cy="162.16878" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="40.85117,165.00000 239.14883,112.45470 148.28534,15.00000"/><circle cx="40.85117" cy="165.00000" r="2"/><circle cx="239.14883" cy="112.45470" r="2"/><circle cx="148.28534" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>2.25292</td><td>1.09169</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.320576</td><td>0.173424</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 121 — ID 120 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="114.08927,165.00000 135.04670,116.32364 165.91073,15.00000"/><circle cx="114.08927" cy="165.00000" r="2"/><circle cx="135.04670" cy="116.32364" r="2"/><circle cx="165.91073" cy="15.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="67.68494,165.00000 212.31506,115.82294 97.70953,15.00000"/><circle cx="67.68494" cy="165.00000" r="2"/><circle cx="212.31506" cy="115.82294" r="2"/><circle cx="97.70953" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>15.6281</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.407597</td><td>0.000901495</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 122 — ID 121 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="15.00000,94.61416 65.13685,99.26002 265.00000,80.73998"/><circle cx="15.00000" cy="94.61416" r="2"/><circle cx="65.13685" cy="99.26002" r="2"/><circle cx="265.00000" cy="80.73998" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="63.81032,165.00000 216.18968,142.10992 118.71581,15.00000"/><circle cx="63.81032" cy="165.00000" r="2"/><circle cx="216.18968" cy="142.10992" r="2"/><circle cx="118.71581" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>13.0294</td><td>1.00091</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.508775</td><td>0.0175463</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 123 — ID 122 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="265.00000,35.87341 15.00000,35.87341 202.50000,144.12659"/><circle cx="265.00000" cy="35.87341" r="2"/><circle cx="15.00000" cy="35.87341" r="2"/><circle cx="202.50000" cy="144.12659" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="169.37505,165.00000 216.87615,15.00000 63.12385,48.65857"/><circle cx="169.37505" cy="165.00000" r="2"/><circle cx="216.87615" cy="15.00000" r="2"/><circle cx="63.12385" cy="48.65857" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.24402</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>5.55112e-16</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.267949</td><td>0.000587362</td></tr>
+</table></article>
+<article class="card regressed" data-pass="true" data-regressed="true">
+<h2>Group 124 — ID 123 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：worsened / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="193.51447,37.06151 86.48553,15.00000 164.66848,165.00000"/><circle cx="193.51447" cy="37.06151" r="2"/><circle cx="86.48553" cy="15.00000" r="2"/><circle cx="164.66848" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="71.69389,165.00000 208.30611,139.27770 194.75454,15.00000"/><circle cx="71.69389" cy="165.00000" r="2"/><circle cx="208.30611" cy="139.27770" r="2"/><circle cx="194.75454" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.12652</td><td>1.1652</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.181189</td><td>0.19507</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 125 — ID 124 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="260.49325,15.00000 19.50675,158.12077 27.94859,165.00000"/><circle cx="260.49325" cy="15.00000" r="2"/><circle cx="19.50675" cy="158.12077" r="2"/><circle cx="27.94859" cy="165.00000" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="61.03444,138.46155 218.96556,165.00000 163.23085,15.00000"/><circle cx="61.03444" cy="138.46155" r="2"/><circle cx="218.96556" cy="165.00000" r="2"/><circle cx="163.23085" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>10.8281</td><td>1</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.666473</td><td>0.000640721</td></tr>
+</table></article>
+<article class="card" data-pass="true" data-regressed="false">
+<h2>Group 126 — ID 125 / 3 vertices</h2>
+<p class="">品質：達成 / 変化：improved / 未達項目：なし</p>
+<div class="pair">
+<div class="panel">参照<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="256.27233,15.00000 23.72767,165.00000 253.48624,90.34691"/><circle cx="256.27233" cy="15.00000" r="2"/><circle cx="23.72767" cy="165.00000" r="2"/><circle cx="253.48624" cy="90.34691" r="2"/></svg></div>
+<div class="panel">評価対象<svg viewBox="0 0 280 180" role="img" aria-label="polygon boundary"><polygon points="127.34533,165.00000 218.10964,41.25079 61.89036,15.00000"/><circle cx="127.34533" cy="165.00000" r="2"/><circle cx="218.10964" cy="41.25079" r="2"/><circle cx="61.89036" cy="15.00000" r="2"/></svg></div>
+</div><table><tr><th>指標</th><th>参照</th><th>評価対象</th></tr>
+<tr><td>regularity_ratio</td><td>1.9831</td><td>1.00208</td></tr>
+<tr><td>hull_deficit</td><td>0</td><td>0</td></tr>
+<tr><td>side_length_cv</td><td>0.44367</td><td>0.026255</td></tr>
+</table></article>
+</main><h2>面の品質判定の対象外（所属は保存）</h2><table><tr><th>ID</th><th>名前</th><th>種類</th></tr>
+</table><script>
+const cards=[...document.querySelectorAll(".card")],query=document.querySelector("#query"),filter=document.querySelector("#filter");
+function update(){let n=0;const q=query.value.toLowerCase(),f=filter.value;for(const c of cards){const matches=c.textContent.toLowerCase().includes(q)&&(f==="all"||(f==="failed"&&c.dataset.pass==="false")||(f==="regressed"&&c.dataset.regressed==="true")||(f==="passed"&&c.dataset.pass==="true"));c.hidden=!matches;if(matches)n++;}document.querySelector("#visible").textContent=n+"件表示";}
+query.addEventListener("input",update);filter.addEventListener("change",update);update();</script></html>
