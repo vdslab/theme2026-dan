@@ -21,6 +21,39 @@
 
 ---
 
+## 全体ビジュアル（`benchmark_v2` 3D ビューア外観比較・ベンチマーク全体図）
+
+### A. 主要 4 データセットの 3D 全体外観比較（`B2_published` vs. `CoOpt_v2_ModeB`）
+
+![benchmark_v2 主要 4 データセット 3D 全体外観比較（左: B2_published / 右: CoOpt_v2_ModeB）](https://img.esa.io/uploads/production/attachments/8704/2026/12/10/164589/e2a923bd-a1b7-4c56-a4f8-0d0b41ef4a39.png)
+
+- **(a) `marseille_fixed`**: `B2_published` の垂直タワー構造（$K=34, B=340, \text{0-sh}=1,881$）が `CoOpt_v2_ModeB` では平らな空間配置（$K=7, B=106, \text{0-sh}=19, \text{solve\_s}=1.97\text{s}$）へ解消。
+- **(b) `dblp_tvcg`**: 層数 $K: 10 \to 8$、誤包含 $\text{FI}: 663 \to 248$（$-62.6\%$）を `solve_s = 1.67s` で達成。
+- **(c) `dblp_tpami_2020`**: 最大規模データセットで $K: 46 \to 14$（$-69.6\%$）、$B: 7,646 \to 1,745$（$-77.2\%$）、$P: 2,546 \to 123$（$-95.2\%$）を **`solve_s = 2.65s`** で達成。
+- **(d) `cleaned_masuta_separated`（匿名化表示）**: 高密度ハブ構造でも $K: 40 \to 37$、$B: 9,142 \to 5,467$（$-40.2\%$）、$P: 2,439 \to 1,233$（$-49.4\%$）へ圧縮（独立 Shapely `STRtree` 違反 0）。
+
+### B. フラッグシップ拡大：`dblp_tpami_2020`（$V=2,054, E=947$）3D 全体比較
+
+![dblp_tpami_2020 全体 3D 比較（左: B2_published K=46 vs 右: CoOpt_v2_ModeB K=14, solve_s=2.65s）](https://img.esa.io/uploads/production/attachments/8704/2026/12/10/164589/9569fd5b-4beb-4734-ad9f-d15b59ef0242.png)
+
+左の `B2_published` に見られる 46 層の高密度円錐状ヘアボールが、右の `CoOpt_v2_ModeB` では 14 層の平坦・低重なり構造へと大幅に改善されている。
+
+### C. `benchmark_v2` 定量評価 全体図（全 156 ケース）
+
+#### 1. 全データセット・手法比較（層数 $K$・総支柱長 $B$・4 方位 `4D-FP_core`・誤包含 $\text{FI}_{\text{cov}}$）
+
+![benchmark_v2 全データセット・手法比較 4 パネル](https://img.esa.io/uploads/production/attachments/8704/2026/12/10/164589/02b4f193-6837-4c61-af0b-8e322efd49e4.png)
+
+#### 2. Mode A / Mode B メンタルマップ保存率（$k$-NN(5)）vs. 2.5D 品質パレートフロンティア
+
+![Mode A / Mode B パレートフロンティア](https://img.esa.io/uploads/production/attachments/8704/2026/12/10/164589/58cfab50-f1d0-42d5-b81e-28c6c68215c3.png)
+
+#### 3. アブレーション分析＆合成スケーリング純計算時間（`solve_s`）
+
+![アブレーション分析および合成スケーリング純計算時間 solve_s](https://img.esa.io/uploads/production/attachments/8704/2026/12/10/164589/852934e1-b129-4e54-8a28-9eb85db1f555.png)
+
+---
+
 ## 2. 高速化アーキテクチャ（`89776ad`）
 
 `dblp_tpami_2020` でボトルネックとなっていた Python 側の幾何前処理・Z 探索準備・多段階初期化を C++17 ネイティブ化およびキャッシュ設計により抜本的に高速化した。
