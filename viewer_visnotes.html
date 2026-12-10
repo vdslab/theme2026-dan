@@ -475,6 +475,14 @@
             display: inline-block;
             background: #94a3b8;
         }
+        .swatch-pierce {
+            width: .62rem;
+            height: .62rem;
+            border-radius: 50%;
+            display: inline-block;
+            border: 2px solid #dc2626;
+            background: #f59e0b;
+        }
 
         @media (max-width: 960px) {
             .panes.compare { grid-template-columns: minmax(0, 1fr); }
@@ -574,6 +582,8 @@
                     <label class="toggle-chip" id="chip-fillet" title="多角形の角を控えめ（10%）に視覚角丸め"><input id="fillet-toggle" type="checkbox"><span id="label-fillet">角丸め (10%)</span></label>
                     <label class="toggle-chip" id="chip-hubpillars" title="全体俯瞰時に上位 8 ハブ頂点の淡い垂直柱を表示"><input id="hub-pillars-toggle" type="checkbox" checked><span id="label-hubpillars">上位ハブ柱</span></label>
                     <label class="toggle-chip" id="chip-anonymize" title="頂点・辺ラベルを V_id / E_id へ匿名化"><input id="anonymize-toggle" type="checkbox"><span id="label-anonymize">匿名化</span></label>
+                    <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox"><span id="label-pierce">貫通リング</span></label>
+                    <label class="toggle-chip" id="chip-zghost" title="Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z 帯ゴースト</span></label>
                 </div>
             </section>
             <section class="controls" aria-labelledby="camera-title">
@@ -649,6 +659,7 @@
                             <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（Okabe-Ito）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                         </div>
                     </div>
                 </div>
@@ -676,6 +687,7 @@
                             <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（Okabe-Ito）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                         </div>
                     </div>
                 </div>
