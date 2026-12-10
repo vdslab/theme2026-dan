@@ -1,0 +1,74 @@
+\section{Related Work and the XY--Z Conflict}
+\label{sec:related}
+
+We situate our co-optimization framework across four literature threads (\cref{tab:related_matrix}) and present empirical evidence diagnosing why sequential 2D-then-$Z$ layout fails.
+
+\begin{table*}[tb]
+  \caption{Positioning of \texttt{Co-Opt v2} against prior work in set visualization, 2.5D layering, and polygon layout. Our framework unites controllable XY freedom ($\mu \ge 0$), selective $0$-shared/same-layer separation, 4-azimuth oblique awareness, and native C++17 acceleration.}
+  \label{tab:related_matrix}
+  \scriptsize
+  \centering
+  \renewcommand{\arraystretch}{1.05}
+  \begin{tabularx}{\textwidth}{@{}p{2.15cm}p{3.25cm}p{5.15cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Research Area} & \textbf{Representative Works} & \textbf{Core Assumptions / Limitations} & \textbf{Our Contribution (\texttt{Co-Opt v2})} \\
+    \midrule
+    Set \& Hypergraph Visualization &
+    UpSet~\cite{Lex2014UpSet}, PAOH~\cite{Valdivia2021PAOH}, Hyper-Matrix~\cite{Fischer2021HyperMatrix}, MetroSets~\cite{Jacobsen2021MetroSets}, Bubble Sets~\cite{Collins2009BubbleSets}, Point-Line~\cite{Dobler2026PointLine}, HINTs~\cite{Lee2025HINTs} &
+    Matrix/timeline views discard 2D spatial hulls; 2D contour overlays clutter under dense overlaps; simplification~\cite{Oliver2024Hypergraph,Oliver2025Minimal} merges elements to reduce complexity. &
+    Preserves \textbf{100\% of vertices and memberships} as non-self-crossing polygons; eliminates same-plane overlap via 2.5D layers. \\
+    \addlinespace[1.5pt]
+    2D Polygon Hypergraph Layout &
+    Qu et al.~\cite{Qu2022Polygon}, Oliver et al.~\cite{Oliver2024Hypergraph,Oliver2025Minimal}, Gisolf et al.~\cite{Gisolf2026Hypergraph} &
+    Pure 2D regularity optimization ignores $Z$-layer costs, creating an XY--Z conflict ($0$-shared overlaps and false inclusions spike) and timing out at large $E$. &
+    \textbf{2.5D-aware XY energy} (selective $0$-shared separation + FI/pillar barrier + 4-Dir projection) with multilevel init and C++17 L-BFGS. \\
+    \addlinespace[1.5pt]
+    2.5D Parallel Planes \& Viewpoint Occlusion &
+    Qu et al.~\cite{Qu2017Layered}, Evans et al.~\cite{Evans2019Coplanar}, McGee et al.~\cite{McGee2019Multilayer}, Feyer et al.~\cite{Feyer2024MentalMap}, Wang et al.~\cite{Wang2026S3DPerception}, Ware \& Franck~\cite{Ware1996MotionParallax} &
+    Free 3D convex polygons hit coplanarity obstructions~\cite{Evans2019Coplanar}; fixed-XY 2.5D layering~\cite{Qu2017Layered} is capped by input $\chi(C)$ and leaves XY overlap bottlenecks unresolved. &
+    \textbf{Joint XY--Z co-design} breaks fixed-XY $\chi(C)$ bottlenecks down to topological lower bounds while minimizing 4-azimuth oblique FP. \\
+    \addlinespace[1.5pt]
+    Layer Assignment, Coloring \& ILP &
+    Sugiyama~\cite{Sugiyama1981Layered}, Gansner~\cite{Gansner1993Simplex}, DSatur~\cite{Brelaz1979DSATUR}, Jabrayilov~\cite{Jabrayilov2016Coloring}, Dobler~\cite{Dobler2025Span}, Fridman~\cite{Fridman2022ILP}, MSCP~\cite{Jin2017MSCP,Wang2013MSCP}, Stratisfimal~\cite{DiBartolomeo2022Stratisfimal} &
+    Coloring-constrained layer assignment ($|z_i{-}z_j|\ge 1$) optimizes $Z$ on a static conflict graph $C$; exact MILP proves optimality only for fixed XY. &
+    Alternates \textbf{continuous XY deformation} with \textbf{$Z$-warm-started C++17 CSR SA} and monotonic acceptance; surpasses fixed-XY MILP optima. \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\textbf{Hypergraph and Polygon Set Visualization.}
+Surveyed by Alsallakh et al.~\cite{Alsallakh2016Set}, set visualization spans matrix/aggregate views (UpSet~\cite{Lex2014UpSet}, PAOH~\cite{Valdivia2021PAOH}, Hyper-Matrix~\cite{Fischer2021HyperMatrix}), metro-map or point-line schematics (MetroSets~\cite{Jacobsen2021MetroSets}, Dobler et al.~\cite{Dobler2026PointLine}), and region-based hulls (Bubble Sets~\cite{Collins2009BubbleSets}). Qu et al.~\cite{Qu2022Polygon} formalized automatic 2D polygon layouts optimizing polygon regularity (PR), area/edge balance (PA), and convexity, while Oliver et al.~\cite{Oliver2024Hypergraph,Oliver2025Minimal} scaled polygon hypergraphs via structure-aware simplification (identifying forbidden structures such as high-multiplicity 2-adjacent bundles) and Gisolf et al.~\cite{Gisolf2026Hypergraph} and Lee and Ma~\cite{Lee2025HINTs} explored interactive large-collection sensemaking. Our work complements simplification: rather than merging vertices or hyperedges, we preserve 100\% of elements and memberships while leveraging the third ($Z$) dimension to resolve planar congestion.
+
+\textbf{2.5D Multilayer Layouts and 3D Perception.}
+Multilayer network surveys~\cite{McGee2019Multilayer} and empirical comparisons of 2D, 2.5D, and 3D layouts~\cite{Feyer2024MentalMap,Wang2026S3DPerception,Ware1996MotionParallax} highlight a trade-off between occlusion relief and viewpoint/navigation cost. For hypergraphs, Evans et al.~\cite{Evans2019Coplanar} proved that touching convex polygons in free 3D fail when polygons share $\ge 3$ vertices (forcing coplanarity). Parallel 2.5D planes with vertical pillars~\cite{Qu2017Layered} avoid this obstruction, but Qu et al.\ used greedy first-fit coloring on fixed 2D positions and left viewpoint occlusion open.
+
+\textbf{Layer Assignment Optimization.}
+Unlike directed Sugiyama layering~\cite{Sugiyama1981Layered,Gansner1993Simplex}, undirected polygon overlap constraints $|z_i - z_j| \ge 1$ form an NP-hard graph coloring problem~\cite{Brelaz1979DSATUR,Jabrayilov2016Coloring} related to Minimum Sum Coloring~\cite{Jin2017MSCP,Wang2013MSCP}, Minimum 2-Sum~\cite{George1997Min2Sum}, and span-constrained ILP~\cite{Dobler2025Span,Fridman2022ILP,DiBartolomeo2022Stratisfimal}. Even when $Z$-layering jointly minimizes pillar length $B$, quadratic cohesion $F_{\mathrm{scaled}}$, pillar penetrations $P(z)$, and 4-azimuth oblique false crossings $\bar{C}_{\mathrm{fp,4dir}}$ via sub-second C++ simulated annealing or exact MILP, keeping XY frozen fundamentally limits $K \ge \chi(C_{\mathrm{input}})$.
+
+\textbf{Empirical Diagnosis of the Sequential 2D-then-$Z$ Conflict.}
+Could one simply run a 2D polygon optimizer~\cite{Qu2022Polygon} from scratch and then apply 2.5D layer optimization? \cref{tab:seq_diagnosis} summarizes our diagnostic experiment (\texttt{sequential\_summary}) comparing input-XY 2.5D layering (\texttt{B2\_published}) against two sequential 2D-then-$Z$ pipelines: \texttt{B2\_scratch\_paper} (\texttt{hu-clique} init + 2D \texttt{paper} optimizer $\to$ 4-Dir $Z$-SA) and \texttt{B2\_scratch\_scalable} (\texttt{hu-bipartite} init + 2D \texttt{scalable} optimizer $\to$ 4-Dir $Z$-SA). On \textsc{Marseille}, where the input map packs $1{,}881$ $0$-shared overlaps into a dense center, starting from scratch dramatically lowers $K$ ($34{\to}6$--$7$) and 4-Dir FP ($635.5{\to}31.5$--$47.0$), albeit introducing $22$--$25$ false inclusions. On \textsc{DBLP TVCG}, however, the exact opposite occurs: blind 2D optimization inflates regular hulls into neighboring communities, driving $0$-shared overlaps from $634$ to $1{,}767$--$1{,}790$ ($2.8{\times}$), false inclusions from $663$ to $2{,}903$--$2{,}929$ ($4.4{\times}$), pillar penetrations from $24$ to $123$--$140$ ($5.8{\times}$), $K$ from $10$ to $13$--$14$, $B$ from $457$ to $787$--$802$, and 4-Dir FP from $616.8$ to $1{,}691.0$--$1{,}799.2$ ($2.9{\times}$). This sharp divergence proves that 2D regularity alone is misaligned with 2.5D readability and motivates direct XY--Z co-optimization.
+
+\begin{table}[tb]
+  \caption{Diagnostic comparison of fixed-XY layering (\texttt{B2\_published}) vs.\ sequential 2D-then-$Z$ pipelines on \textsc{Marseille} ($E{=}126$) and \textsc{DBLP TVCG} ($E{=}429$). Blind 2D regularization helps \textsc{Marseille} but severely degrades every 2.5D metric on \textsc{DBLP TVCG}.}
+  \label{tab:seq_diagnosis}
+  \scriptsize
+  \centering
+  \setlength{\tabcolsep}{2.4pt}
+  \resizebox{\columnwidth}{!}{%
+  \begin{tabular}{@{}llrrrrrrr@{}}
+    \toprule
+    \textbf{Dataset} & \textbf{Method} & $K$ & $B$ & $P(z)$ & \textbf{0-Sh} & \textbf{4D-FP} & \textbf{FI} & \textbf{Reg} \\
+    \midrule
+    \multirow{3}{*}{\textsc{Marseille}}
+      & \texttt{B2\_published}        & 34 & 389 &   0 & 1,881 &  635.5 &     0 & 3.251 \\
+      & \texttt{B2\_scratch\_paper}   &  6 & 105 &   3 &    55 &   47.0 &    25 & 1.150 \\
+      & \texttt{B2\_scratch\_scalable}&  7 & 106 &   1 &    33 &   31.5 &    22 & 1.126 \\
+    \midrule
+    \multirow{3}{*}{\textsc{DBLP TVCG}}
+      & \texttt{B2\_published}        & 10 & 457 &  24 &   634 &  616.8 &   663 & 3.413 \\
+      & \texttt{B2\_scratch\_paper}   & 14 & 787 & 123 & 1,767 & 1,691.0 & 2,929 & 1.040 \\
+      & \texttt{B2\_scratch\_scalable}& 13 & 802 & 140 & 1,790 & 1,799.2 & 2,903 & 1.036 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}

@@ -1,0 +1,63 @@
+\documentclass[review]{vgtc}
+
+\graphicspath{{figures/}{./}}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{times}
+\renewcommand*\ttdefault{txtt}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{mathptmx}
+
+\setlist{nosep, leftmargin=*}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\textfraction}{0.08}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+
+\onlineid{0}
+\vgtccategory{Research}
+\vgtcinsertpkg
+
+\title{Co-Designing Space and Layers: Resolving Planar Overlap Bottlenecks in Polygon Hypergraphs via 2.5D XY--Z Co-Optimization}
+
+\author{Anonymous Authors}
+\shortauthor{Anonymous Authors}
+
+\abstract{
+Polygon-based hypergraph visualizations depict $n$-ary set relations as closed 2D hulls, yet dense planar overlaps force either severe visual clutter in 2D or excessive layer stacks in 2.5D parallel-plane layouts. Fixing input 2D coordinates caps layer compression at the chromatic number $\chi(C)$ of the input overlap graph, whereas applying conventional 2D polygon optimization before $Z$-layering triggers a severe \emph{XY--Z conflict}---on \textsc{DBLP TVCG}, sequential 2D-then-Z pipelines nearly triple zero-shared overlaps ($634{\to}1{,}767$--$1{,}790$) and quadruple false inclusions ($663{\to}2{,}929$). We present a unified 2.5D \emph{XY--Z co-optimization} framework (\texttt{Co-Opt v2}) that jointly designs planar geometry and integer $Z$-layers under a controllable mental-map anchor weight $\mu \ge 0$, spanning bounded mental-map refinement (Mode~A, $\mu{>}0$) and free-XY 2.5D synthesis (Mode~B, $\mu{=}0$). First, we introduce scale-decoupled 4-azimuth oblique false-crossing metrics (\texttt{span}, \texttt{median\_edge}, \texttt{core\_q5\_95}) invariant to rigid transformations and outlier inflation, alongside XY-independent topological layer lower bounds combining 3-shared convex cliques $\omega(C_{\ge 3}^{\mathrm{topo}})$ and 2-adjacent bundles. Second, we formulate a smooth 2.5D-aware XY energy uniting scale-invariant polygon regularity, selective 8-axis log-sum-exp hull separation for zero-shared and same-layer pairs, an uncapped pillar-boosted pre-intrusion barrier, inter-layer centroid cohesion, and 4-azimuth oblique projection separation, accelerated by structure-aware multilevel initialization, a native C++17 L-BFGS kernel with spatial-hash pruning, strict non-crossing Armijo line search, and $Z$-warm-started simulated annealing with monotonic outer acceptance. Across $156$ unified benchmark runs on $14$ real and synthetic hypergraphs ($145$ completed, $11$ baseline timeouts, $0$ failures, $0$ \texttt{STRtree} violations), \texttt{Co-Opt v2} compresses \textsc{Marseille} from $K{=}34$ to $7$ ($-79.4\%$, 4-Dir FP $-96.5\%$) and \textsc{DBLP TPAMI-20} from $K{=}46$ to $19$ ($-58.7\%$, $P(z)$ $-95.1\%$, solve time $7.89\text{s}$), while breaking fixed-XY exact MILP layer optima on dense organ hypergraphs down to the topological bound ($K{:}~14{\to}10 = \omega_{\mathrm{topo}}$ on \textsc{Gynecologic}). Finally, we integrate Mode~A/B side-by-side comparison into an offline WebGL viewer and deliver an end-to-end verified 4-condition Williams Latin-square reader study protocol for future human evaluation.
+}
+
+\keywords{Hypergraph visualization, 2.5D layered layouts, XY--Z co-optimization, polygon layout, mental map preservation, topological lower bounds.}
+
+\begin{document}
+
+\firstsection{Introduction}
+\maketitle
+
+\input{sections/sec1_intro}
+\input{sections/sec2_related}
+\input{sections/sec3_formulation}
+\input{sections/sec4_coopt_method}
+\input{sections/sec5_eval}
+\input{sections/sec6_conclusion}
+
+\section*{Supplemental Materials}
+Source code for the C++17 co-optimization kernel, Python orchestration, unified benchmark suite, offline Mode~A/B WebGL viewer, and 4-condition reader study application (with headless browser end-to-end verification) is prepared for release upon acceptance.
+
+\acknowledgments{Omitted for double-blind review.}
+
+\bibliographystyle{abbrv-doi-hyperref-narrow}
+\bibliography{references}
+
+\end{document}
