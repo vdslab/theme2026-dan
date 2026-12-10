@@ -3140,16 +3140,24 @@ async function launch() {
             swatch.className = "align-swatch";
             swatch.style.backgroundColor = hex;
             const lblText = document.createElement("span");
+            lblText.className = "align-label-text";
             lblText.textContent = refEdge.label;
+            lblText.title = refEdge.label;
+            lblText.setAttribute("title", refEdge.label);
             lblWrap.append(swatch, lblText);
             const layers = document.createElement("span");
             layers.className = "align-layers";
+            let layerSummary;
             if (eA && eB) {
                 const dl = eB.height - eA.height;
-                layers.textContent = "L" + fmt(eA.height) + "→L" + fmt(eB.height) + (dl !== 0 ? " (" + (dl > 0 ? "+" : "") + fmt(dl) + ")" : "");
+                layerSummary = "L" + fmt(eA.height) + "→L" + fmt(eB.height) + (dl !== 0 ? " (" + (dl > 0 ? "+" : "") + fmt(dl) + ")" : "");
             } else {
-                layers.textContent = L.alignMissing;
+                layerSummary = L.alignMissing;
             }
+            layers.textContent = layerSummary;
+            const fullTooltip = refEdge.label + " (" + layerSummary + ")";
+            btn.title = fullTooltip;
+            btn.setAttribute("title", fullTooltip);
             btn.append(lblWrap, layers);
             btn.addEventListener("click", () => {
                 highlightedEdgeId = (highlightedEdgeId !== null && String(highlightedEdgeId) === String(edgeId)) ? null : edgeId;

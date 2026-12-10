@@ -189,10 +189,10 @@ def plot_main_comparison(agg: dict[tuple[str, str], dict], out_dir: Path) -> lis
 
     fig, axes = plt.subplots(2, 2, figsize=(15.0, 9.0), sharex=True)
     panels = [
-        (axes[0, 0], "K", "Layer Count $K$ (lower is better)", False, "a"),
-        (axes[0, 1], "B", "Total Pillar Length $B$ (log scale)", True, "b"),
-        (axes[1, 0], "proj4_core_q5_95_mean_fp", "Unified 4-Dir FP ($\\mathrm{core}_{5\text{--}95}$, log)", True, "c"),
-        (axes[1, 1], "false_inclusion_covers", "False Inclusions $FI_{\\mathrm{cov}}$ (symlog)", "symlog", "d"),
+        (axes[0, 0], "K", r"Layer Count $K$ (lower is better)", False, "a"),
+        (axes[0, 1], "B", r"Total Pillar Length $B$ (log scale)", True, "b"),
+        (axes[1, 0], "proj4_core_q5_95_mean_fp", r"Unified 4-Dir FP ($\mathrm{core}_{5\text{--}95}$, log)", True, "c"),
+        (axes[1, 1], "false_inclusion_covers", r"False Inclusions $FI_{\mathrm{cov}}$ (symlog)", "symlog", "d"),
     ]
 
     x = np.arange(len(present), dtype=float)
@@ -242,7 +242,7 @@ def plot_main_comparison(agg: dict[tuple[str, str], dict], out_dir: Path) -> lis
                 ax.scatter(
                     [p[0] for p in valid_lb], [p[1] for p in valid_lb],
                     marker="_", s=260, linewidths=2.2, color="#111111", zorder=5,
-                    label="Topo LB $\\omega_{\\mathrm{topo}}$",
+                    label=r"Topo LB $\omega_{\mathrm{topo}}$",
                 )
 
         if log_mode is True:
@@ -337,7 +337,7 @@ def plot_pareto_mu_sweep(
 
         ax_fp.set_title(DATASET_SHORT.get(ds, ds))
         if col == 0:
-            ax_fp.set_ylabel("4-Dir FP ($\\mathrm{core}_{5\\text{--}95}$) (lower=better)")
+            ax_fp.set_ylabel(r"4-Dir FP ($\mathrm{core}_{5\text{--}95}$) (lower=better)")
             ax_k.set_ylabel("Layer Count $K$ (lower=better)")
         ax_k.set_xlabel("Mental-Map Preservation $k$-NN(5) (higher=better)")
         ax_fp.set_xlim(-0.02, 1.06)
@@ -407,15 +407,15 @@ def plot_ablation_and_scaling(agg: dict[tuple[str, str], dict], out_dir: Path) -
         ("B1_sfdp_greedy", "B1 sfdp+Greedy", "^", "#8C8C8C"),
         ("B2_published", "B2 Published", "s", "#56B4E9"),
         ("B2_scratch_scalable", "B2 Scratch-Scalable", "d", "#E69F00"),
-        ("CoOpt_v2_ModeA_mid", "Co-Opt v2 Mode A", "o", "#009E73"),
-        ("CoOpt_v2_ModeB", "Co-Opt v2 Mode B (solve)", "*", "#D55E00"),
+        ("CoOpt_v2_ModeA_mid", "Co-Opt v2 Mode A (solve_s)", "o", "#009E73"),
+        ("CoOpt_v2_ModeB", "Co-Opt v2 Mode B (solve_s)", "*", "#D55E00"),
     ]
     for m_id, lbl, mk, col in scale_methods:
         xs_e, ys_t = [], []
         for e_cnt, ds in synth_sizes:
             row = agg.get((ds, m_id))
             if row and row.get("status") == "ok":
-                t_val = row.get("solve_s") if m_id.startswith("CoOpt_v2") else None
+                t_val = row.get("solve_s")
                 if t_val is None:
                     xy_t = float(row.get("xy_stage_s") or 0.0)
                     z_t = float(row.get("z_stage_s") or 0.0)
@@ -425,9 +425,9 @@ def plot_ablation_and_scaling(agg: dict[tuple[str, str], dict], out_dir: Path) -
         if xs_e:
             ax_s.plot(xs_e, ys_t, marker=mk, lw=2.0, ms=7 if mk == "*" else 5.5, color=col, label=lbl)
 
-    ax_s.set_title("(c) Synthetic Scaling Solve Runtime")
+    ax_s.set_title("(c) Synthetic Scaling Pure Solve Time (solve_s)")
     ax_s.set_xlabel("Hyperedges $E$")
-    ax_s.set_ylabel("Solve Time (s)")
+    ax_s.set_ylabel("Pure Solve Time (solve_s, s)")
     if len(synth_sizes) >= 2:
         ax_s.set_xscale("log", base=2)
         ax_s.set_xticks([e for e, _ in synth_sizes])
@@ -460,10 +460,22 @@ def generate_all_figures(
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--summary", type=Path, default=DEFAULT_SUMMARY)
+    p.add_argument(
+        "--summary",
+        "--input",
+        dest="summary",
+        type=Path,
+        default=DEFAULT_SUMMARY,
+        help="Path to benchmark_summary.json (aliases: --summary, --input).",
+    )
     p.add_argument("--pilot-dir", type=Path, default=DEFAULT_PILOT_DIR)
     p.add_argument("--seq-summary", type=Path, default=DEFAULT_SEQ_SUMMARY)
-    p.add_argument("--output-dir", type=Path, default=DEFAULT_OUT_DIR)
+    p.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUT_DIR,
+        help="Directory to write generated PDF/PNG figures.",
+    )
     args = p.parse_args(argv)
 
     paths = generate_all_figures(

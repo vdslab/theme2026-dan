@@ -46,6 +46,30 @@ class ViewerModeABTests(unittest.TestCase):
             "Global select { height } must not exist",
         )
 
+    def test_focus_align_panel_ellipsis_css_contract(self):
+        html = (ROOT / "viewer_visnotes.html").read_text(encoding="utf-8")
+        self.assertRegex(html, r"#focus-align-panel\s*\{[^}]*min-width\s*:\s*0")
+        self.assertRegex(
+            html,
+            r"\.align-list\s*\{[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)",
+        )
+        self.assertRegex(
+            html,
+            r"\.align-btn\s*\{[^}]*min-width\s*:\s*0[^}]*overflow\s*:\s*hidden",
+        )
+        for cls in (r"\.align-label", r"\.align-label-text"):
+            m = re.search(cls + r"\s*\{([^}]*)\}", html)
+            self.assertIsNotNone(m, f"Missing CSS block for {cls}")
+            body = m.group(1)
+            for prop in (
+                r"min-width\s*:\s*0",
+                r"overflow\s*:\s*hidden",
+                r"text-overflow\s*:\s*ellipsis",
+                r"white-space\s*:\s*nowrap",
+            ):
+                self.assertRegex(body, prop, f"{cls} must declare {prop}")
+        self.assertRegex(html, r"\.align-layers\s*\{[^}]*flex\s*:\s*0\s+0\s+auto")
+
     def test_offline_constraints_audit_seam_and_presets_exist(self):
         html = (ROOT / "viewer_visnotes.html").read_text(encoding="utf-8")
         js = (ROOT / "viewer_visnotes.js").read_text(encoding="utf-8")
@@ -561,7 +585,7 @@ async function runScenario(searchQuery) {
     const jpLeaks = collected.filter((s) => jpRe.test(s));
     assert.deepEqual(jpLeaks, [], `Japanese text leaked in lang=en Mode A/B UI: ${JSON.stringify(jpLeaks)}`);
 
-    // Check focus edge alignment button toggles highlightedEdgeId
+    // Check focus edge alignment button tooltips, ellipsis label element, and highlight toggle
     const alignBtns = [];
     const collectButtons = (el) => {
         if (!el) return;
@@ -570,17 +594,29 @@ async function runScenario(searchQuery) {
     };
     collectButtons(elements.get("focus-align-panel"));
     assert.ok(alignBtns.length >= 1, "Focus alignment list must render edge buttons");
+    for (const btn of alignBtns) {
+        const lblText = btn.querySelector(".align-label-text");
+        assert.equal(lblText.className, "align-label-text", "Alignment label text must use .align-label-text");
+        assert.ok(lblText.textContent.length > 0, "Alignment label text must be non-empty");
+        assert.equal(lblText.getAttribute("title"), lblText.textContent, "Label text title attribute must match full edge title");
+        assert.equal(lblText.title, lblText.textContent, "Label text title property must match full edge title");
+        const btnTitle = btn.getAttribute("title") || "";
+        assert.ok(btnTitle.includes(lblText.textContent), "Button title tooltip must contain full edge title");
+        assert.equal(btn.title, btnTitle, "Button title property must match title attribute");
+    }
     alignBtns[0].dispatchEvent(new Event("click"));
     assert.notEqual(audit.state().highlightedEdgeId, null, "Clicking focus alignment button highlights edge");
 }
 
-// 4. ?anonymize=1 in compare_ab hides all secret tokens across diff & alignment panels
+// 4. ?anonymize=1 in compare_ab hides all secret tokens across diff & alignment panels (including tooltips)
 {
     const { elements } = await runScenario("?a=/secret_a.json&b=/secret_b.json&mode=compare_ab&anonymize=1&vertex=1");
     const texts = [];
     const dump = (el) => {
         if (!el) return;
         if (el.textContent) texts.push(el.textContent);
+        if (el.title) texts.push(el.title);
+        if (el.attributes?.title) texts.push(el.attributes.title);
         if (el.children) for (const c of el.children) dump(c);
     };
     for (const el of elements.values()) dump(el);
@@ -590,6 +626,25 @@ async function runScenario(searchQuery) {
     }
     assert.ok(joined.includes("V_1"), "Anonymized vertex V_1 must appear");
     assert.ok(joined.includes("E_10"), "Anonymized edge E_10 must appear");
+}
+
+// 4b. Long paper title preserves full untruncated tooltip on focus alignment items
+{
+    const longTitle = "A Very Long Visualization Research Paper Title About Multi-Layer Hypergraph Co-Optimization With Mental-Map Preservation Across Dense Real-World Benchmarks (2026)";
+    secretFixture.hyperedges[0].label = longTitle;
+    secretB.hyperedges[0].label = longTitle;
+    const { elements } = await runScenario("?a=/secret_a.json&b=/secret_b.json&mode=compare_ab&vertex=1");
+    const alignBtns = [];
+    const collectButtons = (el) => {
+        if (!el) return;
+        if (el.className === "align-btn") alignBtns.push(el);
+        if (el.children) for (const c of el.children) collectButtons(c);
+    };
+    collectButtons(elements.get("focus-align-panel"));
+    const matchBtn = alignBtns.find((b) => (b.getAttribute("title") || "").includes(longTitle));
+    assert.ok(matchBtn, "Long edge title must be preserved verbatim in .align-btn title attribute");
+    const lblText = matchBtn.querySelector(".align-label-text");
+    assert.equal(lblText.getAttribute("title"), longTitle, "Long edge title must be preserved verbatim in .align-label-text title attribute");
 }
 
     // 5. Interactive button switching (Mode A -> Mode B -> Compare A/B)

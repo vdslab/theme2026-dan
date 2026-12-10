@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -132,10 +132,17 @@ async function withBrowser(action, { width = 1440, height = 980 } = {}) {
     }
 }
 
+export async function ensureOutputDirs(logDirArg, shotDirArg) {
+    const tempFallback = logDirArg ? null : await mkdtemp(join(tmpdir(), "free-xy-study-e2e-"));
+    const outDir = resolve(logDirArg ?? tempFallback);
+    const shotDir = resolve(shotDirArg ?? outDir);
+    await mkdir(outDir, { recursive: true });
+    await mkdir(shotDir, { recursive: true });
+    return { outDir, shotDir, tempFallback };
+}
+
 async function main() {
-    const tempFallback = process.argv[2] ? null : await mkdtemp(join(tmpdir(), "free-xy-study-e2e-"));
-    const outDir = resolve(process.argv[2] ?? tempFallback);
-    const shotDir = resolve(process.argv[3] ?? outDir);
+    const { outDir, shotDir, tempFallback } = await ensureOutputDirs(process.argv[2], process.argv[3]);
 
     const items = JSON.parse(await readFile(join(__dirname, "items.json"), "utf8"));
     const rawData = JSON.parse(await readFile(join(__dirname, items.datasetPath), "utf8"));
@@ -330,7 +337,14 @@ async function main() {
     }
 }
 
-main().catch((err) => {
-    console.error(err);
-    process.exit(1);
-});
+const isEntry = Boolean(process.argv[1]) && (
+    process.platform === "win32"
+        ? resolve(process.argv[1]).toLowerCase() === resolve(fileURLToPath(import.meta.url)).toLowerCase()
+        : resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+);
+if (isEntry) {
+    main().catch((err) => {
+        console.error(err);
+        process.exit(1);
+    });
+}

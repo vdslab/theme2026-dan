@@ -440,6 +440,44 @@ console.log(JSON.stringify(out));
         with self.assertRaises(ValueError):
             study_analysis.analyze_logs([bad_tlx], self.inputs)
 
+    def test_check_browser_auto_creates_output_dirs(self):
+        script_path = STUDY_DIR / "check_browser.mjs"
+        src = script_path.read_text(encoding="utf-8")
+        self.assertIn("mkdir", src)
+        self.assertIn("recursive: true", src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            log_dir = tmp_path / "nested_logs" / "auto_out"
+            shot_dir = tmp_path / "nested_shots" / "auto_png"
+            self.assertFalse(log_dir.exists())
+            self.assertFalse(shot_dir.exists())
+
+            js_code = """
+import { ensureOutputDirs } from './experiments/free_xy_coopt_01/study/check_browser.mjs';
+const res = await ensureOutputDirs(process.env.TEST_LOG_DIR, process.env.TEST_SHOT_DIR);
+console.log(JSON.stringify(res));
+"""
+            proc = subprocess.run(
+                ["node", "--input-type=module", "-e", js_code],
+                cwd=ROOT,
+                env={
+                    **subprocess.os.environ,
+                    "TEST_LOG_DIR": str(log_dir),
+                    "TEST_SHOT_DIR": str(shot_dir),
+                },
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=20,
+            )
+            parsed = json.loads(proc.stdout.strip())
+            self.assertEqual(Path(parsed["outDir"]).resolve(), log_dir.resolve())
+            self.assertEqual(Path(parsed["shotDir"]).resolve(), shot_dir.resolve())
+            self.assertIsNone(parsed["tempFallback"])
+            self.assertTrue(log_dir.is_dir(), "check_browser.mjs must auto-create logDir")
+            self.assertTrue(shot_dir.is_dir(), "check_browser.mjs must auto-create shotDir")
+
 
 if __name__ == "__main__":
     unittest.main()
