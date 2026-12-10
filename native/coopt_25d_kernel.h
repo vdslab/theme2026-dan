@@ -23,6 +23,10 @@ constexpr std::int32_t COOPT_OPT_LBFGS = 0;
 constexpr std::int32_t COOPT_OPT_BB_JACOBI = 1;
 constexpr std::int32_t COOPT_OPT_ADAM = 2;
 
+// Scale-fair modes for CooptParams::scale_fair_mode
+constexpr std::int32_t COOPT_SCALE_LEGACY = 0;
+constexpr std::int32_t COOPT_SCALE_FAIR = 1;
+
 struct CooptParams {
     double mu;
     std::int32_t free_init;
@@ -58,7 +62,18 @@ struct CooptParams {
 
     std::int32_t optimizer_mode;
     std::int32_t flags;
+
+    // v3 scale-fair extensions (all default-disabled: 0.0 / 0)
+    double w_area_log;            // Symmetric log-area preservation weight (default 0.0)
+    double w_area_barrier;        // Strict minimum visible area one-sided barrier weight (default 0.0)
+    double area_barrier_frac;     // Minimum visible area fraction of target A_e* (default 0.25)
+    double fill_target_lo;        // Optional smooth fill lower bound in scale_fair_mode (default 0.0 = off)
+    double fill_target_hi;        // Optional smooth fill upper bound in scale_fair_mode (default 0.0 = off)
+    std::int32_t scale_fair_mode; // 0 = legacy v2 E_scale, 1 = symmetric scale-fair E_scale
+    std::int32_t _pad_v3;         // Explicit alignment padding (0)
 };
+
+using Coopt25DParams = CooptParams;
 
 struct CooptEvalInput {
     std::int32_t n_nodes;
@@ -87,6 +102,10 @@ struct CooptEvalInput {
 
     CooptParams params;
     std::int32_t compute_grad;
+
+    // Nullable per-face target area A_e* (length m_faces).
+    // When NULL, auto-derived from initial (x0, y0) face areas (clamped by min_face_areas).
+    const double* area_target_per_face;
 };
 
 struct CooptEvalOutput {
@@ -108,6 +127,10 @@ struct CooptEvalOutput {
     std::int32_t active_sep_pairs;
     std::int32_t active_pen_pairs;
     std::int32_t active_proj_pairs;
+
+    // v3 area preservation breakdown (0.0 when disabled)
+    double e_area_log;
+    double e_area_barrier;
 };
 
 struct CooptXYInput {
@@ -133,6 +156,10 @@ struct CooptXYInput {
     const std::int32_t* node_z_hi;
 
     CooptParams params;
+
+    // Nullable per-face target area A_e* (length m_faces).
+    // When NULL, auto-derived from initial (x0, y0) face areas (clamped by min_face_areas).
+    const double* area_target_per_face;
 };
 
 struct CooptXYOutput {
@@ -157,7 +184,7 @@ struct CooptXYOutput {
     double elapsed_seconds;
 };
 
-// Returns ABI version (1).
+// Returns ABI version (2).
 extern "C" COOPT_EXPORT std::int32_t coopt_25d_abi_version() noexcept;
 
 // Evaluate Phase-1 2.5D XY objective & exact gradient with spatial-hash active set.

@@ -1072,6 +1072,8 @@ struct EnergyBreakdown {
     double e_scale = 0.0;
     double e_edge2 = 0.0;
     double e_anchor = 0.0;
+    double e_area_log = 0.0;
+    double e_area_barrier = 0.0;
 };
 
 struct ActiveConstraints {
@@ -1114,6 +1116,7 @@ public:
     std::vector<double> face_k;
     std::vector<double> face_reg_denom;
     std::vector<double> min_face_areas;
+    std::vector<double> face_area_targets;
 
     std::vector<int32_t> e2_u, e2_v;
     std::vector<double> e2_target;
@@ -1166,12 +1169,21 @@ public:
         const int32_t* f_layers, const double* f_min_areas,
         const int32_t* in_e2_u, const int32_t* in_e2_v, const double* in_e2_target,
         const int32_t* z_lo, const int32_t* z_hi,
-        const CooptParams& p
+        const CooptParams& p,
+        const double* f_area_targets = nullptr
     ) {
         if (n_nodes < 0 || m_faces < 0 || m_edges2 < 0) return false;
         if (n_nodes > 0 && (!in_x0 || !in_y0 || !z_lo || !z_hi)) return false;
         if (m_faces > 0 && (!f_offsets || !f_nodes || !f_layers || !f_min_areas)) return false;
         if (m_edges2 > 0 && (!in_e2_u || !in_e2_v || !in_e2_target)) return false;
+
+        if (!std::isfinite(p.w_area_log) || p.w_area_log < 0.0) return false;
+        if (!std::isfinite(p.w_area_barrier) || p.w_area_barrier < 0.0) return false;
+        if (!std::isfinite(p.area_barrier_frac) || p.area_barrier_frac < 0.0) return false;
+        if (!std::isfinite(p.fill_target_lo) || p.fill_target_lo < 0.0) return false;
+        if (!std::isfinite(p.fill_target_hi) || p.fill_target_hi < 0.0) return false;
+        if (p.fill_target_lo > 0.0 && p.fill_target_hi > 0.0 && p.fill_target_lo > p.fill_target_hi) return false;
+        if (p.scale_fair_mode != COOPT_SCALE_LEGACY && p.scale_fair_mode != COOPT_SCALE_FAIR) return false;
 
         N = n_nodes;
         M = m_faces;
@@ -1192,6 +1204,7 @@ public:
         face_k.resize(M);
         face_reg_denom.resize(M);
         min_face_areas.assign(f_min_areas, f_min_areas + M);
+        face_area_targets.resize(M);
         vert_face_deg.assign(N, 1.0);
 
         for (int32_t a = 0; a < M; ++a) {
@@ -1207,6 +1220,22 @@ public:
             face_k[a] = k;
             face_reg_denom[a] = 4.0 * k * std::tan(kPi / std::max(k, 3.0));
             face_layers_f[a] = static_cast<double>(face_layers[a]);
+
+            double tgt_a = 0.0;
+            if (f_area_targets != nullptr) {
+                if (!std::isfinite(f_area_targets[a])) return false;
+                tgt_a = f_area_targets[a];
+            }
+            if (tgt_a > 0.0) {
+                face_area_targets[a] = std::max(tgt_a, 1e-15);
+            } else {
+                double init_a = std::abs(ring_signed_area_idx(rings[a], x0, y0));
+                if (init_a > 1e-12) {
+                    face_area_targets[a] = std::max(init_a, min_face_areas[a]);
+                } else {
+                    face_area_targets[a] = std::max(min_face_areas[a], 1e-15);
+                }
+            }
         }
 
         e2_u.assign(in_e2_u, in_e2_u + E2);
@@ -1815,6 +1844,67 @@ public:
         return e_pr + e_pa + e_conv + e_floor;
     }
 
+    // Two-stage area preservation:
+    //   (1) Symmetric log-area preservation: 0.5 * w_area_log * sum_e (log(A_e / A_e*))^2
+    //   (2) Strict one-sided minimum visible area log-squared barrier when A_e < area_barrier_frac * A_e*
+    // Uses smooth magnitude A_e = sqrt(S_e^2 + 1e-22) already computed in sa_cur / abs_area_cur,
+    // ensuring exact analytical gradients for both CCW (S_e > 0) and CW (S_e < 0) rings and safety near 0.
+    void eval_area_preservation_energy_and_grad(
+        const std::vector<double>& x,
+        const std::vector<double>& y,
+        bool compute_grad,
+        std::vector<double>& gx,
+        std::vector<double>& gy,
+        double& out_e_area_log,
+        double& out_e_area_barrier
+    ) const {
+        out_e_area_log = 0.0;
+        out_e_area_barrier = 0.0;
+        const bool do_log = (params.w_area_log > 0.0);
+        const bool do_bar = (params.w_area_barrier > 0.0 && params.area_barrier_frac > 0.0);
+        if (M == 0 || (!do_log && !do_bar)) return;
+
+        for (int32_t a = 0; a < M; ++a) {
+            const double sa = sa_cur[a];
+            const double abs_area = abs_area_cur[a]; // sqrt(sa^2 + 1e-22) >= 1e-11
+            const double target = face_area_targets[a]; // >= 1e-15
+            double g_abs_area = 0.0;
+
+            if (do_log) {
+                const double log_r = std::log(abs_area / target);
+                out_e_area_log += 0.5 * params.w_area_log * log_r * log_r;
+                if (compute_grad) {
+                    g_abs_area += params.w_area_log * (log_r / abs_area);
+                }
+            }
+
+            if (do_bar) {
+                const double a_min = std::max(params.area_barrier_frac * target, 1e-15);
+                if (abs_area < a_min) {
+                    const double deficit_log = std::log(a_min / abs_area);
+                    out_e_area_barrier += 0.5 * params.w_area_barrier * deficit_log * deficit_log;
+                    if (compute_grad) {
+                        g_abs_area -= params.w_area_barrier * (deficit_log / abs_area);
+                    }
+                }
+            }
+
+            if (compute_grad && g_abs_area != 0.0) {
+                const double sa_sign = sa / abs_area;
+                const double ga_coeff = 0.5 * g_abs_area * sa_sign;
+                const auto& r = rings[a];
+                const size_t k = r.size();
+                for (size_t i = 0; i < k; ++i) {
+                    int32_t u = r[i];
+                    int32_t vn = r[(i + 1) % k];
+                    int32_t vp = r[(i + k - 1) % k];
+                    gx[u] += ga_coeff * (y[vn] - y[vp]);
+                    gy[u] += ga_coeff * (x[vp] - x[vn]);
+                }
+            }
+        }
+    }
+
     double eval_lse_separation(
         const std::vector<double>& cx,
         const std::vector<double>& cy,
@@ -2149,6 +2239,11 @@ public:
         // 1. E_shape
         eb.e_shape = eval_shape_energy_and_grad(x, y, compute_grad, gx, gy);
 
+        // 1b. E_area (v3 symmetric log-area preservation + minimum visible area barrier)
+        if (params.w_area_log > 0.0 || (params.w_area_barrier > 0.0 && params.area_barrier_frac > 0.0)) {
+            eval_area_preservation_energy_and_grad(x, y, compute_grad, gx, gy, eb.e_area_log, eb.e_area_barrier);
+        }
+
         // 2. E_sep
         eb.e_sep = eval_lse_separation(
             x, y, active.sep_ia, active.sep_ib,
@@ -2301,39 +2396,123 @@ public:
             mx /= static_cast<double>(N);
             my /= static_cast<double>(N);
 
-            double r2_sum = 0.0;
-            for (int32_t i = 0; i < N; ++i) {
-                double dx = x[i] - mx, dy = y[i] - my;
-                r2_sum += dx * dx + dy * dy;
-            }
-            double rms_cur = std::sqrt(std::max(r2_sum / static_cast<double>(N), 1e-18));
-            double log_ratio = std::log(rms_cur / std::max(params.rms_ref, 1e-12));
-            double excess_hi = std::max(0.0, log_ratio - std::log(1.18));
-            double excess_lo = std::min(0.0, log_ratio - std::log(0.85));
-            double scale_err = (excess_hi > 0.0) ? excess_hi : excess_lo;
-            if (scale_err != 0.0) {
-                double scale_w = params.w_scale * ((scale_err > 0.0) ? 2.4 : 1.2);
-                eb.e_scale += 0.5 * scale_w * scale_err * scale_err;
-                if (compute_grad) {
-                    double coeff = (scale_w * scale_err) / std::max(r2_sum, 1e-18);
-                    for (int32_t i = 0; i < N; ++i) {
-                        gx[i] += coeff * (x[i] - mx);
-                        gy[i] += coeff * (y[i] - my);
+            if (params.scale_fair_mode == COOPT_SCALE_LEGACY) {
+                double r2_sum = 0.0;
+                for (int32_t i = 0; i < N; ++i) {
+                    double dx = x[i] - mx, dy = y[i] - my;
+                    r2_sum += dx * dx + dy * dy;
+                }
+                double rms_cur = std::sqrt(std::max(r2_sum / static_cast<double>(N), 1e-18));
+                double log_ratio = std::log(rms_cur / std::max(params.rms_ref, 1e-12));
+                double excess_hi = std::max(0.0, log_ratio - std::log(1.18));
+                double excess_lo = std::min(0.0, log_ratio - std::log(0.85));
+                double scale_err = (excess_hi > 0.0) ? excess_hi : excess_lo;
+                if (scale_err != 0.0) {
+                    double scale_w = params.w_scale * ((scale_err > 0.0) ? 2.4 : 1.2);
+                    eb.e_scale += 0.5 * scale_w * scale_err * scale_err;
+                    if (compute_grad) {
+                        double coeff = (scale_w * scale_err) / std::max(r2_sum, 1e-18);
+                        for (int32_t i = 0; i < N; ++i) {
+                            gx[i] += coeff * (x[i] - mx);
+                            gy[i] += coeff * (y[i] - my);
+                        }
                     }
                 }
-            }
 
-            constexpr double kRLimit = 0.78;
-            for (int32_t i = 0; i < N; ++i) {
-                double dx = x[i] - mx, dy = y[i] - my;
-                double rn = std::sqrt(dx * dx + dy * dy);
-                if (rn > kRLimit) {
-                    double exc = rn - kRLimit;
-                    eb.e_scale += 0.5 * params.w_scale * exc * exc;
+                constexpr double kRLimit = 0.78;
+                for (int32_t i = 0; i < N; ++i) {
+                    double dx = x[i] - mx, dy = y[i] - my;
+                    double rn = std::sqrt(dx * dx + dy * dy);
+                    if (rn > kRLimit) {
+                        double exc = rn - kRLimit;
+                        eb.e_scale += 0.5 * params.w_scale * exc * exc;
+                        if (compute_grad) {
+                            double pull = params.w_scale * exc / std::max(rn, 1e-12);
+                            gx[i] += pull * dx;
+                            gy[i] += pull * dy;
+                        }
+                    }
+                }
+            } else {
+                // v3 scale_fair_mode == 1:
+                // Symmetric RMS preservation (1.5 : 1.5, deadband +-log(1.18)), no kRLimit inward pull,
+                // plus optional smooth scale-invariant fill-density range preservation.
+                double sx2 = 0.0, sy2 = 0.0;
+                for (int32_t i = 0; i < N; ++i) {
+                    double dx = x[i] - mx, dy = y[i] - my;
+                    sx2 += dx * dx;
+                    sy2 += dy * dy;
+                }
+                const double inv_n = 1.0 / static_cast<double>(N);
+                constexpr double kEpsR2 = 1e-18;
+                const double r2_sum = sx2 + sy2;
+                const double r2_mean = r2_sum * inv_n + kEpsR2;
+                const double rms_cur = std::sqrt(r2_mean);
+                const double log_ratio = std::log(rms_cur / std::max(params.rms_ref, 1e-12));
+                const double deadband = std::log(1.18);
+                double scale_err = 0.0;
+                if (log_ratio > deadband) {
+                    scale_err = log_ratio - deadband;
+                } else if (log_ratio < -deadband) {
+                    scale_err = log_ratio + deadband;
+                }
+                if (scale_err != 0.0) {
+                    const double scale_w = 1.5 * params.w_scale;
+                    eb.e_scale += 0.5 * scale_w * scale_err * scale_err;
                     if (compute_grad) {
-                        double pull = params.w_scale * exc / std::max(rn, 1e-12);
-                        gx[i] += pull * dx;
-                        gy[i] += pull * dy;
+                        const double denom = r2_sum + static_cast<double>(N) * kEpsR2;
+                        const double coeff = (scale_w * scale_err) / denom;
+                        for (int32_t i = 0; i < N; ++i) {
+                            gx[i] += coeff * (x[i] - mx);
+                            gy[i] += coeff * (y[i] - my);
+                        }
+                    }
+                }
+
+                const bool use_fill_lo = (params.fill_target_lo > 0.0);
+                const bool use_fill_hi = (params.fill_target_hi > 0.0);
+                if ((use_fill_lo || use_fill_hi) && M > 0) {
+                    double area_sum = 0.0;
+                    for (int32_t a = 0; a < M; ++a) area_sum += abs_area_cur[a];
+                    constexpr double kEpsVar = 1e-12;
+                    const double vx = sx2 * inv_n + kEpsVar;
+                    const double vy = sy2 * inv_n + kEpsVar;
+                    const double smooth_bbox = 12.0 * std::sqrt(vx * vy);
+                    const double fill_cur = area_sum / smooth_bbox;
+                    if (area_sum > 1e-15 && fill_cur > 1e-15) {
+                        double fill_err = 0.0;
+                        if (use_fill_lo && fill_cur < params.fill_target_lo) {
+                            fill_err = std::log(fill_cur / params.fill_target_lo);
+                        } else if (use_fill_hi && fill_cur > params.fill_target_hi) {
+                            fill_err = std::log(fill_cur / params.fill_target_hi);
+                        }
+                        if (fill_err != 0.0) {
+                            const double fill_w = 1.5 * params.w_scale;
+                            eb.e_scale += 0.5 * fill_w * fill_err * fill_err;
+                            if (compute_grad) {
+                                const double g_log_fill = fill_w * fill_err;
+                                const double g_area_each = g_log_fill / area_sum;
+                                for (int32_t a = 0; a < M; ++a) {
+                                    const double sa_sign = sa_cur[a] / abs_area_cur[a];
+                                    const double ga_coeff = 0.5 * g_area_each * sa_sign;
+                                    const auto& r = rings[a];
+                                    const size_t k = r.size();
+                                    for (size_t i = 0; i < k; ++i) {
+                                        int32_t u = r[i];
+                                        int32_t vn = r[(i + 1) % k];
+                                        int32_t vp = r[(i + k - 1) % k];
+                                        gx[u] += ga_coeff * (y[vn] - y[vp]);
+                                        gy[u] += ga_coeff * (x[vp] - x[vn]);
+                                    }
+                                }
+                                const double cx_coeff = -g_log_fill / (static_cast<double>(N) * vx);
+                                const double cy_coeff = -g_log_fill / (static_cast<double>(N) * vy);
+                                for (int32_t i = 0; i < N; ++i) {
+                                    gx[i] += cx_coeff * (x[i] - mx);
+                                    gy[i] += cy_coeff * (y[i] - my);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2377,6 +2556,9 @@ public:
         }
 
         eb.total = eb.e_shape + eb.e_sep + eb.e_fi + eb.e_coh + eb.e_proj + eb.e_scale + eb.e_edge2 + eb.e_anchor;
+        if (eb.e_area_log != 0.0 || eb.e_area_barrier != 0.0) {
+            eb.total += eb.e_area_log + eb.e_area_barrier;
+        }
         return eb;
     }
 
@@ -2657,6 +2839,8 @@ public:
             // Bounded dimensionless Jacobi diagonal preconditioner
             diag_h = precond_base;
             if (M > 0) {
+                const bool has_area_reg = (params.w_area_log > 0.0 ||
+                                           (params.w_area_barrier > 0.0 && params.area_barrier_frac > 0.0));
                 for (int32_t a = 0; a < M; ++a) {
                     const auto& r = rings[a];
                     const size_t k = r.size();
@@ -2669,6 +2853,21 @@ public:
                     double thick_c = std::max(2.0 * std::abs(sa_cur[a]) / std::max(perim_c, 1e-12), 1e-4);
                     double sliver = std::max(1.0, (0.12 * params.med_edge_ref) / thick_c);
                     double face_stiff = std::min(18.0, sliver * sliver - 1.0) * params.w_pr;
+                    if (has_area_reg) {
+                        double w_a = params.w_area_log;
+                        if (params.w_area_barrier > 0.0 && params.area_barrier_frac > 0.0) {
+                            double a_min = std::max(params.area_barrier_frac * face_area_targets[a], 1e-15);
+                            if (abs_area_cur[a] < a_min) {
+                                w_a += params.w_area_barrier;
+                            }
+                        }
+                        if (w_a > 0.0) {
+                            double area_cur = std::max(abs_area_cur[a], 1e-11);
+                            double k2a2 = std::max(2.0 * face_k[a] * face_k[a] * area_cur * area_cur, 1e-12);
+                            double gn_curv = std::min(500.0, (perim_c * perim_c) / k2a2);
+                            face_stiff += w_a * gn_curv;
+                        }
+                    }
                     for (int32_t v : r) diag_h[v] += face_stiff;
                 }
             }
@@ -2991,7 +3190,7 @@ public:
 } // namespace
 
 extern "C" COOPT_EXPORT std::int32_t coopt_25d_abi_version() noexcept {
-    return 1;
+    return 2;
 }
 
 extern "C" COOPT_EXPORT std::int32_t coopt_25d_eval_xy(
@@ -3011,7 +3210,8 @@ extern "C" COOPT_EXPORT std::int32_t coopt_25d_eval_xy(
                 in->face_layers, in->min_face_areas,
                 in->e2_u, in->e2_v, in->e2_target,
                 in->node_z_lo, in->node_z_hi,
-                in->params)) {
+                in->params,
+                in->area_target_per_face)) {
             return 1;
         }
         std::vector<double> x(in->x, in->x + in->n_nodes);
@@ -3052,6 +3252,8 @@ extern "C" COOPT_EXPORT std::int32_t coopt_25d_eval_xy(
         out->e_scale = eb.e_scale;
         out->e_edge2 = eb.e_edge2;
         out->e_anchor = eb.e_anchor;
+        out->e_area_log = eb.e_area_log;
+        out->e_area_barrier = eb.e_area_barrier;
 
         if (in->compute_grad) {
             for (int32_t i = 0; i < in->n_nodes; ++i) {
@@ -3088,7 +3290,8 @@ extern "C" COOPT_EXPORT std::int32_t coopt_25d_optimize_xy(
                 in->face_layers, in->min_face_areas,
                 in->e2_u, in->e2_v, in->e2_target,
                 in->node_z_lo, in->node_z_hi,
-                in->params)) {
+                in->params,
+                in->area_target_per_face)) {
             return 1;
         }
         for (int32_t i = 0; i < in->n_nodes; ++i) {

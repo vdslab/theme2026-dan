@@ -17,7 +17,10 @@ from native.build import build_target, default_output_path
 NATIVE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = NATIVE_DIR.parent
 
-COOPT_ABI_VERSION = 1
+COOPT_ABI_VERSION = 2
+
+COOPT_SCALE_LEGACY = 0
+COOPT_SCALE_FAIR = 1
 
 COOPT_FLAG_STARRIZE = 1 << 0
 COOPT_FLAG_STRICT_STARRIZE_IMPROVE = 1 << 1
@@ -73,6 +76,13 @@ class CooptParamsC(Structure):
         ("time_budget", c_double),
         ("optimizer_mode", c_int32),
         ("flags", c_int32),
+        ("w_area_log", c_double),
+        ("w_area_barrier", c_double),
+        ("area_barrier_frac", c_double),
+        ("fill_target_lo", c_double),
+        ("fill_target_hi", c_double),
+        ("scale_fair_mode", c_int32),
+        ("_pad_v3", c_int32),
     ]
 
 
@@ -96,6 +106,7 @@ class CooptEvalInputC(Structure):
         ("node_z_hi", Int32Pointer),
         ("params", CooptParamsC),
         ("compute_grad", c_int32),
+        ("area_target_per_face", DoublePointer),
     ]
 
 
@@ -117,6 +128,8 @@ class CooptEvalOutputC(Structure):
         ("active_sep_pairs", c_int32),
         ("active_pen_pairs", c_int32),
         ("active_proj_pairs", c_int32),
+        ("e_area_log", c_double),
+        ("e_area_barrier", c_double),
     ]
 
 
@@ -139,6 +152,7 @@ class CooptXYInputC(Structure):
         ("node_z_lo", Int32Pointer),
         ("node_z_hi", Int32Pointer),
         ("params", CooptParamsC),
+        ("area_target_per_face", DoublePointer),
     ]
 
 
@@ -330,13 +344,23 @@ def load_coopt_library(
                 return None
         elif auto_build and p.stat().st_mtime < _source_mtime():
             p = build_coopt_library(force=True, output=p)
-        return _bind_library(p)
+        try:
+            return _bind_library(p)
+        except RuntimeError:
+            if not auto_build:
+                raise
+            p = build_coopt_library(force=True, output=p)
+            return _bind_library(p)
 
     local_default = default_library_path()
     if auto_build:
         try:
             built = build_coopt_library(force=False, output=local_default)
-            lib = _bind_library(built)
+            try:
+                lib = _bind_library(built)
+            except RuntimeError:
+                built = build_coopt_library(force=True, output=local_default)
+                lib = _bind_library(built)
             _DEFAULT_LOADED_LIB = lib
             return lib
         except Exception:
@@ -423,6 +447,37 @@ def _pack_topology(
     }
 
 
+def compute_sublinear_area_targets(
+    members: list[np.ndarray],
+    face_indices: list[int],
+    *,
+    base_area: float,
+    beta: float = 0.30,
+    ref_degree: float = 3.0,
+) -> np.ndarray:
+    """Compute sublinear degree-scaled target face areas A_e* = base_area * (k_e / ref_degree)^(2*beta)."""
+    if base_area <= 0.0:
+        raise ValueError(f"base_area must be positive, got {base_area!r}")
+    if ref_degree <= 0.0:
+        raise ValueError(f"ref_degree must be positive, got {ref_degree!r}")
+    if not face_indices:
+        return np.zeros(0, dtype=np.float64)
+    ks = np.asarray([max(3, len(members[fi])) for fi in face_indices], dtype=np.float64)
+    return np.ascontiguousarray(float(base_area) * np.power(ks / float(ref_degree), 2.0 * float(beta)), dtype=np.float64)
+
+
+def _prepare_area_targets(
+    area_target_per_face: np.ndarray | None,
+    m_faces: int,
+) -> tuple[np.ndarray | None, DoublePointer]:
+    if area_target_per_face is None:
+        return None, DoublePointer()
+    arr = np.ascontiguousarray(area_target_per_face, dtype=np.float64)
+    if arr.ndim != 1 or len(arr) != m_faces:
+        raise ValueError(f"area_target_per_face must have shape ({m_faces},), got {arr.shape}")
+    return arr, _ptr_double(arr)
+
+
 def _build_params_c(
     cfg: Any,
     *,
@@ -435,6 +490,12 @@ def _build_params_c(
     final_repair: bool,
     w_area_floor: float | None,
     time_budget: float,
+    w_area_log: float | None = None,
+    w_area_barrier: float | None = None,
+    area_barrier_frac: float | None = None,
+    fill_target_lo: float | None = None,
+    fill_target_hi: float | None = None,
+    scale_fair_mode: int | None = None,
 ) -> CooptParamsC:
     mode_id = _OPT_MODE_MAP.get(optimizer_mode.lower(), COOPT_OPT_LBFGS)
     flags = 0
@@ -454,6 +515,15 @@ def _build_params_c(
 
     w_scale = float(getattr(cfg, "w_scale", 10.0))
     area_floor_w = (0.45 * w_scale) if w_area_floor is None else float(w_area_floor)
+
+    v_w_area_log = float(getattr(cfg, "w_area_log", 0.0)) if w_area_log is None else float(w_area_log)
+    v_w_area_barrier = float(getattr(cfg, "w_area_barrier", 0.0)) if w_area_barrier is None else float(w_area_barrier)
+    v_area_barrier_frac = (
+        float(getattr(cfg, "area_barrier_frac", 0.25)) if area_barrier_frac is None else float(area_barrier_frac)
+    )
+    v_fill_lo = float(getattr(cfg, "fill_target_lo", 0.0)) if fill_target_lo is None else float(fill_target_lo)
+    v_fill_hi = float(getattr(cfg, "fill_target_hi", 0.0)) if fill_target_hi is None else float(fill_target_hi)
+    v_scale_fair = int(getattr(cfg, "scale_fair_mode", COOPT_SCALE_LEGACY)) if scale_fair_mode is None else int(scale_fair_mode)
 
     return CooptParamsC(
         mu=float(getattr(cfg, "mu", 0.0)),
@@ -485,6 +555,13 @@ def _build_params_c(
         time_budget=float(time_budget),
         optimizer_mode=mode_id,
         flags=flags,
+        w_area_log=v_w_area_log,
+        w_area_barrier=v_w_area_barrier,
+        area_barrier_frac=v_area_barrier_frac,
+        fill_target_lo=v_fill_lo,
+        fill_target_hi=v_fill_hi,
+        scale_fair_mode=v_scale_fair,
+        _pad_v3=0,
     )
 
 
@@ -504,6 +581,13 @@ def eval_xy_native(
     rms_ref: float,
     d_min_norm: float,
     w_area_floor: float | None = None,
+    area_target_per_face: np.ndarray | None = None,
+    w_area_log: float | None = None,
+    w_area_barrier: float | None = None,
+    area_barrier_frac: float | None = None,
+    fill_target_lo: float | None = None,
+    fill_target_hi: float | None = None,
+    scale_fair_mode: int | None = None,
     compute_grad: bool = True,
     library_path: Path | None = None,
     auto_build: bool = True,
@@ -525,6 +609,7 @@ def eval_xy_native(
         n_nodes, members, face_indices, edge2_indices,
         min_face_areas, edge2_target_len, layers, node_z_span,
     )
+    _area_target_arr, area_target_ptr = _prepare_area_targets(area_target_per_face, len(face_indices))
     params_c = _build_params_c(
         cfg,
         med_edge_ref=med_edge_ref,
@@ -536,6 +621,12 @@ def eval_xy_native(
         final_repair=False,
         w_area_floor=w_area_floor,
         time_budget=-1.0,
+        w_area_log=w_area_log,
+        w_area_barrier=w_area_barrier,
+        area_barrier_frac=area_barrier_frac,
+        fill_target_lo=fill_target_lo,
+        fill_target_hi=fill_target_hi,
+        scale_fair_mode=scale_fair_mode,
     )
 
     grad_x = np.zeros(n_nodes, dtype=np.float64)
@@ -560,6 +651,7 @@ def eval_xy_native(
         node_z_hi=_ptr_int32(topo["node_z_hi"]),
         params=params_c,
         compute_grad=1 if compute_grad else 0,
+        area_target_per_face=area_target_ptr,
     )
     resp = CooptEvalOutputC(
         grad_x=_ptr_double(grad_x),
@@ -571,9 +663,14 @@ def eval_xy_native(
         raise RuntimeError(f"coopt_25d_eval_xy failed with status {rc}.")
 
     grad = np.column_stack((grad_x, grad_y)) if compute_grad else np.zeros((0, 2), dtype=np.float64)
+    e_area_log = float(resp.e_area_log)
+    e_area_barrier = float(resp.e_area_barrier)
     details = {
         "total_energy": float(resp.total_energy),
         "e_shape": float(resp.e_shape),
+        "e_area_log": e_area_log,
+        "e_area_barrier": e_area_barrier,
+        "e_area": e_area_log + e_area_barrier,
         "e_sep": float(resp.e_sep),
         "e_fi": float(resp.e_fi),
         "e_coh": float(resp.e_coh),
@@ -611,6 +708,13 @@ def optimize_xy_coopt_25d(
     enable_2opt: bool = True,
     final_repair: bool = True,
     time_budget: float = -1.0,
+    area_target_per_face: np.ndarray | None = None,
+    w_area_log: float | None = None,
+    w_area_barrier: float | None = None,
+    area_barrier_frac: float | None = None,
+    fill_target_lo: float | None = None,
+    fill_target_hi: float | None = None,
+    scale_fair_mode: int | None = None,
     backend: str = "auto",
     library_path: Path | None = None,
     auto_build: bool = True,
@@ -663,6 +767,7 @@ def optimize_xy_coopt_25d(
         n_nodes, members, face_indices, edge2_indices,
         min_face_areas, edge2_target_len, layers, node_z_span,
     )
+    _area_target_arr, area_target_ptr = _prepare_area_targets(area_target_per_face, len(face_indices))
     cycle_decay = (0.85 ** cycle_idx) * float(step_multiplier)
     params_c = _build_params_c(
         cfg,
@@ -675,6 +780,12 @@ def optimize_xy_coopt_25d(
         final_repair=final_repair,
         w_area_floor=None,
         time_budget=time_budget,
+        w_area_log=w_area_log,
+        w_area_barrier=w_area_barrier,
+        area_barrier_frac=area_barrier_frac,
+        fill_target_lo=fill_target_lo,
+        fill_target_hi=fill_target_hi,
+        scale_fair_mode=scale_fair_mode,
     )
 
     out_x = np.empty(n_nodes, dtype=np.float64)
@@ -699,6 +810,7 @@ def optimize_xy_coopt_25d(
         node_z_lo=_ptr_int32(topo["node_z_lo"]),
         node_z_hi=_ptr_int32(topo["node_z_hi"]),
         params=params_c,
+        area_target_per_face=area_target_ptr,
     )
     resp = CooptXYOutputC(
         out_x=_ptr_double(out_x),
