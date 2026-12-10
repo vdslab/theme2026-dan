@@ -56,15 +56,50 @@ def post_report(title, markdown, token):
     return url
 
 
+def update_report(post_number, markdown, token, title=None, message=None):
+    post_payload = {
+        "body_md": markdown,
+        "wip": False,
+    }
+    if title and title.strip():
+        post_payload["name"] = title.strip().replace("#", "&#35;").replace("/", "&#47;")
+    if message and message.strip():
+        post_payload["message"] = message.strip()
+
+    body = json.dumps({"post": post_payload}, ensure_ascii=False).encode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json; charset=utf-8",
+    }
+
+    with closing(HTTPSConnection("api.esa.io", timeout=30)) as connection:
+        connection.request("PATCH", f"/v1/teams/{TEAM}/posts/{int(post_number)}", body, headers)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"esa returned HTTP {response.status}.")
+        url = json.load(response)["url"]
+
+    if not isinstance(url, str) or not url:
+        raise ValueError("esa response has no article URL")
+    return url
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Post a Markdown experiment report to esa.")
+    parser = argparse.ArgumentParser(description="Post or update a Markdown experiment report on esa.")
     parser.add_argument("--check-config", action="store_true", help="Check token presence offline.")
-    parser.add_argument("--title", help="Title of the new esa article.")
+    parser.add_argument("--title", help="Title of the esa article (required for new posts, optional for --update-post).")
     parser.add_argument("--report", type=Path, help="Path to the UTF-8 Markdown report.")
+    parser.add_argument("--update-post", type=int, default=None, help="Update an existing esa post number via PATCH.")
+    parser.add_argument("--message", default=None, help="Optional revision message for --update-post.")
     args = parser.parse_args()
 
-    if not args.check_config and (not args.title or not args.title.strip() or args.report is None):
-        parser.error("--title and --report are required to post an article.")
+    if args.update_post is not None and args.update_post <= 0:
+        parser.error("--update-post must be a positive integer.")
+    if not args.check_config:
+        if args.report is None:
+            parser.error("--report is required to post or update an article.")
+        if args.update_post is None and (not args.title or not args.title.strip()):
+            parser.error("--title and --report are required to post a new article.")
 
     try:
         token = load_token()
@@ -84,7 +119,16 @@ def main():
         parser.error("The Markdown report is empty.")
 
     try:
-        url = post_report(args.title.strip(), markdown, token)
+        if args.update_post is not None:
+            url = update_report(
+                args.update_post,
+                markdown,
+                token,
+                title=args.title,
+                message=args.message,
+            )
+        else:
+            url = post_report(args.title.strip(), markdown, token)
     except RuntimeError as exc:
         parser.exit(1, f"{exc}\n")
     except (OSError, HTTPException, ValueError, TypeError, KeyError):
