@@ -18,8 +18,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <numeric>
+#include <queue>
 #include <utility>
 #include <vector>
 
@@ -82,6 +84,31 @@ inline double dist_sq(const Pt& a, const Pt& b) {
     double dx = a.x - b.x;
     double dy = a.y - b.y;
     return dx * dx + dy * dy;
+}
+
+// Fast double-precision exp(x) for x <= 0.0 (< 1e-14 relative error on [-36, 0]).
+// Avoids MinGW/Windows libc std::exp overhead in tight LSE loops.
+inline double fast_exp_neg(double x) noexcept {
+    if (x >= 0.0) return 1.0;
+    if (x <= -36.0) return 0.0;
+    constexpr double kInvLn2 = 1.44269504088896340736;
+    constexpr double kLn2 = 0.69314718055994530942;
+    double kf = std::floor(x * kInvLn2 + 0.5);
+    int k = static_cast<int>(kf);
+    double r = x - kf * kLn2;
+    double p = 1.0 + r * (1.0 + r * (0.5 + r * (
+        0.16666666666666666 + r * (
+        0.041666666666666664 + r * (
+        0.008333333333333333 + r * (
+        0.001388888888888889 + r * (
+        0.0001984126984126984 + r * (
+        2.48015873015873e-5 + r * (
+        2.7557319223985893e-6 + r * (
+        2.755731922398589e-7 + r * 2.505210838544172e-8))))))))));
+    std::uint64_t bits = static_cast<std::uint64_t>(k + 1023) << 52;
+    double scale;
+    std::memcpy(&scale, &bits, sizeof(double));
+    return p * scale;
 }
 
 inline double rel_area_tolerance(double span) {
@@ -402,6 +429,16 @@ inline double tri_tri_intersect_area(const Tri& t1, const Tri& t2) {
     if (t1.xmax <= t2.xmin || t2.xmax <= t1.xmin || t1.ymax <= t2.ymin || t2.ymax <= t1.ymin) {
         return 0.0;
     }
+    // Fast 1-sided separating-axis test on the 3 CCW edges of t2:
+    // if all 3 vertices of t1 lie strictly on the outside (cross2 <= 0) of any edge of t2, area is 0.
+    if (cross2(t2.a, t2.b, t1.a) <= 0.0 && cross2(t2.a, t2.b, t1.b) <= 0.0 && cross2(t2.a, t2.b, t1.c) <= 0.0) return 0.0;
+    if (cross2(t2.b, t2.c, t1.a) <= 0.0 && cross2(t2.b, t2.c, t1.b) <= 0.0 && cross2(t2.b, t2.c, t1.c) <= 0.0) return 0.0;
+    if (cross2(t2.c, t2.a, t1.a) <= 0.0 && cross2(t2.c, t2.a, t1.b) <= 0.0 && cross2(t2.c, t2.a, t1.c) <= 0.0) return 0.0;
+    // Also test the 3 CCW edges of t1 against t2.
+    if (cross2(t1.a, t1.b, t2.a) <= 0.0 && cross2(t1.a, t1.b, t2.b) <= 0.0 && cross2(t1.a, t1.b, t2.c) <= 0.0) return 0.0;
+    if (cross2(t1.b, t1.c, t2.a) <= 0.0 && cross2(t1.b, t1.c, t2.b) <= 0.0 && cross2(t1.b, t1.c, t2.c) <= 0.0) return 0.0;
+    if (cross2(t1.c, t1.a, t2.a) <= 0.0 && cross2(t1.c, t1.a, t2.b) <= 0.0 && cross2(t1.c, t1.a, t2.c) <= 0.0) return 0.0;
+
     Pt bufA[12];
     Pt bufB[12];
     bufA[0] = t1.a;
@@ -475,6 +512,93 @@ inline double poly_overlap_area_bounded(
         }
     }
     return total;
+}
+
+inline double tri_tri_intersect_area_shifted(const Tri& t1, double sh, const Tri& t2) {
+    if (t1.xmax <= t2.xmin || t2.xmax <= t1.xmin || (t1.ymax + sh) <= t2.ymin || t2.ymax <= (t1.ymin + sh)) {
+        return 0.0;
+    }
+    Tri shifted;
+    shifted.a = {t1.a.x, t1.a.y + sh};
+    shifted.b = {t1.b.x, t1.b.y + sh};
+    shifted.c = {t1.c.x, t1.c.y + sh};
+    shifted.xmin = t1.xmin;
+    shifted.xmax = t1.xmax;
+    shifted.ymin = t1.ymin + sh;
+    shifted.ymax = t1.ymax + sh;
+    return tri_tri_intersect_area(shifted, t2);
+}
+
+inline double poly_overlap_area_shifted(
+    double ax0, double ay0, double ax1, double ay1, const std::vector<Tri>& tris1,
+    double bx0, double by0, double bx1, double by1, const std::vector<Tri>& tris2,
+    double sh,
+    double stop_thresh
+) {
+    double ix0 = std::max(ax0, bx0);
+    double ix1 = std::min(ax1, bx1);
+    if (ix1 <= ix0) return 0.0;
+    double iy0 = std::max(ay0 + sh, by0);
+    double iy1 = std::min(ay1 + sh, by1);
+    if (iy1 <= iy0) return 0.0;
+
+    double total = 0.0;
+    for (const auto& t1 : tris1) {
+        if (t1.xmax <= ix0 || ix1 <= t1.xmin || (t1.ymax + sh) <= iy0 || iy1 <= (t1.ymin + sh)) continue;
+        for (const auto& t2 : tris2) {
+            if (t2.xmax <= ix0 || ix1 <= t2.xmin || t2.ymax <= iy0 || iy1 <= t2.ymin) continue;
+            total += tri_tri_intersect_area_shifted(t1, sh, t2);
+            if (stop_thresh > 0.0 && total > stop_thresh) return total;
+        }
+    }
+    return total;
+}
+
+// Fast exact simplicity test for polygon ring (no self-crossing or near-touching non-adjacent edges).
+inline bool is_ring_simple_no_self_cross(const std::vector<Pt>& pts, double local_span) {
+    const size_t k = pts.size();
+    if (k < 3) return false;
+    if (k == 3) return true;
+    double touch_eps = std::max(1e-14, 1e-11 * std::max(local_span, 1e-12));
+    for (size_t i = 0; i < k; ++i) {
+        const Pt& a = pts[i];
+        const Pt& b = pts[(i + 1) % k];
+        for (size_t j = i + 2; j < k; ++j) {
+            if (i == 0 && j == k - 1) continue;
+            if (segments_intersect_or_touch(a, b, pts[j], pts[(j + 1) % k], touch_eps)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Returns: 1 = strictly inside, 0 = strictly outside, -1 = within boundary_tol (uncertain).
+inline int point_in_ring_status(
+    const Pt& p,
+    const std::vector<Pt>& ring,
+    double bxmin, double bymin, double bxmax, double bymax,
+    double boundary_tol
+) {
+    if (p.x < bxmin - boundary_tol || p.x > bxmax + boundary_tol ||
+        p.y < bymin - boundary_tol || p.y > bymax + boundary_tol) {
+        return 0;
+    }
+    const double tol_sq = boundary_tol * boundary_tol;
+    const size_t n = ring.size();
+    bool inside = false;
+    for (size_t i = 0; i < n; ++i) {
+        const Pt& a = ring[i];
+        const Pt& b = ring[(i + 1) % n];
+        if (point_segment_dist_sq(p, a, b) <= tol_sq) {
+            return -1;
+        }
+        if ((a.y > p.y) != (b.y > p.y)) {
+            double x_int = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+            if (p.x < x_int) inside = !inside;
+        }
+    }
+    return inside ? 1 : 0;
 }
 
 inline bool point_in_ring_ray(const Pt& p, const std::vector<Pt>& ring, double bxmin, double bymin, double bxmax, double bymax) {
@@ -1227,7 +1351,7 @@ public:
         }
     }
 
-    void compute_lse_bounds(const std::vector<double>& cx, const std::vector<double>& cy, double tau) {
+    void compute_lse_bounds(const std::vector<double>& cx, const std::vector<double>& cy, double tau, bool store_weights = true) {
         for (int32_t a = 0; a < M; ++a) {
             size_t base = static_cast<size_t>(a) * 8;
             for (int ax = 0; ax < 8; ++ax) {
@@ -1250,22 +1374,34 @@ public:
             }
         }
         double inv_tau = 1.0 / tau;
-        for (size_t p = 0; p < n_inc; ++p) {
-            int32_t a = pt_edge[p];
-            int32_t v = pt_vert[p];
-            double vx = cx[v], vy = cy[v];
-            size_t fbase = static_cast<size_t>(a) * 8;
-            size_t pbase = p * 8;
-            for (int ax = 0; ax < 8; ++ax) {
-                double pr = vx * kLseAxesX[ax] + vy * kLseAxesY[ax];
-                double el = std::clamp((lse_min[fbase + ax] - pr) * inv_tau, -60.0, 0.0);
-                double eh = std::clamp((pr - lse_max[fbase + ax]) * inv_tau, -60.0, 0.0);
-                double wl = std::exp(el);
-                double wh = std::exp(eh);
-                lse_wl_raw[pbase + ax] = wl;
-                lse_wh_raw[pbase + ax] = wh;
-                lse_sl[fbase + ax] += wl;
-                lse_sh[fbase + ax] += wh;
+        if (store_weights) {
+            for (size_t p = 0; p < n_inc; ++p) {
+                int32_t a = pt_edge[p];
+                int32_t v = pt_vert[p];
+                double vx = cx[v], vy = cy[v];
+                size_t fbase = static_cast<size_t>(a) * 8;
+                size_t pbase = p * 8;
+                for (int ax = 0; ax < 8; ++ax) {
+                    double pr = vx * kLseAxesX[ax] + vy * kLseAxesY[ax];
+                    double wl = fast_exp_neg((lse_min[fbase + ax] - pr) * inv_tau);
+                    double wh = fast_exp_neg((pr - lse_max[fbase + ax]) * inv_tau);
+                    lse_wl_raw[pbase + ax] = wl;
+                    lse_wh_raw[pbase + ax] = wh;
+                    lse_sl[fbase + ax] += wl;
+                    lse_sh[fbase + ax] += wh;
+                }
+            }
+        } else {
+            for (size_t p = 0; p < n_inc; ++p) {
+                int32_t a = pt_edge[p];
+                int32_t v = pt_vert[p];
+                double vx = cx[v], vy = cy[v];
+                size_t fbase = static_cast<size_t>(a) * 8;
+                for (int ax = 0; ax < 8; ++ax) {
+                    double pr = vx * kLseAxesX[ax] + vy * kLseAxesY[ax];
+                    lse_sl[fbase + ax] += fast_exp_neg((lse_min[fbase + ax] - pr) * inv_tau);
+                    lse_sh[fbase + ax] += fast_exp_neg((pr - lse_max[fbase + ax]) * inv_tau);
+                }
             }
         }
         for (int32_t a = 0; a < M; ++a) {
@@ -1346,7 +1482,7 @@ public:
         if (M >= 2) {
             bool do_prune_sep = (prune_pad >= 0.0 && sep_tau > 0.0);
             if (do_prune_sep) {
-                compute_lse_bounds(x, y, sep_tau);
+                compute_lse_bounds(x, y, sep_tau, false);
             }
             double sep_cutoff = sep_margin + prune_pad;
             grid_faces.build_boxes(M, bxmin, bymin, bxmax, bymax, cell_sep);
@@ -1488,7 +1624,7 @@ public:
                     proj_coords_y[i] = mat[1][0] * x[i] + mat[1][1] * y[i];
                 }
                 if (do_prune_proj) {
-                    compute_lse_bounds(proj_coords_x, proj_coords_y, proj_tau);
+                    compute_lse_bounds(proj_coords_x, proj_coords_y, proj_tau, false);
                 }
                 for (int32_t a = 0; a < M; ++a) {
                     const auto& r = rings[a];
@@ -1725,22 +1861,34 @@ public:
         }
 
         double inv_tau = 1.0 / tau;
-        for (size_t p = 0; p < n_inc; ++p) {
-            int32_t a = pt_edge[p];
-            int32_t v = pt_vert[p];
-            double vx = cx[v], vy = cy[v];
-            size_t fbase = static_cast<size_t>(a) * 8;
-            size_t pbase = p * 8;
-            for (int ax = 0; ax < 8; ++ax) {
-                double pr = vx * kLseAxesX[ax] + vy * kLseAxesY[ax];
-                double el = std::clamp((lse_min[fbase + ax] - pr) * inv_tau, -60.0, 0.0);
-                double eh = std::clamp((pr - lse_max[fbase + ax]) * inv_tau, -60.0, 0.0);
-                double wl = std::exp(el);
-                double wh = std::exp(eh);
-                lse_wl_raw[pbase + ax] = wl;
-                lse_wh_raw[pbase + ax] = wh;
-                lse_sl[fbase + ax] += wl;
-                lse_sh[fbase + ax] += wh;
+        if (compute_grad) {
+            for (size_t p = 0; p < n_inc; ++p) {
+                int32_t a = pt_edge[p];
+                int32_t v = pt_vert[p];
+                double vx = cx[v], vy = cy[v];
+                size_t fbase = static_cast<size_t>(a) * 8;
+                size_t pbase = p * 8;
+                for (int ax = 0; ax < 8; ++ax) {
+                    double pr = vx * kLseAxesX[ax] + vy * kLseAxesY[ax];
+                    double wl = fast_exp_neg((lse_min[fbase + ax] - pr) * inv_tau);
+                    double wh = fast_exp_neg((pr - lse_max[fbase + ax]) * inv_tau);
+                    lse_wl_raw[pbase + ax] = wl;
+                    lse_wh_raw[pbase + ax] = wh;
+                    lse_sl[fbase + ax] += wl;
+                    lse_sh[fbase + ax] += wh;
+                }
+            }
+        } else {
+            for (size_t p = 0; p < n_inc; ++p) {
+                int32_t a = pt_edge[p];
+                int32_t v = pt_vert[p];
+                double vx = cx[v], vy = cy[v];
+                size_t fbase = static_cast<size_t>(a) * 8;
+                for (int ax = 0; ax < 8; ++ax) {
+                    double pr = vx * kLseAxesX[ax] + vy * kLseAxesY[ax];
+                    lse_sl[fbase + ax] += fast_exp_neg((lse_min[fbase + ax] - pr) * inv_tau);
+                    lse_sh[fbase + ax] += fast_exp_neg((pr - lse_max[fbase + ax]) * inv_tau);
+                }
             }
         }
 
@@ -1788,12 +1936,16 @@ public:
 
             double best_pos = sb_l[0] - sa_h[0];
             double best_neg = sa_l[0] - sb_h[0];
+            if (best_pos >= cut || best_neg >= cut) continue;
+            bool pruned_ax = false;
             for (int ax = 1; ax < 8; ++ax) {
                 double gp = sb_l[ax] - sa_h[ax];
                 double gn = sa_l[ax] - sb_h[ax];
+                if (gp >= cut || gn >= cut) { pruned_ax = true; break; }
                 best_pos = (gp > best_pos) ? gp : best_pos;
                 best_neg = (gn > best_neg) ? gn : best_neg;
             }
+            if (pruned_ax) continue;
             double best_gap = (best_pos >= best_neg) ? best_pos : best_neg;
             if (best_gap >= cut) continue;
 
@@ -1867,7 +2019,7 @@ public:
         if (M == 0 || weight <= 0.0) return 0.0;
         if (active.proj_ia[d0].empty() && active.proj_ia[d1].empty()) return 0.0;
 
-        compute_lse_bounds(cx, cy, tau);
+        compute_lse_bounds(cx, cy, tau, compute_grad);
         if (compute_grad) {
             std::fill(lse_low_g.begin(), lse_low_g.end(), 0.0);
             std::fill(lse_high_g.begin(), lse_high_g.end(), 0.0);
@@ -1911,12 +2063,16 @@ public:
 
                 double best_pos = sb_l[0] - sa_h[0];
                 double best_neg = sa_l[0] - sb_h[0];
+                if (best_pos >= cut || best_neg >= cut) continue;
+                bool pruned_ax = false;
                 for (int ax = 1; ax < 8; ++ax) {
                     double gp = sb_l[ax] - sa_h[ax];
                     double gn = sa_l[ax] - sb_h[ax];
+                    if (gp >= cut || gn >= cut) { pruned_ax = true; break; }
                     best_pos = (gp > best_pos) ? gp : best_pos;
                     best_neg = (gn > best_neg) ? gn : best_neg;
                 }
+                if (pruned_ax) continue;
                 double best_gap = (best_pos >= best_neg) ? best_pos : best_neg;
                 if (best_gap >= cut) continue;
 
@@ -2017,7 +2173,7 @@ public:
                 double t_edge = std::clamp((apx * abx + apy * aby) / ab_len2, 0.0, 1.0);
                 double dx = x[v] - (x[ua] + t_edge * abx);
                 double dy = y[v] - (y[ua] + t_edge * aby);
-                double dist = std::hypot(dx, dy);
+                double dist = std::sqrt(dx * dx + dy * dy);
 
                 double elen = std::sqrt(ab_len2);
                 double sgn = active.pen_sign[i];
@@ -2170,7 +2326,7 @@ public:
             constexpr double kRLimit = 0.78;
             for (int32_t i = 0; i < N; ++i) {
                 double dx = x[i] - mx, dy = y[i] - my;
-                double rn = std::hypot(dx, dy);
+                double rn = std::sqrt(dx * dx + dy * dy);
                 if (rn > kRLimit) {
                     double exc = rn - kRLimit;
                     eb.e_scale += 0.5 * params.w_scale * exc * exc;
@@ -2188,7 +2344,7 @@ public:
             for (int32_t i = 0; i < E2; ++i) {
                 int32_t u = e2_u[i], v = e2_v[i];
                 double dx = x[v] - x[u], dy = y[v] - y[u];
-                double d = std::hypot(dx, dy);
+                double d = std::sqrt(dx * dx + dy * dy);
                 double hi_lim = 1.35 * e2_target[i];
                 double lo_lim = 0.45 * e2_target[i];
                 double factor = 0.0;
@@ -2437,7 +2593,7 @@ public:
 
         int32_t ref_int = std::max(params.refresh_interval, 1);
         double max_step = params.max_step_frac * params.cycle_decay;
-        double skin_pad = std::max({0.06, 2.5 * sep_margin, 2.5 * proj_margin, 2.0 * static_cast<double>(ref_int) * max_step * 0.5});
+        double skin_pad = std::max({0.06, 2.5 * sep_margin, 2.5 * proj_margin, 3.0 * max_step});
         std::vector<double> ref_x(N, 0.0), ref_y(N, 0.0);
         bool need_refresh = true;
         double adaptive_scale = 1.0;
@@ -2507,7 +2663,8 @@ public:
                     double perim_c = 0.0;
                     for (size_t i = 0; i < k; ++i) {
                         int32_t u = r[i], v = r[(i + 1) % k];
-                        perim_c += std::hypot(x[u] - x[v], y[u] - y[v]);
+                        double dx = x[u] - x[v], dy = y[u] - y[v];
+                        perim_c += std::sqrt(dx * dx + dy * dy);
                     }
                     double thick_c = std::max(2.0 * std::abs(sa_cur[a]) / std::max(perim_c, 1e-12), 1e-4);
                     double sliver = std::max(1.0, (0.12 * params.med_edge_ref) / thick_c);
@@ -2628,7 +2785,7 @@ public:
                 grad_dot_desc += gx[i] * desc_x[i] + gy[i] * desc_y[i];
                 double rx = eff_alpha * desc_x[i];
                 double ry = eff_alpha * desc_y[i];
-                double rn = std::hypot(rx, ry);
+                double rn = std::sqrt(rx * rx + ry * ry);
                 double clamp_f = (rn > eff_max_step) ? (eff_max_step / std::max(rn, 1e-12)) : 1.0;
                 base_dx[i] = rx * clamp_f;
                 base_dy[i] = ry * clamp_f;
@@ -2656,7 +2813,7 @@ public:
                     if (enforce_max_disp && params.max_disp_frac > 0.0) {
                         double d0x = cx_i - x0[i];
                         double d0y = cy_i - y0[i];
-                        double d0n = std::hypot(d0x, d0y);
+                        double d0n = std::sqrt(d0x * d0x + d0y * d0y);
                         if (d0n > params.max_disp_frac) {
                             double sc = params.max_disp_frac / d0n;
                             cx_i = x0[i] + d0x * sc;
@@ -2938,6 +3095,794 @@ extern "C" COOPT_EXPORT std::int32_t coopt_25d_optimize_xy(
             if (!std::isfinite(in->x_init[i]) || !std::isfinite(in->y_init[i])) return 1;
         }
         eng.optimize_xy(in->x_init, in->y_init, out);
+        return 0;
+    } catch (...) {
+        return 2;
+    }
+}
+
+namespace {
+
+// Helper: extract deduplicated ring points for face `a`.
+inline void extract_dedup_ring(
+    const double* x,
+    const double* y,
+    const int32_t* f_nodes,
+    int32_t start,
+    int32_t end,
+    std::vector<Pt>& out_pts
+) {
+    out_pts.clear();
+    for (int32_t idx = start; idx < end; ++idx) {
+        int32_t v = f_nodes[idx];
+        Pt p{x[v], y[v]};
+        if (out_pts.empty() || out_pts.back().x != p.x || out_pts.back().y != p.y) {
+            out_pts.push_back(p);
+        }
+    }
+    if (out_pts.size() > 1 && out_pts.back().x == out_pts.front().x && out_pts.back().y == out_pts.front().y) {
+        out_pts.pop_back();
+    }
+}
+
+} // namespace
+
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_extract_overlaps(
+    std::int32_t n_nodes,
+    std::int32_t m_faces,
+    const double* x,
+    const double* y,
+    const std::int32_t* face_offsets,
+    const std::int32_t* face_nodes,
+    const std::int32_t* face_edge_ids,
+    double area_tol,
+    std::int32_t max_pairs,
+    std::int32_t* out_a,
+    std::int32_t* out_b,
+    std::int32_t* out_pair_count,
+    std::int32_t max_unc,
+    std::int32_t* unc_a,
+    std::int32_t* unc_b,
+    std::int32_t* out_unc_count
+) noexcept {
+    if (!out_pair_count || !out_unc_count) return 1;
+    if (n_nodes < 0 || m_faces < 0 || !std::isfinite(area_tol) || area_tol < 0.0) return 1;
+    if (m_faces < 2) {
+        *out_pair_count = 0;
+        *out_unc_count = 0;
+        return 0;
+    }
+    if (!x || !y || !face_offsets || !face_nodes || !face_edge_ids) return 1;
+
+    try {
+        std::vector<std::vector<Pt>> fpts(m_faces);
+        std::vector<std::vector<Tri>> ftris(m_faces);
+        std::vector<uint8_t> fstatus(m_faces, 0); // 0=skip, 1=exact tris, 2=uncertain
+        std::vector<double> fx0(m_faces), fy0(m_faces), fx1(m_faces), fy1(m_faces);
+        std::vector<int32_t> active;
+        active.reserve(m_faces);
+
+        double lo_thresh = 0.25 * area_tol;
+        double hi_thresh = 4.0 * area_tol;
+
+        for (int32_t a = 0; a < m_faces; ++a) {
+            int32_t s = face_offsets[a], e = face_offsets[a + 1];
+            if (s < 0 || e < s) return 1;
+            extract_dedup_ring(x, y, face_nodes, s, e, fpts[a]);
+            if (fpts[a].size() < 3) continue;
+
+            double x0 = fpts[a][0].x, x1 = x0, y0 = fpts[a][0].y, y1 = y0;
+            for (size_t i = 1; i < fpts[a].size(); ++i) {
+                if (fpts[a][i].x < x0) x0 = fpts[a][i].x;
+                if (fpts[a][i].x > x1) x1 = fpts[a][i].x;
+                if (fpts[a][i].y < y0) y0 = fpts[a][i].y;
+                if (fpts[a][i].y > y1) y1 = fpts[a][i].y;
+            }
+            fx0[a] = x0; fy0[a] = y0; fx1[a] = x1; fy1[a] = y1;
+            double lspan = std::max(x1 - x0, y1 - y0);
+            double abs_area = std::abs(ring_signed_area(fpts[a]));
+
+            if (is_ring_simple_no_self_cross(fpts[a], lspan)) {
+                if (abs_area <= lo_thresh) {
+                    continue; // Strictly below area_tol
+                } else if (abs_area <= hi_thresh) {
+                    fstatus[a] = 2;
+                } else if (triangulate_simple_ring(fpts[a], abs_area, ftris[a])) {
+                    fstatus[a] = 1;
+                } else {
+                    fstatus[a] = 2;
+                }
+            } else {
+                fstatus[a] = 2;
+            }
+            active.push_back(a);
+        }
+
+        std::sort(active.begin(), active.end(), [&](int32_t i, int32_t j) {
+            return fx0[i] < fx0[j];
+        });
+
+        std::vector<uint64_t> pairs_k;
+        std::vector<uint64_t> unc_k;
+        pairs_k.reserve(static_cast<size_t>(m_faces) * 6);
+
+        const size_t n_act = active.size();
+        for (size_t i = 0; i < n_act; ++i) {
+            int32_t a = active[i];
+            double ax1 = fx1[a];
+            double ay0 = fy0[a], ay1 = fy1[a];
+            for (size_t j = i + 1; j < n_act; ++j) {
+                int32_t b = active[j];
+                if (fx0[b] >= ax1) break;
+                if (fy1[b] <= ay0 || ay1 <= fy0[b]) continue;
+
+                int32_t ea = face_edge_ids[a];
+                int32_t eb = face_edge_ids[b];
+                if (ea == eb) continue;
+                int32_t lo = (ea < eb) ? ea : eb;
+                int32_t hi = (ea < eb) ? eb : ea;
+                uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(lo)) << 32) |
+                               static_cast<uint64_t>(static_cast<uint32_t>(hi));
+
+                if (fstatus[a] == 1 && fstatus[b] == 1) {
+                    double ov = poly_overlap_area_bounded(
+                        fx0[a], ay0, ax1, ay1, ftris[a],
+                        fx0[b], fy0[b], fx1[b], fy1[b], ftris[b],
+                        hi_thresh
+                    );
+                    if (ov > hi_thresh) {
+                        pairs_k.push_back(key);
+                    } else if (ov > lo_thresh) {
+                        unc_k.push_back(key);
+                    }
+                } else {
+                    unc_k.push_back(key);
+                }
+            }
+        }
+
+        std::sort(pairs_k.begin(), pairs_k.end());
+        pairs_k.erase(std::unique(pairs_k.begin(), pairs_k.end()), pairs_k.end());
+        std::sort(unc_k.begin(), unc_k.end());
+        unc_k.erase(std::unique(unc_k.begin(), unc_k.end()), unc_k.end());
+
+        int32_t pc = static_cast<int32_t>(pairs_k.size());
+        int32_t uc = static_cast<int32_t>(unc_k.size());
+        *out_pair_count = pc;
+        *out_unc_count = uc;
+        if (pc > max_pairs || uc > max_unc) {
+            return 3;
+        }
+        for (int32_t i = 0; i < pc; ++i) {
+            out_a[i] = static_cast<int32_t>(pairs_k[i] >> 32);
+            out_b[i] = static_cast<int32_t>(pairs_k[i] & 0xFFFFFFFFULL);
+        }
+        for (int32_t i = 0; i < uc; ++i) {
+            unc_a[i] = static_cast<int32_t>(unc_k[i] >> 32);
+            unc_b[i] = static_cast<int32_t>(unc_k[i] & 0xFFFFFFFFULL);
+        }
+        return 0;
+    } catch (...) {
+        return 2;
+    }
+}
+
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_build_projection_tables(
+    std::int32_t n_nodes,
+    std::int32_t m_faces,
+    const double* x,
+    const double* y,
+    const std::int32_t* face_offsets,
+    const std::int32_t* face_nodes,
+    const std::int32_t* face_edge_ids,
+    std::int32_t cap,
+    std::int32_t proj_mode,
+    double area_eps,
+    std::int32_t max_pairs,
+    std::int32_t* out_proj_a,
+    std::int32_t* out_proj_b,
+    std::int32_t* out_proj_table,
+    std::int32_t* out_pair_count,
+    std::int32_t max_unc,
+    std::int32_t* out_unc_az,
+    std::int32_t* out_unc_fa,
+    std::int32_t* out_unc_fb,
+    std::int32_t* out_unc_dz,
+    std::int32_t* out_unc_count
+) noexcept {
+    if (!out_pair_count || !out_unc_count) return 1;
+    if (n_nodes < 0 || m_faces < 0 || cap < 1 || (proj_mode != 0 && proj_mode != 1)) return 1;
+    if (m_faces < 2 || n_nodes == 0) {
+        *out_pair_count = 0;
+        *out_unc_count = 0;
+        return 0;
+    }
+    if (!x || !y || !face_offsets || !face_nodes || !face_edge_ids) return 1;
+
+    try {
+        // 1. Normalize coordinates identically to solve_layers_compact._extract_normalized_faces
+        double xmin = x[0], xmax = x[0], ymin = y[0], ymax = y[0];
+        for (int32_t i = 1; i < n_nodes; ++i) {
+            if (x[i] < xmin) xmin = x[i];
+            if (x[i] > xmax) xmax = x[i];
+            if (y[i] < ymin) ymin = y[i];
+            if (y[i] > ymax) ymax = y[i];
+        }
+        double cx = 0.5 * (xmin + xmax);
+        double cy = 0.5 * (ymin + ymax);
+        double span = std::max(xmax - xmin, ymax - ymin);
+        if (span == 0.0) span = 1.0;
+        double inv_span = 1.0 / span;
+
+        std::vector<double> nx(n_nodes), ny(n_nodes);
+        for (int32_t i = 0; i < n_nodes; ++i) {
+            nx[i] = (x[i] - cx) * inv_span;
+            ny[i] = (y[i] - cy) * inv_span;
+        }
+
+        // 2. Build shared-vertex adjacency between faces (lo < hi)
+        std::vector<std::vector<int32_t>> v2f(n_nodes);
+        std::vector<std::vector<Pt>> base_pts(m_faces);
+        std::vector<std::vector<Tri>> base_tris(m_faces);
+        std::vector<uint8_t> fstatus(m_faces, 0); // 0=skip, 1=exact tris, 2=uncertain
+
+        for (int32_t a = 0; a < m_faces; ++a) {
+            int32_t s = face_offsets[a], e = face_offsets[a + 1];
+            if (s < 0 || e < s) return 1;
+            std::vector<int32_t> uniq_v(face_nodes + s, face_nodes + e);
+            std::sort(uniq_v.begin(), uniq_v.end());
+            uniq_v.erase(std::unique(uniq_v.begin(), uniq_v.end()), uniq_v.end());
+            if (uniq_v.size() < 3) continue;
+            for (int32_t v : uniq_v) {
+                if (v < 0 || v >= n_nodes) return 1;
+                v2f[v].push_back(a);
+            }
+
+            extract_dedup_ring(nx.data(), ny.data(), face_nodes, s, e, base_pts[a]);
+            if (base_pts[a].size() < 3) continue;
+            // Count unique coordinate points
+            std::vector<Pt> tmp_u = base_pts[a];
+            std::sort(tmp_u.begin(), tmp_u.end(), [](const Pt& p, const Pt& q) {
+                return (p.x != q.x) ? (p.x < q.x) : (p.y < q.y);
+            });
+            tmp_u.erase(std::unique(tmp_u.begin(), tmp_u.end(), [](const Pt& p, const Pt& q) {
+                return p.x == q.x && p.y == q.y;
+            }), tmp_u.end());
+            if (tmp_u.size() < 3) continue;
+
+            double x0 = base_pts[a][0].x, x1 = x0, y0 = base_pts[a][0].y, y1 = y0;
+            for (size_t i = 1; i < base_pts[a].size(); ++i) {
+                if (base_pts[a][i].x < x0) x0 = base_pts[a][i].x;
+                if (base_pts[a][i].x > x1) x1 = base_pts[a][i].x;
+                if (base_pts[a][i].y < y0) y0 = base_pts[a][i].y;
+                if (base_pts[a][i].y > y1) y1 = base_pts[a][i].y;
+            }
+            double lspan = std::max(x1 - x0, y1 - y0);
+            double abs_area = std::abs(ring_signed_area(base_pts[a]));
+            if (abs_area > 1e-14 && is_ring_simple_no_self_cross(base_pts[a], lspan) &&
+                triangulate_simple_ring(base_pts[a], abs_area, base_tris[a])) {
+                fstatus[a] = 1;
+            } else if (abs_area > 0.0 || !is_ring_simple_no_self_cross(base_pts[a], lspan)) {
+                fstatus[a] = 2;
+            }
+        }
+
+        std::vector<std::vector<int32_t>> shared_adj(m_faces);
+        {
+            std::vector<int32_t> stamp(m_faces, 0);
+            int32_t cur_st = 0;
+            for (int32_t a = 0; a < m_faces; ++a) {
+                if (fstatus[a] == 0) continue;
+                cur_st++;
+                int32_t s = face_offsets[a], e = face_offsets[a + 1];
+                for (int32_t idx = s; idx < e; ++idx) {
+                    int32_t v = face_nodes[idx];
+                    for (int32_t b : v2f[v]) {
+                        if (b <= a || stamp[b] == cur_st) continue;
+                        stamp[b] = cur_st;
+                        shared_adj[a].push_back(b);
+                    }
+                }
+                std::sort(shared_adj[a].begin(), shared_adj[a].end());
+            }
+        }
+
+        const int32_t mid = cap - 1;
+        const int32_t full_w = 2 * cap - 1;
+        const int32_t out_w = (proj_mode == 0) ? cap : full_w;
+        const int32_t n_az = (proj_mode == 0) ? 2 : 1;
+        const double max_shift = static_cast<double>(mid) * kProjZStepNorm;
+        const double inv_z_step = 1.0 / kProjZStepNorm;
+        const double lo_eps = 0.25 * area_eps;
+        const double hi_eps = 4.0 * area_eps;
+
+        struct UncItem {
+            int32_t az;
+            int32_t fa;
+            int32_t fb;
+            int32_t dz;
+        };
+        std::vector<UncItem> unc_items;
+
+        std::vector<uint64_t> raw_keys;
+        std::vector<int32_t> raw_rows;
+        raw_keys.reserve(static_cast<size_t>(m_faces) * 32);
+        raw_rows.reserve(static_cast<size_t>(m_faces) * 32 * static_cast<size_t>(out_w));
+
+        std::vector<double> ux0(m_faces), vy0(m_faces), ux1(m_faces), vy1(m_faces);
+        std::vector<std::vector<Tri>> ptris(m_faces);
+        std::vector<int32_t> active;
+        active.reserve(m_faces);
+        std::vector<int32_t> tmp_dz(full_w, 0);
+        std::vector<int32_t> tmp_fold(out_w, 0);
+
+        for (int32_t az = 0; az < n_az; ++az) {
+            const auto& mat = (az == 0) ? kProjMat45 : kProjMat135;
+            active.clear();
+            for (int32_t a = 0; a < m_faces; ++a) {
+                if (fstatus[a] == 0) continue;
+                const auto& bp = base_pts[a];
+                double x0 = mat[0][0] * bp[0].x + mat[0][1] * bp[0].y;
+                double y0 = mat[1][0] * bp[0].x + mat[1][1] * bp[0].y;
+                double x1 = x0, y1 = y0;
+                for (size_t i = 1; i < bp.size(); ++i) {
+                    double px = mat[0][0] * bp[i].x + mat[0][1] * bp[i].y;
+                    double py = mat[1][0] * bp[i].x + mat[1][1] * bp[i].y;
+                    if (px < x0) x0 = px;
+                    if (px > x1) x1 = px;
+                    if (py < y0) y0 = py;
+                    if (py > y1) y1 = py;
+                }
+                ux0[a] = x0; vy0[a] = y0; ux1[a] = x1; vy1[a] = y1;
+                if (fstatus[a] == 1) {
+                    const auto& bt = base_tris[a];
+                    auto& pt = ptris[a];
+                    pt.resize(bt.size());
+                    for (size_t t = 0; t < bt.size(); ++t) {
+                        Pt pa{mat[0][0] * bt[t].a.x + mat[0][1] * bt[t].a.y,
+                              mat[1][0] * bt[t].a.x + mat[1][1] * bt[t].a.y};
+                        Pt pb{mat[0][0] * bt[t].b.x + mat[0][1] * bt[t].b.y,
+                              mat[1][0] * bt[t].b.x + mat[1][1] * bt[t].b.y};
+                        Pt pc{mat[0][0] * bt[t].c.x + mat[0][1] * bt[t].c.y,
+                              mat[1][0] * bt[t].c.x + mat[1][1] * bt[t].c.y};
+                        pt[t].a = pa; pt[t].b = pb; pt[t].c = pc;
+                        pt[t].xmin = std::min({pa.x, pb.x, pc.x});
+                        pt[t].xmax = std::max({pa.x, pb.x, pc.x});
+                        pt[t].ymin = std::min({pa.y, pb.y, pc.y});
+                        pt[t].ymax = std::max({pa.y, pb.y, pc.y});
+                    }
+                }
+                active.push_back(a);
+            }
+
+            std::sort(active.begin(), active.end(), [&](int32_t i, int32_t j) {
+                return ux0[i] < ux0[j];
+            });
+
+            const size_t n_act = active.size();
+            for (size_t i = 0; i < n_act; ++i) {
+                int32_t f1 = active[i];
+                double f1_x1 = ux1[f1];
+                for (size_t j = i + 1; j < n_act; ++j) {
+                    int32_t f2 = active[j];
+                    if (ux0[f2] >= f1_x1) break;
+
+                    int32_t lo = (f1 < f2) ? f1 : f2;
+                    int32_t hi = (f1 < f2) ? f2 : f1;
+                    // Skip pairs sharing >= 1 vertex
+                    if (std::binary_search(shared_adj[lo].begin(), shared_adj[lo].end(), hi)) continue;
+                    // Expanded Y overlap check
+                    if (vy1[lo] + max_shift <= vy0[hi] || vy1[hi] + max_shift <= vy0[lo]) continue;
+
+                    // Compute exact overlapping dz interval in O(1)
+                    int32_t dz_lo = static_cast<int32_t>(std::floor((vy0[hi] - vy1[lo]) * inv_z_step)) - 1;
+                    int32_t dz_hi = static_cast<int32_t>(std::ceil((vy1[hi] - vy0[lo]) * inv_z_step)) + 1;
+                    if (dz_lo < -mid) dz_lo = -mid;
+                    if (dz_hi > mid) dz_hi = mid;
+                    if (dz_lo > dz_hi) continue;
+
+                    std::fill(tmp_dz.begin(), tmp_dz.end(), 0);
+                    bool any_hit = false;
+                    bool both_exact = (fstatus[lo] == 1 && fstatus[hi] == 1);
+
+                    for (int32_t dz = dz_lo; dz <= dz_hi; ++dz) {
+                        double sh = static_cast<double>(dz) * kProjZStepNorm;
+                        if (vy1[lo] + sh <= vy0[hi] || vy1[hi] <= vy0[lo] + sh) continue;
+                        if (!both_exact) {
+                            unc_items.push_back({az, lo, hi, dz});
+                            continue;
+                        }
+                        double area = poly_overlap_area_shifted(
+                            ux0[lo], vy0[lo], ux1[lo], vy1[lo], ptris[lo],
+                            ux0[hi], vy0[hi], ux1[hi], vy1[hi], ptris[hi],
+                            sh, hi_eps
+                        );
+                        if (area > hi_eps) {
+                            tmp_dz[dz + mid] = 1;
+                            any_hit = true;
+                        } else if (area > lo_eps) {
+                            unc_items.push_back({az, lo, hi, dz});
+                        }
+                    }
+
+                    if (!any_hit) continue;
+                    int32_t ea = face_edge_ids[lo];
+                    int32_t eb = face_edge_ids[hi];
+                    uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(ea)) << 32) |
+                                   static_cast<uint64_t>(static_cast<uint32_t>(eb));
+                    raw_keys.push_back(key);
+                    if (proj_mode == 0) {
+                        for (int32_t d = 0; d < cap; ++d) {
+                            raw_rows.push_back(tmp_dz[mid + d] + tmp_dz[mid - d]);
+                        }
+                    } else {
+                        for (int32_t c = 0; c < full_w; ++c) {
+                            raw_rows.push_back(tmp_dz[c]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Merge sorted keys (summing 45 & 135 deg folded rows for identical (ea, eb) pairs)
+        const size_t n_raw = raw_keys.size();
+        std::vector<size_t> order(n_raw);
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return raw_keys[a] < raw_keys[b];
+        });
+
+        // Count unique keys
+        int32_t unique_pairs = 0;
+        for (size_t i = 0; i < n_raw; ++i) {
+            if (i == 0 || raw_keys[order[i]] != raw_keys[order[i - 1]]) {
+                unique_pairs++;
+            }
+        }
+        int32_t uc = static_cast<int32_t>(unc_items.size());
+        *out_pair_count = unique_pairs;
+        *out_unc_count = uc;
+        if (unique_pairs > max_pairs || uc > max_unc) {
+            return 3;
+        }
+
+        int32_t out_idx = -1;
+        uint64_t prev_key = 0;
+        for (size_t i = 0; i < n_raw; ++i) {
+            size_t r = order[i];
+            uint64_t key = raw_keys[r];
+            const int32_t* src = &raw_rows[r * static_cast<size_t>(out_w)];
+            if (out_idx < 0 || key != prev_key) {
+                out_idx++;
+                prev_key = key;
+                out_proj_a[out_idx] = static_cast<int32_t>(key >> 32);
+                out_proj_b[out_idx] = static_cast<int32_t>(key & 0xFFFFFFFFULL);
+                int32_t* dst = &out_proj_table[static_cast<size_t>(out_idx) * static_cast<size_t>(out_w)];
+                for (int32_t c = 0; c < out_w; ++c) dst[c] = src[c];
+            } else {
+                int32_t* dst = &out_proj_table[static_cast<size_t>(out_idx) * static_cast<size_t>(out_w)];
+                for (int32_t c = 0; c < out_w; ++c) dst[c] += src[c];
+            }
+        }
+
+        for (int32_t i = 0; i < uc; ++i) {
+            out_unc_az[i] = unc_items[i].az;
+            out_unc_fa[i] = unc_items[i].fa;
+            out_unc_fb[i] = unc_items[i].fb;
+            out_unc_dz[i] = unc_items[i].dz;
+        }
+        return 0;
+    } catch (...) {
+        return 2;
+    }
+}
+
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_build_proj_csr(
+    std::int32_t n_edges,
+    std::int32_t n_pairs,
+    const std::int32_t* proj_a,
+    const std::int32_t* proj_b,
+    std::int32_t* out_offsets,
+    std::int32_t* out_neighbors,
+    std::int32_t* out_rows,
+    std::int32_t* out_is_left
+) noexcept {
+    if (n_edges < 0 || n_pairs < 0 || !out_offsets) return 1;
+    if (n_pairs > 0 && (!proj_a || !proj_b || !out_neighbors || !out_rows || !out_is_left)) return 1;
+    try {
+        std::vector<int32_t> deg(n_edges, 0);
+        for (int32_t r = 0; r < n_pairs; ++r) {
+            int32_t ea = proj_a[r], eb = proj_b[r];
+            if (ea < 0 || ea >= n_edges || eb < 0 || eb >= n_edges) return 1;
+            deg[ea]++;
+            deg[eb]++;
+        }
+        out_offsets[0] = 0;
+        for (int32_t i = 0; i < n_edges; ++i) {
+            out_offsets[i + 1] = out_offsets[i] + deg[i];
+        }
+        std::vector<int32_t> cursor(out_offsets, out_offsets + n_edges);
+        for (int32_t r = 0; r < n_pairs; ++r) {
+            int32_t ea = proj_a[r], eb = proj_b[r];
+            int32_t pa = cursor[ea]++;
+            out_neighbors[pa] = eb;
+            out_rows[pa] = r;
+            out_is_left[pa] = 1;
+            int32_t pb = cursor[eb]++;
+            out_neighbors[pb] = ea;
+            out_rows[pb] = r;
+            out_is_left[pb] = 0;
+        }
+        return 0;
+    } catch (...) {
+        return 2;
+    }
+}
+
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_point_in_faces(
+    std::int32_t n_nodes,
+    std::int32_t m_faces,
+    const double* x,
+    const double* y,
+    const std::int32_t* face_offsets,
+    const std::int32_t* face_nodes,
+    double area_tol,
+    double* out_face_areas,
+    std::int32_t max_strict,
+    std::int32_t* out_strict_node,
+    std::int32_t* out_strict_face,
+    std::int32_t* out_strict_count,
+    std::int32_t* out_cover_only_count,
+    std::int32_t max_unc,
+    std::int32_t* out_unc_node,
+    std::int32_t* out_unc_face,
+    std::int32_t* out_unc_count
+) noexcept {
+    if (!out_strict_count || !out_cover_only_count || !out_unc_count) return 1;
+    if (n_nodes < 0 || m_faces < 0 || area_tol < 0.0) return 1;
+    *out_cover_only_count = 0;
+    if (m_faces == 0) {
+        *out_strict_count = 0;
+        *out_unc_count = 0;
+        return 0;
+    }
+    if (!x || !y || !face_offsets || !face_nodes || !out_face_areas) return 1;
+
+    try {
+        double gxmin = (n_nodes > 0) ? x[0] : 0.0, gxmax = gxmin;
+        double gymin = (n_nodes > 0) ? y[0] : 0.0, gymax = gymin;
+        for (int32_t i = 1; i < n_nodes; ++i) {
+            if (x[i] < gxmin) gxmin = x[i];
+            if (x[i] > gxmax) gxmax = x[i];
+            if (y[i] < gymin) gymin = y[i];
+            if (y[i] > gymax) gymax = y[i];
+        }
+        double gspan = std::max({gxmax - gxmin, gymax - gymin, 1e-12});
+        double btol = std::max(1e-12, 1e-10 * gspan);
+
+        std::vector<std::vector<Pt>> fpts(m_faces);
+        std::vector<std::vector<int32_t>> fmembers_sorted(m_faces);
+        std::vector<uint8_t> fstatus(m_faces, 0); // 0=empty/skip, 1=simple valid, 2=uncertain
+        std::vector<double> fx0(m_faces), fy0(m_faces), fx1(m_faces), fy1(m_faces);
+        std::vector<int32_t> active_faces;
+        active_faces.reserve(m_faces);
+
+        for (int32_t a = 0; a < m_faces; ++a) {
+            int32_t s = face_offsets[a], e = face_offsets[a + 1];
+            if (s < 0 || e < s) return 1;
+            out_face_areas[a] = 0.0;
+            extract_dedup_ring(x, y, face_nodes, s, e, fpts[a]);
+            if (fpts[a].size() < 3) continue;
+
+            fmembers_sorted[a].assign(face_nodes + s, face_nodes + e);
+            std::sort(fmembers_sorted[a].begin(), fmembers_sorted[a].end());
+            fmembers_sorted[a].erase(
+                std::unique(fmembers_sorted[a].begin(), fmembers_sorted[a].end()),
+                fmembers_sorted[a].end()
+            );
+
+            double x0 = fpts[a][0].x, x1 = x0, y0 = fpts[a][0].y, y1 = y0;
+            for (size_t i = 1; i < fpts[a].size(); ++i) {
+                if (fpts[a][i].x < x0) x0 = fpts[a][i].x;
+                if (fpts[a][i].x > x1) x1 = fpts[a][i].x;
+                if (fpts[a][i].y < y0) y0 = fpts[a][i].y;
+                if (fpts[a][i].y > y1) y1 = fpts[a][i].y;
+            }
+            fx0[a] = x0; fy0[a] = y0; fx1[a] = x1; fy1[a] = y1;
+            double lspan = std::max(x1 - x0, y1 - y0);
+            double abs_area = std::abs(ring_signed_area(fpts[a]));
+            if (is_ring_simple_no_self_cross(fpts[a], lspan)) {
+                if (abs_area > area_tol) {
+                    out_face_areas[a] = abs_area;
+                    fstatus[a] = 1;
+                } else {
+                    out_face_areas[a] = (abs_area > 0.25 * area_tol) ? -1.0 : 0.0;
+                    if (abs_area > 0.25 * area_tol) fstatus[a] = 2;
+                }
+            } else {
+                out_face_areas[a] = -1.0;
+                fstatus[a] = 2;
+            }
+            if (fstatus[a] != 0) active_faces.push_back(a);
+        }
+
+        if (n_nodes == 0 || active_faces.empty()) {
+            *out_strict_count = 0;
+            *out_unc_count = 0;
+            return 0;
+        }
+
+        // Sweep-and-prune: sort active faces by fx0, sort nodes by x
+        std::sort(active_faces.begin(), active_faces.end(), [&](int32_t i, int32_t j) {
+            return fx0[i] < fx0[j];
+        });
+        std::vector<int32_t> node_order(n_nodes);
+        std::iota(node_order.begin(), node_order.end(), 0);
+        std::sort(node_order.begin(), node_order.end(), [&](int32_t i, int32_t j) {
+            return x[i] < x[j];
+        });
+
+        std::vector<int32_t> strict_n, strict_f;
+        std::vector<int32_t> unc_n, unc_f;
+        std::vector<int32_t> cur_faces;
+        cur_faces.reserve(64);
+        size_t f_ptr = 0;
+        const size_t n_af = active_faces.size();
+
+        for (int32_t v : node_order) {
+            double px = x[v], py = y[v];
+            while (f_ptr < n_af && fx0[active_faces[f_ptr]] <= px + btol) {
+                int32_t a = active_faces[f_ptr++];
+                if (fx1[a] >= px - btol) {
+                    cur_faces.push_back(a);
+                }
+            }
+            size_t write_idx = 0;
+            for (size_t i = 0; i < cur_faces.size(); ++i) {
+                int32_t a = cur_faces[i];
+                if (fx1[a] < px - btol) continue;
+                cur_faces[write_idx++] = a;
+                if (py < fy0[a] - btol || py > fy1[a] + btol) continue;
+                const auto& mems = fmembers_sorted[a];
+                if (std::binary_search(mems.begin(), mems.end(), v)) continue;
+
+                if (fstatus[a] != 1) {
+                    unc_n.push_back(v);
+                    unc_f.push_back(a);
+                    continue;
+                }
+                int st = point_in_ring_status({px, py}, fpts[a], fx0[a], fy0[a], fx1[a], fy1[a], btol);
+                if (st == 1) {
+                    strict_n.push_back(v);
+                    strict_f.push_back(a);
+                } else if (st == -1) {
+                    unc_n.push_back(v);
+                    unc_f.push_back(a);
+                }
+            }
+            cur_faces.resize(write_idx);
+        }
+
+        int32_t sc = static_cast<int32_t>(strict_n.size());
+        int32_t uc = static_cast<int32_t>(unc_n.size());
+        *out_strict_count = sc;
+        *out_unc_count = uc;
+        if (sc > max_strict || uc > max_unc) {
+            return 3;
+        }
+        for (int32_t i = 0; i < sc; ++i) {
+            out_strict_node[i] = strict_n[i];
+            out_strict_face[i] = strict_f[i];
+        }
+        for (int32_t i = 0; i < uc; ++i) {
+            out_unc_node[i] = unc_n[i];
+            out_unc_face[i] = unc_f[i];
+        }
+        return 0;
+    } catch (...) {
+        return 2;
+    }
+}
+
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_dsatur_coloring(
+    std::int32_t n_vertices,
+    std::int32_t n_edges,
+    const std::int32_t* edge_u,
+    const std::int32_t* edge_v,
+    std::int32_t* out_colors
+) noexcept {
+    if (n_vertices < 0 || n_edges < 0) return 1;
+    if (n_vertices == 0) return 0;
+    if (!out_colors) return 1;
+    if (n_edges > 0 && (!edge_u || !edge_v)) return 1;
+
+    try {
+        std::vector<std::vector<int32_t>> adj(n_vertices);
+        for (int32_t i = 0; i < n_edges; ++i) {
+            int32_t u = edge_u[i], v = edge_v[i];
+            if (u < 0 || u >= n_vertices || v < 0 || v >= n_vertices) return 1;
+            if (u == v) continue;
+            adj[u].push_back(v);
+            adj[v].push_back(u);
+        }
+
+        std::vector<int32_t> deg(n_vertices);
+        std::vector<int32_t> sat(n_vertices, 0);
+        std::vector<int32_t> colors(n_vertices, -1);
+        std::vector<uint64_t> mask64(n_vertices, 0ULL);
+        std::vector<std::vector<uint64_t>> extra_masks(n_vertices);
+
+        struct HeapItem {
+            int32_t sat;
+            int32_t deg;
+            int32_t neg_u;
+            bool operator<(const HeapItem& o) const noexcept {
+                if (sat != o.sat) return sat < o.sat;
+                if (deg != o.deg) return deg < o.deg;
+                return neg_u < o.neg_u;
+            }
+        };
+        std::priority_queue<HeapItem> pq;
+        for (int32_t u = 0; u < n_vertices; ++u) {
+            deg[u] = static_cast<int32_t>(adj[u].size());
+            pq.push({0, deg[u], -u});
+        }
+
+        auto has_color = [&](int32_t v, int32_t c) -> bool {
+            if (c < 64) return ((mask64[v] >> c) & 1ULL) != 0ULL;
+            size_t word = static_cast<size_t>((c - 64) >> 6);
+            if (word >= extra_masks[v].size()) return false;
+            return ((extra_masks[v][word] >> (c & 63)) & 1ULL) != 0ULL;
+        };
+        auto add_color = [&](int32_t v, int32_t c) -> bool {
+            if (c < 64) {
+                uint64_t bit = 1ULL << c;
+                if (mask64[v] & bit) return false;
+                mask64[v] |= bit;
+                return true;
+            }
+            size_t word = static_cast<size_t>((c - 64) >> 6);
+            if (word >= extra_masks[v].size()) extra_masks[v].resize(word + 1, 0ULL);
+            uint64_t bit = 1ULL << (c & 63);
+            if (extra_masks[v][word] & bit) return false;
+            extra_masks[v][word] |= bit;
+            return true;
+        };
+        auto smallest_free_color = [&](int32_t u) -> int32_t {
+            if (mask64[u] != ~0ULL) {
+                return static_cast<int32_t>(__builtin_ctzll(~mask64[u]));
+            }
+            const auto& em = extra_masks[u];
+            for (size_t w = 0; w < em.size(); ++w) {
+                if (em[w] != ~0ULL) {
+                    return static_cast<int32_t>(64 + w * 64 + static_cast<size_t>(__builtin_ctzll(~em[w])));
+                }
+            }
+            return static_cast<int32_t>(64 + em.size() * 64);
+        };
+
+        int32_t colored = 0;
+        while (colored < n_vertices && !pq.empty()) {
+            HeapItem top = pq.top();
+            pq.pop();
+            int32_t u = -top.neg_u;
+            if (colors[u] != -1 || top.sat != sat[u]) continue;
+
+            int32_t c = smallest_free_color(u);
+            colors[u] = c;
+            colored++;
+
+            for (int32_t v : adj[u]) {
+                if (colors[v] != -1) continue;
+                if (add_color(v, c)) {
+                    sat[v]++;
+                    pq.push({sat[v], deg[v], -v});
+                }
+            }
+        }
+        for (int32_t u = 0; u < n_vertices; ++u) {
+            out_colors[u] = (colors[u] >= 0) ? colors[u] : 0;
+        }
         return 0;
     } catch (...) {
         return 2;

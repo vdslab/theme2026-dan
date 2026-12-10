@@ -29,11 +29,16 @@ from experiments.free_xy_coopt_01.coopt_v2 import (
 from native.build import default_output_path
 from native.coopt_25d import (
     COOPT_ABI_VERSION,
+    _pack_faces_from_data,
     build_coopt_library,
+    build_projection_tables_native,
+    dsatur_coloring_native,
     eval_xy_native,
+    extract_overlaps_fast,
     is_native_available,
     load_coopt_library,
     optimize_xy_coopt_25d,
+    point_in_faces_native,
 )
 from solve_polygon_layout import PolygonProblem
 
@@ -531,6 +536,99 @@ class TestNativeCoopt25D(unittest.TestCase):
         self.assertLess(elapsed, 4.0)
         for fi in face_indices:
             self.assertEqual(Counter(out_mem[fi].tolist()), Counter(members[fi].tolist()))
+
+    def test_cpp_overlap_projection_fi_and_dsatur_exact_parity(self) -> None:
+        from experiments.free_xy_coopt_01.coopt_v2 import compute_false_inclusions
+        from experiments.free_xy_coopt_01.metrics_and_bounds import compute_area_tolerance
+        from solve_layers import dsatur_coloring
+        from solve_layers_compact import build_projection_tables, extract_overlaps_strtree
+        from solve_layers_tree import prepare_problem
+
+        # 1. Parity on real datasets: marseille_fixed and dblp_tvcg
+        for ds_name in ("marseille_fixed", "dblp_tvcg"):
+            path = REPO_ROOT / "experiments" / "visnotes_revision_01" / "data" / f"{ds_name}.json"
+            if not path.is_file():
+                self.skipTest(f"{ds_name}.json not present")
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
+            clean = {
+                "nodes": [dict(n) for n in raw["nodes"]],
+                "hyperedges": [{k: v for k, v in e.items() if k != "layer"} for e in raw["hyperedges"]],
+            }
+            n_edges = len(clean["hyperedges"])
+
+            ov_py = extract_overlaps_strtree(clean)
+            ov_cpp = extract_overlaps_fast(clean, area_tol=1e-9, library_path=self.lib_path)
+            self.assertEqual(ov_cpp, ov_py, f"Overlap mismatch on {ds_name}")
+
+            c_py_d = dsatur_coloring(n_edges, list(ov_py))
+            c_py = np.array([c_py_d[i] for i in range(n_edges)], dtype=np.int64)
+            c_cpp = dsatur_coloring_native(n_edges, ov_py, library_path=self.lib_path)
+            np.testing.assert_array_equal(c_cpp, c_py)
+
+            packed = _pack_faces_from_data(clean)
+            self.assertIsNotNone(packed)
+            x, y, fo, fn, fe = packed
+            pif = point_in_faces_native(x, y, fo, fn, area_tol=0.0, library_path=self.lib_path)
+            fi_ref = compute_false_inclusions(clean)
+            self.assertEqual(pif["contains_count"], fi_ref["contains"])
+            self.assertEqual(pif["covers_count"], fi_ref["covers"])
+
+            cap = int(c_cpp.max()) + 1
+            prob = prepare_problem(clean, reg=1e-5, overlaps=ov_py)
+            for pmode in ("4dir", "single"):
+                pa_py, pb_py, tbl_py, off_py = build_projection_tables(prob, cap, pmode, None)
+                pa_c, pb_c, tbl_c, off_c, adj_off, adj_nbr, adj_row, adj_isl = build_projection_tables_native(
+                    x, y, fo, fn, fe, n_edges,
+                    cap=cap, proj_mode=pmode, area_eps=1e-12, library_path=self.lib_path,
+                )
+                self.assertEqual(off_c, off_py)
+                # Normalize Python STRtree order in 'single' mode (C++ always emits sorted (ea, eb))
+                if pmode == "single" and len(pa_py) > 0:
+                    ord_py = np.lexsort((pb_py, pa_py))
+                    pa_py = pa_py[ord_py]
+                    pb_py = pb_py[ord_py]
+                    tbl_py = tbl_py[ord_py]
+                np.testing.assert_array_equal(pa_c, pa_py)
+                np.testing.assert_array_equal(pb_c, pb_py)
+                np.testing.assert_array_equal(tbl_c, tbl_py)
+                self.assertEqual(int(adj_off[-1]), 2 * len(pa_c))
+                self.assertEqual(len(adj_nbr), 2 * len(pa_c))
+                self.assertEqual(len(adj_row), 2 * len(pa_c))
+                self.assertEqual(len(adj_isl), 2 * len(pa_c))
+
+        # 2. Synthetic tiny-scale (1e-5) overlap + boundary-touching false inclusion parity
+        s = 1e-5
+        tiny = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": s, "y": 0.0},
+                {"id": 2, "x": s, "y": s},
+                {"id": 3, "x": 0.0, "y": s},
+                {"id": 4, "x": 0.5 * s, "y": 0.5 * s},
+                {"id": 5, "x": 1.5 * s, "y": 0.5 * s},
+                {"id": 6, "x": 1.5 * s, "y": 1.5 * s},
+                {"id": 7, "x": 0.5 * s, "y": 0.0},  # lies exactly on boundary of face 0
+            ],
+            "hyperedges": [
+                {"id": "e0", "nodes": [0, 1, 2, 3]},
+                {"id": "e1", "nodes": [4, 5, 6]},
+                {"id": "e2", "nodes": [5, 6, 7]},
+            ],
+        }
+        atol_tiny = compute_area_tolerance(tiny)
+        ov_tiny = extract_overlaps_fast(tiny, area_tol=atol_tiny, library_path=self.lib_path)
+        self.assertIn((0, 1), ov_tiny)
+        packed_t = _pack_faces_from_data(tiny)
+        self.assertIsNotNone(packed_t)
+        xt, yt, fot, fnt, _ = packed_t
+        pif_t = point_in_faces_native(xt, yt, fot, fnt, area_tol=0.0, library_path=self.lib_path)
+        fi_tiny_ref = compute_false_inclusions(tiny)
+        # Node 4 is strictly inside face 0; node 7 lies on boundary of face 0; node 2 lies on hypotenuse of face 1
+        self.assertEqual(pif_t["contains_count"], fi_tiny_ref["contains"])
+        self.assertEqual(pif_t["covers_count"], fi_tiny_ref["covers"])
+        self.assertEqual(pif_t["contains_count"], 1)
+        self.assertEqual(pif_t["covers_count"], 3)
+        self.assertGreater(pif_t["covers_count"], pif_t["contains_count"])
 
 
 if __name__ == "__main__":

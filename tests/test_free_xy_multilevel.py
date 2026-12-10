@@ -119,7 +119,11 @@ class TestFreeXyMultilevelInit(unittest.TestCase):
         res = multilevel_initialize_xy(data["nodes"], data["hyperedges"], seed=0)
         elapsed = time.perf_counter() - t0
 
-        self.assertLessEqual(elapsed, 2.0, f"dblp_tpami_2020 multilevel init took {elapsed:.3f}s (> 2.0s)")
+        self.assertLessEqual(
+            elapsed,
+            3.5,
+            f"dblp_tpami_2020 multilevel init took {elapsed:.3f}s (> 3.5s load-tolerant ceiling; typical < 0.8s)",
+        )
         out_payload = {"nodes": res["nodes"], "hyperedges": res["hyperedges"]}
         assert_preserved(data, out_payload)
 

@@ -66,7 +66,16 @@ from experiments.free_xy_coopt_01.metrics_and_bounds import (
 )
 from experiments.free_xy_coopt_01.multilevel_init import multilevel_initialize_xy
 from experiments.visnotes_metrics import overlap_bounds
-from native.coopt_25d import load_coopt_library, optimize_xy_coopt_25d
+from native.coopt_25d import (
+    _pack_faces_from_data,
+    build_projection_tables_native,
+    dsatur_coloring_native,
+    extract_overlaps_fast,
+    is_native_available as is_coopt_native_available,
+    load_coopt_library,
+    optimize_xy_coopt_25d,
+    point_in_faces_native,
+)
 from solve_layers import dsatur_coloring
 from solve_layers_compact import (
     Config as LayerConfig,
@@ -86,7 +95,7 @@ from solve_layers_compact import (
     search_stage as z_search_stage,
     solve as solve_layers,
 )
-from solve_layers_tree import prepare_problem
+from solve_layers_tree import Problem as ZProblem, prepare_problem, readonly as z_readonly
 from solve_polygon_layout import (
     PolygonProblem,
     assert_preserved,
@@ -129,11 +138,19 @@ _PROJ_MAT_135 = np.array(
 )
 
 
+_RESOLVED_COMPACT_LIBRARY: Path | None = None
+
+
 def resolve_native_library() -> Path | None:
-    """Locate `compact_search.dll/.so` in current worktree or git common repository."""
-    candidates: list[Path] = []
+    """Locate `compact_search.dll/.so` in current worktree or git common repository (cached)."""
+    global _RESOLVED_COMPACT_LIBRARY
+    if _RESOLVED_COMPACT_LIBRARY is not None and _RESOLVED_COMPACT_LIBRARY.is_file():
+        return _RESOLVED_COMPACT_LIBRARY
     for ext in ("dll", "so", "dylib"):
-        candidates.append(REPO_ROOT / "native" / "build" / f"compact_search.{ext}")
+        local_p = REPO_ROOT / "native" / "build" / f"compact_search.{ext}"
+        if local_p.is_file():
+            _RESOLVED_COMPACT_LIBRARY = local_p
+            return local_p
     try:
         out = subprocess.check_output(
             ["git", "rev-parse", "--git-common-dir"],
@@ -148,12 +165,12 @@ def resolve_native_library() -> Path | None:
                 common_git = (REPO_ROOT / common_git).resolve()
             common_root = common_git.parent
             for ext in ("dll", "so", "dylib"):
-                candidates.append(common_root / "native" / "build" / f"compact_search.{ext}")
+                cand = common_root / "native" / "build" / f"compact_search.{ext}"
+                if cand.is_file():
+                    _RESOLVED_COMPACT_LIBRARY = cand
+                    return cand
     except Exception:
         pass
-    for path in candidates:
-        if path.is_file():
-            return path
     return None
 
 
@@ -2039,26 +2056,408 @@ def _repair_layers_greedy(
     return z_compact(layers)
 
 
-def _run_z_warm_start_candidate(
+# ---------------------------------------------------------------------------
+# Fast C++17-Accelerated Overlap, Topology Cache & Z-Step Warm-Start
+# ---------------------------------------------------------------------------
+
+class _TopologyWeightCache:
+    """XY-invariant hyperedge incidence and overlap-weight arrays cached once per co-opt run."""
+
+    def __init__(self, data: dict, reg: float = 1e-5):
+        nodes = data["nodes"]
+        hyperedges = data["hyperedges"]
+        n_nodes = len(nodes)
+        n_edges = len(hyperedges)
+        self.n_nodes = n_nodes
+        self.n_edges = n_edges
+        self.reg = float(reg)
+
+        node_indices = {node["id"]: i for i, node in enumerate(nodes)}
+        incident: list[list[int]] = [[] for _ in range(n_nodes)]
+        rows: list[int] = []
+        cols: list[int] = []
+        edge_node_sets: list[set] = []
+        for ei, edge in enumerate(hyperedges):
+            eset = set(edge["nodes"])
+            edge_node_sets.append(eset)
+            for nid in eset:
+                vi = node_indices[nid]
+                incident[vi].append(ei)
+                rows.append(ei)
+                cols.append(vi)
+
+        self.edge_node_sets = edge_node_sets
+        self.incident = tuple(tuple(e) for e in incident)
+        self.degrees = np.array([len(e) for e in self.incident], dtype=np.int64)
+        self.shared_vertices = np.flatnonzero(self.degrees >= 2)
+        self.shared_v_to_group = {int(v): g for g, v in enumerate(self.shared_vertices.tolist())}
+        self.groups = [self.incident[int(v)] for v in self.shared_vertices]
+        self.incidence_edges = np.fromiter(
+            (edge for group in self.groups for edge in group), dtype=int,
+        )
+        self.shared_degrees = self.degrees[self.shared_vertices]
+        self.group_offsets = np.cumsum(self.shared_degrees) - self.shared_degrees
+        self.incidence_groups = np.repeat(np.arange(len(self.groups)), self.shared_degrees)
+
+        # Sparse O(nnz) matrix product replaces O(E^2) Python set intersections in compute_weights.
+        if n_edges > 0 and rows:
+            B = sparse.csr_matrix(
+                (np.ones(len(rows), dtype=np.float64), (rows, cols)),
+                shape=(n_edges, n_nodes),
+                dtype=np.float64,
+            )
+            weights = (B @ B.T).toarray()
+            np.fill_diagonal(weights, 0.0)
+        else:
+            weights = np.zeros((n_edges, n_edges), dtype=np.float64)
+
+        regularized = weights + self.reg
+        np.fill_diagonal(regularized, 0.0)
+        row_sums = regularized.sum(axis=1)
+        largest = 0.0
+        if n_edges > 0:
+            largest = max(float(np.max(np.abs(row_sums))), float(np.max(np.abs(regularized))))
+        scale = 1.0 / largest if largest > 0.0 else 1.0
+
+        pair_i, pair_j = np.triu_indices(n_edges, 1)
+        self.weights = z_readonly(weights)
+        self.regularized = z_readonly(regularized)
+        self.row_sums = z_readonly(row_sums)
+        self.pair_i = z_readonly(pair_i, int)
+        self.pair_j = z_readonly(pair_j, int)
+        self.pair_weights_reg = z_readonly(regularized[pair_i, pair_j])
+        self.scale = float(scale)
+
+        pw_all = self.weights[self.pair_i, self.pair_j]
+        active = pw_all > 0
+        self.active_pair_weights = pw_all[active]
+        self.shared_weight_sum = float(self.active_pair_weights.sum())
+        self.left = self.pair_i[active]
+        self.right = self.pair_j[active]
+
+        # Precompute sparse edge->groups and edge->weighted-neighbors for O(nnz) component record building
+        edge_to_groups: list[list[int]] = [[] for _ in range(n_edges)]
+        for g_idx, grp in enumerate(self.groups):
+            for e_i in grp:
+                edge_to_groups[e_i].append(g_idx)
+        self.edge_to_groups = tuple(tuple(lst) for lst in edge_to_groups)
+
+        weight_nbrs: list[list[tuple[int, float]]] = [[] for _ in range(n_edges)]
+        for ea, eb, w in zip(self.left.tolist(), self.right.tolist(), self.active_pair_weights.tolist()):
+            weight_nbrs[ea].append((eb, float(w)))
+            weight_nbrs[eb].append((ea, float(w)))
+        self.weight_nbrs = tuple(tuple(lst) for lst in weight_nbrs)
+
+
+def _build_component_records_fast(obj: LayerObjective, topo_cache: _TopologyWeightCache) -> tuple[dict, ...]:
+    """O(nnz) indexed builder matching `LayerObjective._build_component_records` exactly."""
+    records = []
+    weights = obj.problem.weights
+    reg = obj.config.reg
+    n = obj.problem.n
+    groups = topo_cache.groups
+    edge_to_groups = topo_cache.edge_to_groups
+    weight_nbrs = topo_cache.weight_nbrs
+
+    edge_to_pen: list[list[int]] = [[] for _ in range(n)]
+    for p_idx, (inc_tuple, nm_tuple) in enumerate(zip(obj.pen_inc_lists, obj.pen_nm_lists)):
+        for e_i in inc_tuple:
+            edge_to_pen[e_i].append(p_idx)
+        for e_i in nm_tuple:
+            edge_to_pen[e_i].append(p_idx)
+
+    for comp in obj.free_components:
+        if len(comp) < 2:
+            continue
+        comp_arr = np.array(comp, dtype=np.int64)
+        comp_set = set(comp)
+
+        touched_g = sorted({g_idx for e_i in comp for g_idx in edge_to_groups[e_i]})
+        shared_groups = []
+        for g_idx in touched_g:
+            group = groups[g_idx]
+            ext = np.array([edge for edge in group if edge not in comp_set], dtype=np.int64)
+            comp_in = np.array([edge for edge in group if edge in comp_set], dtype=np.int64)
+            shared_groups.append((comp_in, ext, len(group)))
+
+        internal_left, internal_right, internal_w = [], [], []
+        ext_edges, ext_neighbors, ext_weights = [], [], []
+        ext_w_per_edge = []
+        ext_shared_weight = 0.0
+        for edge in comp:
+            edge_ext_w = 0.0
+            for nb, w in weight_nbrs[edge]:
+                if nb in comp_set:
+                    if edge < nb:
+                        internal_left.append(edge)
+                        internal_right.append(nb)
+                        internal_w.append(w)
+                else:
+                    edge_ext_w += w
+                    ext_shared_weight += w
+                    ext_edges.append(edge)
+                    ext_neighbors.append(nb)
+                    ext_weights.append(w)
+            ext_w_per_edge.append(edge_ext_w)
+        ext_shared_weight += reg * len(comp) * (n - len(comp))
+
+        touched_p = sorted({p_idx for e_i in comp for p_idx in edge_to_pen[e_i]})
+        pen_records = []
+        for p_idx in touched_p:
+            inc_tuple = obj.pen_inc_lists[p_idx]
+            nm_tuple = obj.pen_nm_lists[p_idx]
+            in_inc = any(edge in comp_set for edge in inc_tuple)
+            ext_inc = np.array([e for e in inc_tuple if e not in comp_set], dtype=np.int64)
+            ext_nm = np.array([e for e in nm_tuple if e not in comp_set], dtype=np.int64)
+            comp_nm_count = sum(1 for e in nm_tuple if e in comp_set)
+            pen_records.append((
+                np.array(inc_tuple, dtype=np.int64),
+                np.array(nm_tuple, dtype=np.int64),
+                in_inc, ext_inc, ext_nm, comp_nm_count,
+            ))
+
+        rec = {
+            "comp": comp_arr,
+            "shared_groups": tuple(shared_groups),
+            "int_left": np.array(internal_left, dtype=np.int64),
+            "int_right": np.array(internal_right, dtype=np.int64),
+            "int_w": np.array(internal_w, dtype=float),
+            "ext_edge": np.array(ext_edges, dtype=np.int64),
+            "ext_nb": np.array(ext_neighbors, dtype=np.int64),
+            "ext_w": np.array(ext_weights, dtype=float),
+            "ext_w_per_edge": np.array(ext_w_per_edge, dtype=float),
+            "ext_shared_weight": ext_shared_weight,
+            "pen_records": tuple(pen_records),
+        }
+        obj._populate_comp_proj_records(rec)
+        records.append(rec)
+    return tuple(records)
+
+
+_ACTIVE_TOPO_CACHE: _TopologyWeightCache | None = None
+_ACTIVE_LAST_PIF: dict | None = None
+_ACTIVE_INTERMEDIATE_Z: bool = False
+
+
+def _extract_overlaps_aligned(data: dict, *, area_tol: float | None = None) -> tuple[tuple[int, int], ...]:
+    """Extract overlapping face pairs using C++17 with span-normalized `compute_area_tolerance`."""
+    atol = compute_area_tolerance(data) if area_tol is None else float(area_tol)
+    return extract_overlaps_fast(data, area_tol=atol)
+
+
+def _build_problem_fast(
     data: dict,
     overlaps: tuple[tuple[int, int], ...],
-    prev_layers: np.ndarray,
-    z_cfg: LayerConfig,
-    native_library: Path | None,
-) -> tuple[np.ndarray, dict] | None:
-    """Run Z annealing starting from repaired previous-cycle layers."""
-    started_at = time.perf_counter()
-    deadline = started_at + z_cfg.time_budget if z_cfg.time_budget > 0.0 else None
-    problem = prepare_problem(data, reg=z_cfg.reg, overlaps=overlaps)
-    repaired = _repair_layers_greedy(prev_layers, problem.adjacency)
-    cap = max(1, int(repaired.max()) + 1)
-
-    use_native = native_library is not None and native_library.is_file() and z_cfg.max_iterations <= 2_147_483_647
-    objective = LayerObjective(
-        problem, z_cfg, proj_cap=cap,
-        native_library=native_library if use_native else None,
+    topo_cache: _TopologyWeightCache | None,
+    reg: float = 1e-5,
+) -> ZProblem:
+    if topo_cache is None or topo_cache.n_edges != len(data.get("hyperedges", [])) or topo_cache.reg != reg:
+        return prepare_problem(data, reg=reg, overlaps=overlaps)
+    n = topo_cache.n_edges
+    adjacency: list[set[int]] = [set() for _ in range(n)]
+    for i, j in overlaps:
+        adjacency[i].add(j)
+        adjacency[j].add(i)
+    return ZProblem(
+        data,
+        n,
+        overlaps,
+        z_readonly(overlaps, int).reshape(-1, 2),
+        tuple(frozenset(a) for a in adjacency),
+        topo_cache.weights,
+        topo_cache.regularized,
+        topo_cache.row_sums,
+        topo_cache.pair_i,
+        topo_cache.pair_j,
+        topo_cache.pair_weights_reg,
+        topo_cache.scale,
+        topo_cache.reg,
+        "fast",
     )
 
+
+def _build_fast_layer_objective(
+    problem: ZProblem,
+    z_cfg: LayerConfig,
+    *,
+    proj_cap: int,
+    native_library: Path | None,
+    topo_cache: _TopologyWeightCache | None,
+) -> tuple[LayerObjective, dict | None]:
+    """Build a genuine LayerObjective instance accelerated by C++17 geometry & projection kernels."""
+    global _ACTIVE_LAST_PIF
+    if topo_cache is None or not is_coopt_native_available(auto_build=False):
+        obj = LayerObjective(
+            problem,
+            z_cfg,
+            proj_cap=proj_cap,
+            native_library=native_library,
+        )
+        return obj, None
+
+    packed = _pack_faces_from_data(problem.data)
+    if packed is None:
+        obj = LayerObjective(problem, z_cfg, proj_cap=proj_cap, native_library=native_library)
+        return obj, None
+    x, y, fo, fn, fe = packed
+
+    area_tol = compute_area_tolerance(problem.data)
+    pif = point_in_faces_native(x, y, fo, fn, area_tol=area_tol, auto_build=False)
+    _ACTIVE_LAST_PIF = pif
+
+    obj = LayerObjective.__new__(LayerObjective)
+    obj.problem = problem
+    obj.config = z_cfg
+    obj.penetration_mode = z_cfg.penetration_mode
+    obj.proj_weight = float(z_cfg.proj_weight)
+    obj.proj_mode = z_cfg.proj_mode
+    obj.proj_scale = (0.25 * obj.proj_weight) if obj.proj_mode == "4dir" else obj.proj_weight
+    obj._native_library = native_library
+
+    obj.incident = topo_cache.incident
+    obj.degrees = topo_cache.degrees
+    obj.shared_vertices = topo_cache.shared_vertices
+    obj.incidence_edges = topo_cache.incidence_edges
+    obj.group_offsets = topo_cache.group_offsets
+    obj.shared_degrees = topo_cache.shared_degrees
+    obj.incidence_groups = topo_cache.incidence_groups
+
+    obj.pair_weights = topo_cache.active_pair_weights
+    obj.shared_weight_sum = topo_cache.shared_weight_sum
+    obj.left = topo_cache.left
+    obj.right = topo_cache.right
+    obj.quadratic_factor = 2.0 * problem.scale * {
+        "pillar": 0.0,
+        "squared": 1.0,
+        "hybrid": z_cfg.alpha,
+        "degree-span": 0.0,
+    }[z_cfg.objective]
+    obj.use_pillars = z_cfg.objective != "squared"
+    obj.degree_factor = z_cfg.beta if z_cfg.objective == "degree-span" else 0.0
+
+    obj.constrained = tuple(i for i, neighbors in enumerate(problem.adjacency) if neighbors)
+    obj.constrained_degrees = [
+        sum(bool(problem.adjacency[edge]) for edge in edges) for edges in obj.incident
+    ]
+    obj.free_components = obj._free_components()
+    obj.coordinate_groups = [[] for _ in range(problem.n)]
+    for group in topo_cache.groups:
+        for edge in group:
+            if not problem.adjacency[edge]:
+                others = np.array([member for member in group if member != edge], dtype=int)
+                obj.coordinate_groups[edge].append(others)
+
+    # Populate face_areas & N(v) nonmember faces from C++17 point_in_faces_native
+    face_areas_full = np.zeros(problem.n, dtype=float)
+    if len(fe) > 0:
+        face_areas_full[fe] = pif["face_areas"]
+    obj.face_areas = face_areas_full
+
+    nodes = problem.data["nodes"]
+    by_node_nm: dict[int, list[int]] = {}
+    sn = pif["strict_node"]
+    sf = pif["strict_face"]
+    shared_map = topo_cache.shared_v_to_group
+    if len(sn) > 0:
+        for v_idx, f_idx in zip(sn.tolist(), sf.tolist()):
+            if v_idx in shared_map:
+                eid = int(fe[f_idx])
+                if face_areas_full[eid] > area_tol:
+                    by_node_nm.setdefault(v_idx, []).append(eid)
+
+    obj.nonmember_faces = {}
+    pen_groups: list[int] = []
+    pen_inc_lists: list[tuple[int, ...]] = []
+    pen_nm_lists: list[tuple[int, ...]] = []
+    for group_pos, node_idx in enumerate(obj.shared_vertices.tolist()):
+        raw_nms = by_node_nm.get(node_idx)
+        if not raw_nms:
+            continue
+        inc_set = set(obj.incident[node_idx])
+        nonmembers = tuple(sorted({eid for eid in raw_nms if eid not in inc_set}))
+        if nonmembers:
+            obj.nonmember_faces[nodes[node_idx]["id"]] = nonmembers
+            pen_groups.append(group_pos)
+            pen_inc_lists.append(obj.incident[node_idx])
+            pen_nm_lists.append(nonmembers)
+
+    obj.penetration_groups = np.array(pen_groups, dtype=np.int64)
+    obj.pen_inc_lists = tuple(pen_inc_lists)
+    obj.pen_nm_lists = tuple(pen_nm_lists)
+    if pen_nm_lists:
+        lengths = np.array([len(nm) for nm in pen_nm_lists], dtype=np.int64)
+        obj.pen_group_pos = np.repeat(np.arange(len(pen_nm_lists), dtype=np.int64), lengths)
+        obj.pen_nonmember_edges = np.fromiter(
+            (edge for nm in pen_nm_lists for edge in nm), dtype=np.int64,
+        )
+    else:
+        obj.pen_group_pos = np.empty(0, dtype=np.int64)
+        obj.pen_nonmember_edges = np.empty(0, dtype=np.int64)
+
+    obj.pen_incident_updates = [[] for _ in range(problem.n)]
+    obj.pen_nonmember_updates = [[] for _ in range(problem.n)]
+    for inc_tuple, nm_tuple in zip(obj.pen_inc_lists, obj.pen_nm_lists, strict=True):
+        nm_arr = np.array(nm_tuple, dtype=np.int64)
+        inc_arr = np.array(inc_tuple, dtype=np.int64)
+        for edge in inc_tuple:
+            if not problem.adjacency[edge]:
+                others = np.array([m for m in inc_tuple if m != edge], dtype=np.int64)
+                obj.pen_incident_updates[edge].append((others, nm_arr))
+        for edge in nm_tuple:
+            if not problem.adjacency[edge]:
+                obj.pen_nonmember_updates[edge].append(inc_arr)
+
+    # Precompute projection penalty tables and CSR adjacency in C++17 when proj_weight > 0
+    obj.proj_cap = 0
+    obj.proj_offset = 0
+    obj.proj_a = np.empty(0, dtype=np.int64)
+    obj.proj_b = np.empty(0, dtype=np.int64)
+    obj.proj_table = np.zeros((0, 1), dtype=np.int32)
+    obj.proj_rows = np.empty(0, dtype=np.int64)
+    obj.proj_adj_offsets = np.zeros(problem.n + 1, dtype=np.int32)
+    obj.proj_adj_neighbors = np.empty(0, dtype=np.int32)
+    obj.proj_adj_row = np.empty(0, dtype=np.int32)
+    obj.proj_adj_is_left = np.empty(0, dtype=np.int32)
+    obj._proj_adj_slices = []
+
+    if obj.proj_weight > 0.0:
+        cap_eff = max(1, int(proj_cap))
+        pa, pb, tbl, off, adj_off, adj_nbr, adj_row, adj_isl = build_projection_tables_native(
+            x, y, fo, fn, fe, problem.n,
+            cap=cap_eff,
+            proj_mode=obj.proj_mode,
+            area_eps=1e-12,
+            auto_build=False,
+        )
+        obj.proj_cap = cap_eff
+        obj.proj_a = pa
+        obj.proj_b = pb
+        obj.proj_table = tbl
+        obj.proj_offset = off
+        obj.proj_rows = np.arange(len(pa), dtype=np.int64)
+        obj.proj_adj_offsets = adj_off
+        obj.proj_adj_neighbors = adj_nbr
+        obj.proj_adj_row = adj_row
+        obj.proj_adj_is_left = adj_isl
+        obj._proj_adj_slices = [
+            (
+                adj_nbr[adj_off[i]:adj_off[i + 1]],
+                adj_row[adj_off[i]:adj_off[i + 1]],
+                adj_isl[adj_off[i]:adj_off[i + 1]],
+            )
+            for i in range(problem.n)
+        ]
+
+    obj._component_records = _build_component_records_fast(obj, topo_cache)
+    return obj, pif
+
+
+def _create_native_z_search(objective: LayerObjective, z_cfg: LayerConfig, native_library: Path | None):
+    use_native = (
+        native_library is not None
+        and native_library.is_file()
+        and z_cfg.max_iterations <= 2_147_483_647
+    )
     native = None
     native_v2 = False
     if use_native:
@@ -2076,26 +2475,48 @@ def _run_z_warm_start_candidate(
                 use_native = False
             else:
                 native = NativeSearch(objective, ("move", "kempe", "swap", "shift"), native_library)
+    return native, native_v2, use_native
 
-    rng = random.Random(z_cfg.seed + 101)
+
+def _run_z_on_objective(
+    problem: ZProblem,
+    objective: LayerObjective,
+    init_layers: np.ndarray,
+    cap: int,
+    z_cfg: LayerConfig,
+    native_library: Path | None,
+    *,
+    is_warm_start: bool,
+    seed_offset: int = 0,
+    native_bundle: tuple | None = None,
+) -> tuple[dict, np.ndarray, dict]:
+    """Run one Z search pass on a prepared `(problem, objective)` with post-setup deadline."""
+    started_at = time.perf_counter()
+    deadline = started_at + z_cfg.time_budget if z_cfg.time_budget > 0.0 else None
+    if native_bundle is None:
+        native, native_v2, use_native = _create_native_z_search(objective, z_cfg, native_library)
+    else:
+        native, native_v2, use_native = native_bundle
+
+    rng = random.Random(z_cfg.seed + seed_offset)
     budget = z_cfg.max_iterations if z_cfg.method == "anneal" else 0
     if native is None:
         best_layers, stage = z_search_stage(
-            objective, repaired, cap, budget, 0, rng, started_at, deadline, is_warm_start=True,
+            objective, init_layers, cap, budget, 0, rng, started_at, deadline, is_warm_start=is_warm_start,
         )
     elif native_v2:
         best, stats, value, timed_out = native.run(
-            repaired, cap, budget, 0, rng, started_at, deadline, is_warm_start=True,
+            init_layers, cap, budget, 0, rng, started_at, deadline, is_warm_start=is_warm_start,
         )
         best_layers, stage = z_finish_stage(
-            objective, repaired, best, value, cap, budget, deadline, stats, timed_out,
+            objective, init_layers, best, value, cap, budget, deadline, stats, timed_out,
         )
     else:
         best, stats, value, timed_out = native.run(
-            repaired, cap, budget, 0, rng, started_at, deadline,
+            init_layers, cap, budget, 0, rng, started_at, deadline,
         )
         best_layers, stage = z_finish_stage(
-            objective, repaired, best, value, cap, budget, deadline, stats, timed_out,
+            objective, init_layers, best, value, cap, budget, deadline, stats, timed_out,
         )
 
     z_inverted = False
@@ -2120,12 +2541,43 @@ def _run_z_warm_start_candidate(
     }
     report = {
         "backend": "native" if use_native else "python",
-        "warm_started": True,
+        "warm_started": bool(is_warm_start),
         "z_inverted": z_inverted,
         "optimized_value": stage["optimized_value"],
         "metrics": stage["metrics"],
         "elapsed_seconds": time.perf_counter() - started_at,
     }
+    return output, best_layers, report
+
+
+def _run_z_warm_start_candidate(
+    data: dict,
+    overlaps: tuple[tuple[int, int], ...],
+    prev_layers: np.ndarray,
+    z_cfg: LayerConfig,
+    native_library: Path | None,
+) -> tuple[dict, dict] | None:
+    """Run Z annealing starting from the lower-K of repaired previous layers and fast C++ DSatur."""
+    problem = _build_problem_fast(data, overlaps, _ACTIVE_TOPO_CACHE, reg=z_cfg.reg)
+    repaired = _repair_layers_greedy(prev_layers, problem.adjacency)
+    warm_cap = max(1, int(repaired.max()) + 1)
+    dsatur_layers = dsatur_coloring_native(problem.n, overlaps, auto_build=False)
+    dsatur_cap = max(1, int(dsatur_layers.max()) + 1)
+    if dsatur_cap < warm_cap:
+        init_layers = dsatur_layers
+        cap = dsatur_cap
+        is_warm = False
+    else:
+        init_layers = repaired
+        cap = warm_cap
+        is_warm = True
+    objective, _ = _build_fast_layer_objective(
+        problem, z_cfg, proj_cap=cap, native_library=native_library, topo_cache=_ACTIVE_TOPO_CACHE,
+    )
+    output, _, report = _run_z_on_objective(
+        problem, objective, init_layers, cap, z_cfg, native_library,
+        is_warm_start=is_warm, seed_offset=101 if is_warm else 0,
+    )
     return output, report
 
 
@@ -2136,30 +2588,55 @@ def _solve_z_with_warm_start(
     z_cfg: LayerConfig,
     native_library: Path | None,
 ) -> tuple[dict, np.ndarray, dict, str]:
-    """Compare fresh Z solve and warm-started Z solve; return the strictly better one."""
+    """Compare fresh Z solve and warm-started Z solve on a shared objective; return the strictly better one."""
+    problem = _build_problem_fast(data, overlaps, _ACTIVE_TOPO_CACHE, reg=z_cfg.reg)
+    dsatur_layers = dsatur_coloring_native(problem.n, overlaps, auto_build=False)
+    dsatur_cap = max(1, int(dsatur_layers.max()) + 1)
+
     if prev_layers is None:
-        out_f, rep_f = solve_layers(
-            data, z_cfg, overlaps=overlaps, backend="auto", native_library=native_library,
+        objective, _ = _build_fast_layer_objective(
+            problem, z_cfg, proj_cap=dsatur_cap, native_library=native_library, topo_cache=_ACTIVE_TOPO_CACHE,
         )
-        layers_f = np.array([int(e["layer"]) for e in out_f["hyperedges"]], dtype=np.int64)
+        out_f, layers_f, rep_f = _run_z_on_objective(
+            problem, objective, dsatur_layers, dsatur_cap, z_cfg, native_library,
+            is_warm_start=False, seed_offset=0,
+        )
         return out_f, layers_f, rep_f, "fresh"
 
-    half_budget = max(0.25, 0.5 * z_cfg.time_budget) if z_cfg.time_budget > 0.0 else 0.0
+    repaired = _repair_layers_greedy(prev_layers, problem.adjacency)
+    warm_cap = max(1, int(repaired.max()) + 1)
+
+    # On intermediate cycles, skip redundant fresh search when repaired warm-start already matches or beats DSatur K
+    if _ACTIVE_INTERMEDIATE_Z and warm_cap <= dsatur_cap:
+        objective, _ = _build_fast_layer_objective(
+            problem, z_cfg, proj_cap=warm_cap, native_library=native_library, topo_cache=_ACTIVE_TOPO_CACHE,
+        )
+        out_w, layers_w, rep_w = _run_z_on_objective(
+            problem, objective, repaired, warm_cap, z_cfg, native_library,
+            is_warm_start=True, seed_offset=101,
+        )
+        return out_w, layers_w, rep_w, "warm_start"
+
+    # Build ONE shared objective and ONE native search harness for both fresh & warm-start
+    shared_cap = max(dsatur_cap, warm_cap)
+    objective, _ = _build_fast_layer_objective(
+        problem, z_cfg, proj_cap=shared_cap, native_library=native_library, topo_cache=_ACTIVE_TOPO_CACHE,
+    )
+    half_budget = max(0.20, 0.5 * z_cfg.time_budget) if z_cfg.time_budget > 0.0 else 0.0
     half_iters = max(500, z_cfg.max_iterations // 2)
     cfg_split = LayerConfig(**{**asdict(z_cfg), "time_budget": half_budget, "max_iterations": half_iters})
+    native_bundle = _create_native_z_search(objective, cfg_split, native_library)
 
-    out_f, rep_f = solve_layers(
-        data, cfg_split, overlaps=overlaps, backend="auto", native_library=native_library,
+    out_f, layers_f, rep_f = _run_z_on_objective(
+        problem, objective, dsatur_layers, dsatur_cap, cfg_split, native_library,
+        is_warm_start=False, seed_offset=0, native_bundle=native_bundle,
     )
-    layers_f = np.array([int(e["layer"]) for e in out_f["hyperedges"]], dtype=np.int64)
     val_f = float(rep_f["optimized_value"])
 
-    warm_res = _run_z_warm_start_candidate(data, overlaps, prev_layers, cfg_split, native_library)
-    if warm_res is None:
-        return out_f, layers_f, rep_f, "fresh"
-
-    out_w, rep_w = warm_res
-    layers_w = np.array([int(e["layer"]) for e in out_w["hyperedges"]], dtype=np.int64)
+    out_w, layers_w, rep_w = _run_z_on_objective(
+        problem, objective, repaired, warm_cap, cfg_split, native_library,
+        is_warm_start=True, seed_offset=101, native_bundle=native_bundle,
+    )
     val_w = float(rep_w["optimized_value"])
 
     if z_better(layers_w, val_w, layers_f, val_f):
@@ -2173,18 +2650,21 @@ def _solve_z_with_warm_start(
 
 def _build_data_from_xy(template_data: dict, xy: np.ndarray, members: list[np.ndarray]) -> dict:
     ids = [n["id"] for n in template_data["nodes"]]
-    out_nodes = []
-    for i, node in enumerate(template_data["nodes"]):
-        new_node = dict(node)
-        new_node["x"] = float(xy[i, 0])
-        new_node["y"] = float(xy[i, 1])
-        out_nodes.append(new_node)
+    xs = xy[:, 0].tolist()
+    ys = xy[:, 1].tolist()
+    out_nodes = [
+        {**node, "x": float(xs[i]), "y": float(ys[i])}
+        for i, node in enumerate(template_data["nodes"])
+    ]
 
     out_edges = []
     for edge, mem in zip(template_data["hyperedges"], members):
         new_edge = {k: v for k, v in edge.items() if k != "layer"}
-        new_nodes = [ids[int(v)] for v in mem]
-        if Counter(new_nodes) != Counter(edge["nodes"]):
+        new_nodes = [ids[v] for v in mem.tolist()]
+        orig_nodes = edge["nodes"]
+        if len(new_nodes) != len(orig_nodes) or (
+            set(new_nodes) != set(orig_nodes) or (len(set(orig_nodes)) != len(orig_nodes) and Counter(new_nodes) != Counter(orig_nodes))
+        ):
             raise ValueError(f"Membership changed for hyperedge {edge['id']}")
         new_edge["nodes"] = new_nodes
         out_edges.append(new_edge)
@@ -2197,6 +2677,17 @@ def _build_data_from_xy(template_data: dict, xy: np.ndarray, members: list[np.nd
 
 def compute_false_inclusions(data: dict) -> dict[str, int]:
     nodes = data["nodes"]
+    if not nodes or not data.get("hyperedges"):
+        return {"contains": 0, "covers": 0}
+    if is_coopt_native_available(auto_build=False):
+        packed = _pack_faces_from_data(data)
+        if packed is not None:
+            x, y, fo, fn, fe = packed
+            if len(fe) == 0:
+                return {"contains": 0, "covers": 0}
+            pif = point_in_faces_native(x, y, fo, fn, area_tol=0.0, auto_build=False)
+            return {"contains": int(pif["contains_count"]), "covers": int(pif["covers_count"])}
+
     xy = {n["id"]: (n["x"], n["y"]) for n in nodes}
     node_ids = [n["id"] for n in nodes]
     points = [Point(n["x"], n["y"]) for n in nodes]
@@ -2429,13 +2920,13 @@ def _compute_topo_bounds_fast(
     )
     edge_sets = [set(e["nodes"]) for e in edges]
     ov_ge1 = [(a, b) for a, b in overlaps if len(edge_sets[a] & edge_sets[b]) >= 1]
-    ds_all = dsatur_coloring(n_edges, list(overlaps))
-    ds_ge1 = dsatur_coloring(n_edges, ov_ge1)
+    ds_all = dsatur_coloring_native(n_edges, overlaps, auto_build=False)
+    ds_ge1 = dsatur_coloring_native(n_edges, ov_ge1, auto_build=False)
     actual_k = len({int(e.get("layer", 0)) for e in edges}) if edges else 0
     return {
         "summary": {
-            "xy_dsatur_K_all": len(set(ds_all.values())) if ds_all else 0,
-            "xy_dsatur_K_ge1": len(set(ds_ge1.values())) if ds_ge1 else 0,
+            "xy_dsatur_K_all": int(ds_all.max()) + 1 if len(ds_all) else 0,
+            "xy_dsatur_K_ge1": int(ds_ge1.max()) + 1 if len(ds_ge1) else 0,
             "topo_omega_ge3": int(topo_clq["clique_size"]),
             "topo_omega_ge3_is_exact": bool(topo_clq["is_exact"]),
             "bundle_lower_bound": int(bundle_lb),
@@ -2468,7 +2959,7 @@ def evaluate_25d_layout(
     acute_lt15 = sum(1 for a in min_angles if a < 15.0)
     fi_counts = compute_false_inclusions(layout)
 
-    overlaps = pre_overlaps if pre_overlaps is not None else (extract_overlaps_strtree(layout) or ())
+    overlaps = pre_overlaps if pre_overlaps is not None else _extract_overlaps_aligned(layout)
     edge_sets = [set(e["nodes"]) for e in layout["hyperedges"]]
     ov_0 = sum(1 for a, b in overlaps if len(edge_sets[a] & edge_sets[b]) == 0)
     ov_1 = sum(1 for a, b in overlaps if len(edge_sets[a] & edge_sets[b]) == 1)
@@ -2641,51 +3132,69 @@ def _compute_cycle_score(
     )
 
 
+def _fast_shape_stats_from_xy(
+    xy: np.ndarray,
+    members: list[np.ndarray],
+    face_indices: list[int],
+    *,
+    compute_hull_deficit: bool = True,
+) -> tuple[float, float, int]:
+    """Fast vectorized computation of `(mean_reg, mean_hull_deficit, concave_faces)` without `np.roll`."""
+    if not face_indices:
+        return 1.0, 0.0, 0
+    regs: list[float] = []
+    hds: list[float] = []
+    concave = 0
+    px = xy[:, 0]
+    py = xy[:, 1]
+    for fi in face_indices:
+        idx = members[fi]
+        k = len(idx)
+        fx = px[idx]
+        fy = py[idx]
+        sa = 0.5 * abs(float(np.dot(fx[:-1], fy[1:]) - np.dot(fy[:-1], fx[1:]) + fx[-1] * fy[0] - fy[-1] * fx[0]))
+        dx_body = fx[:-1] - fx[1:]
+        dy_body = fy[:-1] - fy[1:]
+        perim = float(np.hypot(dx_body, dy_body).sum()) + math.hypot(float(fx[-1] - fx[0]), float(fy[-1] - fy[0]))
+        reg = (perim * perim) / max(4.0 * k * math.tan(math.pi / k) * sa, 1e-15)
+        regs.append(reg)
+        if compute_hull_deficit and k >= 4:
+            pts = np.column_stack((fx, fy))
+            h_idx = hull_indices(pts)
+            if len(h_idx) < k and len(h_idx) >= 3:
+                hp = pts[h_idx]
+                hx, hy = hp[:, 0], hp[:, 1]
+                h_area = 0.5 * abs(float(np.dot(hx[:-1], hy[1:]) - np.dot(hy[:-1], hx[1:]) + hx[-1] * hy[0] - hy[-1] * hx[0]))
+                hd = max(0.0, 1.0 - sa / max(h_area, 1e-15))
+                hds.append(hd)
+                if hd > 1e-6:
+                    concave += 1
+            else:
+                hds.append(0.0)
+        else:
+            hds.append(0.0)
+    return float(np.mean(regs)), float(np.mean(hds)), concave
+
+
 def _score_xy_candidate_fast(
     cand_data: dict,
     face_indices: list[int],
+    cand_xy: np.ndarray | None = None,
+    cand_mem: list[np.ndarray] | None = None,
 ) -> tuple[dict, tuple[tuple[int, int], ...]]:
     """Compute fast overlap, false-inclusion, and shape metrics for Mode B candidate selection."""
-    nodes = cand_data["nodes"]
     edges = cand_data["hyperedges"]
-    xy_map = {n["id"]: (float(n["x"]), float(n["y"])) for n in nodes}
-    span = compute_xy_span_raw(cand_data)
-    area_tol = compute_area_tolerance(cand_data, span=span)
-
-    polys = []
-    poly_eids = []
+    overlaps = _extract_overlaps_aligned(cand_data)
     esets = [set(e["nodes"]) for e in edges]
-    for fi in face_indices:
-        pts = [xy_map[nid] for nid in edges[fi]["nodes"]]
-        p = Polygon(pts)
-        if not p.is_valid:
-            p = p.buffer(0)
-        if p is not None and not p.is_empty and p.area > area_tol:
-            polys.append(p)
-            poly_eids.append(fi)
-
-    overlaps_l: list[tuple[int, int]] = []
-    ov_0 = 0
-    if len(polys) >= 2:
-        shapes = np.asarray(polys, dtype=object)
-        left, right = STRtree(shapes).query(shapes, predicate="intersects")
-        keep = left < right
-        left, right = left[keep], right[keep]
-        if len(left):
-            areas = shapely.area(shapely.intersection(shapes[left], shapes[right]))
-            for k in np.flatnonzero(areas > area_tol):
-                ea = poly_eids[int(left[k])]
-                eb = poly_eids[int(right[k])]
-                overlaps_l.append((ea, eb))
-                if not (esets[ea] & esets[eb]):
-                    ov_0 += 1
-
-    overlaps = tuple(sorted(overlaps_l))
+    ov_0 = sum(1 for ea, eb in overlaps if not (esets[ea] & esets[eb]))
     fi_counts = compute_false_inclusions(cand_data)
-    prob = PolygonProblem(cand_data)
-    sh = measure(prob, prob.initial, reorder=False)
-    mean_reg = float(sh["mean_regularity_ratio"])
-    mean_hd = float(sh["mean_hull_deficit"])
+    if cand_xy is not None and cand_mem is not None:
+        mean_reg, mean_hd, _ = _fast_shape_stats_from_xy(cand_xy, cand_mem, face_indices)
+    else:
+        prob = PolygonProblem(cand_data)
+        sh = measure(prob, prob.initial, reorder=False)
+        mean_reg = float(sh["mean_regularity_ratio"])
+        mean_hd = float(sh["mean_hull_deficit"])
     pre_score = (
         0.018 * ov_0
         + 0.07 * fi_counts["covers"]
@@ -2710,22 +3219,40 @@ def _bbox_ov0_estimate(
     face_indices: list[int],
     face_sets: list[set[int]],
 ) -> int:
-    """O(m log m) bounding-box 0-shared overlap estimate to prune obviously dense candidates."""
-    if len(face_indices) < 2:
+    """Fast O(m log m) sweep-and-prune AABB 0-shared overlap estimate (zero Shapely allocation)."""
+    m = len(face_indices)
+    if m < 2:
         return 0
-    boxes = [
-        shapely_box(
-            float(xy[members[fi], 0].min()),
-            float(xy[members[fi], 1].min()),
-            float(xy[members[fi], 0].max()),
-            float(xy[members[fi], 1].max()),
-        )
-        for fi in face_indices
-    ]
-    ia, ib = STRtree(boxes).query(boxes, predicate="intersects")
-    keep = ia < ib
-    ia, ib = ia[keep], ib[keep]
-    return sum(1 for a_i, b_i in zip(ia.tolist(), ib.tolist()) if not (face_sets[a_i] & face_sets[b_i]))
+    px = xy[:, 0]
+    py = xy[:, 1]
+    x0 = np.empty(m, dtype=float)
+    y0 = np.empty(m, dtype=float)
+    x1 = np.empty(m, dtype=float)
+    y1 = np.empty(m, dtype=float)
+    for i, fi in enumerate(face_indices):
+        idx = members[fi]
+        fx = px[idx]
+        fy = py[idx]
+        x0[i] = float(fx.min())
+        x1[i] = float(fx.max())
+        y0[i] = float(fy.min())
+        y1[i] = float(fy.max())
+    order = np.argsort(x0, kind="mergesort").tolist()
+    x0_l, x1_l, y0_l, y1_l = x0.tolist(), x1.tolist(), y0.tolist(), y1.tolist()
+    cnt = 0
+    for i_pos in range(m):
+        a = order[i_pos]
+        ax1 = x1_l[a]
+        ay0 = y0_l[a]
+        ay1 = y1_l[a]
+        sa = face_sets[a]
+        for j_pos in range(i_pos + 1, m):
+            b = order[j_pos]
+            if x0_l[b] > ax1:
+                break
+            if y1_l[b] >= ay0 and ay1 >= y0_l[b] and not (sa & face_sets[b]):
+                cnt += 1
+    return cnt
 
 
 def _select_mode_b_initial_layout(
@@ -2742,7 +3269,7 @@ def _select_mode_b_initial_layout(
     """Build and select the best initial XY layout for Mode B (multilevel vs input/raw/L1)."""
     face_indices = prob_in.faces
     n_faces = len(face_indices)
-    ml_n_cand = 1 if n_faces > 500 else 2
+    ml_n_cand = 1 if n_faces > 250 else 2
     ml_res = multilevel_initialize_xy(
         input_data["nodes"],
         input_data["hyperedges"],
@@ -2804,7 +3331,8 @@ def _select_mode_b_initial_layout(
         c_span = max(float(hi_c[0] - lo_c[0]), float(hi_c[1] - lo_c[1]), 1e-6)
         c_center = 0.5 * (lo_c + hi_c)
         c_norm = (c_xy - c_center) / c_span
-        if not _all_faces_valid_fast(c_norm, c_mem, face_indices, min_area=1e-12, coord_tol=1e-12):
+        ml_already_valid = (label == "multilevel" and ml_res["diagnostics"].get("invalid_faces_after_repair", 1) == 0)
+        if not ml_already_valid and not _all_faces_valid_fast(c_norm, c_mem, face_indices, min_area=1e-12, coord_tol=1e-12):
             c_norm, c_mem = _repair_any_invalid_faces(c_norm, c_mem, face_indices, d_min=2.5e-3)
         c_world = c_center + c_span * c_norm
         ov0_est = ml_res["diagnostics"].get("ov0_estimate", bb_ov0) if label == "multilevel" else bb_ov0
@@ -2821,11 +3349,12 @@ def _select_mode_b_initial_layout(
         c_center = 0.5 * (lo_c + hi_c)
         c_norm = (c_xy - c_center) / c_span
         c_dmin = 2.5e-3
-        if not _all_faces_valid_fast(c_norm, c_mem, face_indices, min_area=1e-12, coord_tol=1e-12):
+        ml_already_valid = (label == "multilevel" and ml_res["diagnostics"].get("invalid_faces_after_repair", 1) == 0)
+        if not ml_already_valid and not _all_faces_valid_fast(c_norm, c_mem, face_indices, min_area=1e-12, coord_tol=1e-12):
             c_norm, c_mem = _repair_any_invalid_faces(c_norm, c_mem, face_indices, d_min=c_dmin)
         c_world = c_center + c_span * c_norm
         cand_data = _build_data_from_xy(input_data, c_world, c_mem)
-        stats, overlaps = _score_xy_candidate_fast(cand_data, face_indices)
+        stats, overlaps = _score_xy_candidate_fast(cand_data, face_indices, cand_xy=c_world, cand_mem=c_mem)
         evaluated.append({
             "label": label,
             "xy": c_world,
@@ -2846,8 +3375,8 @@ def _select_mode_b_initial_layout(
     if len(shortlist) > 1:
         n_edges = len(input_data["hyperedges"])
         for item in shortlist:
-            cols = dsatur_coloring(n_edges, list(item["overlaps"]))
-            k_ds = len(set(cols.values())) if cols else 1
+            cols = dsatur_coloring_native(n_edges, item["overlaps"], auto_build=False)
+            k_ds = int(cols.max()) + 1 if len(cols) else 1
             item["k_dsatur"] = int(k_ds)
             item["score"] = 5.0 * float(k_ds) + float(item["pre_score"])
 
@@ -2939,14 +3468,24 @@ def run_coopt_v2(
             "verification": verif,
         }
 
-    prob_in = PolygonProblem(input_data)
+    class _FastInputProblem:
+        __slots__ = ("n", "ids", "initial", "members", "faces")
+
+        def __init__(self, payload: dict):
+            p_nodes = payload["nodes"]
+            self.n = len(p_nodes)
+            self.ids = [nd["id"] for nd in p_nodes]
+            id_to_i = {nid: idx for idx, nid in enumerate(self.ids)}
+            self.initial = np.asarray([(float(nd["x"]), float(nd["y"])) for nd in p_nodes], dtype=float)
+            self.members = [np.asarray([id_to_i[u] for u in e["nodes"]], dtype=int) for e in payload["hyperedges"]]
+            self.faces = [ei for ei, m in enumerate(self.members) if len(set(m.tolist())) >= 3]
+
+    prob_in = _FastInputProblem(input_data)
     if raw_data is input_data:
-        prob_raw = prob_in
         xy_input_ref = prob_in.initial.copy()
         xy_raw_ref = xy_input_ref
     else:
-        prob_raw = PolygonProblem(raw_data)
-        raw_by_id = {nid: prob_raw.initial[i] for i, nid in enumerate(prob_raw.ids)}
+        raw_by_id = {nd["id"]: (float(nd["x"]), float(nd["y"])) for nd in raw_data["nodes"]}
         xy_input_ref = prob_in.initial.copy()
         xy_raw_ref = np.asarray([raw_by_id[nid] for nid in prob_in.ids], dtype=float)
 
@@ -2983,6 +3522,7 @@ def run_coopt_v2(
     edge2_indices = [i for i, m in enumerate(members) if len(m) == 2]
     face_sets = [set(map(int, members[fi])) for fi in face_indices]
     is_large_graph = len(face_indices) > 500
+    is_medium_graph = (not is_large_graph) and (len(face_indices) > 200 or len(members) > 300)
 
     if prob_in.n > 1:
         d0_nn = cKDTree(xy_norm).query(xy_norm, k=2)[0][:, 1]
@@ -2991,20 +3531,26 @@ def run_coopt_v2(
         d0_min = 0.01
     d_min_norm = max(1.0e-3, min(0.010, 0.35 * d0_min)) if not cfg.free_init else 2.5e-3
 
-    edge_lens = []
-    for fi in face_indices:
-        pts = xy_norm[members[fi]]
-        diffs = np.linalg.norm(pts - np.roll(pts, -1, axis=0), axis=1)
-        edge_lens.extend(diffs[diffs > 1e-9].tolist())
+    edge_lens: list[float] = []
+    init_areas = np.zeros(len(face_indices), dtype=float)
+    px_n = xy_norm[:, 0]
+    py_n = xy_norm[:, 1]
+    for a_i, fi in enumerate(face_indices):
+        idx = members[fi]
+        fx = px_n[idx]
+        fy = py_n[idx]
+        init_areas[a_i] = 0.5 * abs(float(np.dot(fx[:-1], fy[1:]) - np.dot(fy[:-1], fx[1:]) + fx[-1] * fy[0] - fy[-1] * fx[0]))
+        el_body = np.hypot(fx[:-1] - fx[1:], fy[:-1] - fy[1:])
+        for v_len in el_body[el_body > 1e-9].tolist():
+            edge_lens.append(v_len)
+        last_len = math.hypot(float(fx[-1] - fx[0]), float(fy[-1] - fy[0]))
+        if last_len > 1e-9:
+            edge_lens.append(last_len)
     med_edge_norm = float(np.median(edge_lens)) if edge_lens else 0.05
 
     centered0 = xy_norm - np.mean(xy_norm, axis=0)
     rms_ref = float(math.sqrt(max(float(np.mean(np.sum(centered0 * centered0, axis=1))), 1e-12)))
 
-    init_areas = np.array(
-        [abs(float(signed_area(xy_norm[members[fi]]))) for fi in face_indices],
-        dtype=float,
-    ) if face_indices else np.zeros(0, dtype=float)
     area_floor_frac = 0.10 if cfg.mu >= 10.0 else (0.06 if cfg.mu > 0.0 else 0.20)
     min_face_areas = np.maximum(area_floor_frac * init_areas, (1.5 * d_min_norm) ** 2) if face_indices else np.zeros(0, dtype=float)
 
@@ -3019,17 +3565,38 @@ def run_coopt_v2(
         dtype=float,
     ) if edge2_indices else np.zeros(0, dtype=float)
 
-    if not _all_faces_valid_fast(xy_norm, members, face_indices, min_area=1e-12, coord_tol=1e-12):
+    init_already_valid = (
+        cfg.free_init
+        and init_selection is not None
+        and init_selection.get("selected") == "multilevel"
+        and init_selection.get("multilevel_diagnostics", {}).get("invalid_faces_after_repair", 1) == 0
+    )
+    if not init_already_valid and not _all_faces_valid_fast(xy_norm, members, face_indices, min_area=1e-12, coord_tol=1e-12):
         xy_norm, members = _repair_any_invalid_faces(
             xy_norm, members, face_indices, d_min=d_min_norm
         )
 
-    n_outer = min(cfg.outer_cycles, 1) if is_large_graph else cfg.outer_cycles
-    n_inner = min(cfg.inner_steps, 25) if is_large_graph else cfg.inner_steps
-    inter_z_budget = min(cfg.inter_z_budget, 0.7) if is_large_graph else cfg.inter_z_budget
-    inter_z_iters = min(cfg.inter_z_iters, 2000) if is_large_graph else cfg.inter_z_iters
-    inter_z_proj_weight = 0.0 if is_large_graph else 0.25
-    xy_cycle_budget = 1.2 if is_large_graph else -1.0
+    if is_large_graph:
+        n_outer = min(cfg.outer_cycles, 1)
+        n_inner = min(cfg.inner_steps, 25)
+        inter_z_budget = min(cfg.inter_z_budget, 0.35)
+        inter_z_iters = min(cfg.inter_z_iters, 1000)
+        inter_z_proj_weight = 0.0
+        xy_cycle_budget = 0.80
+    elif is_medium_graph:
+        n_outer = min(cfg.outer_cycles, 2)
+        n_inner = min(cfg.inner_steps, 48)
+        inter_z_budget = min(cfg.inter_z_budget, 0.30)
+        inter_z_iters = min(cfg.inter_z_iters, 1400)
+        inter_z_proj_weight = 0.0
+        xy_cycle_budget = 0.40
+    else:
+        n_outer = cfg.outer_cycles
+        n_inner = cfg.inner_steps
+        inter_z_budget = cfg.inter_z_budget
+        inter_z_iters = cfg.inter_z_iters
+        inter_z_proj_weight = 0.25
+        xy_cycle_budget = -1.0
 
     cfg_eff = CooptV2Config(
         **{
@@ -3043,266 +3610,292 @@ def run_coopt_v2(
         }
     )
 
-    def _evaluate_candidate(
-        cand_xy_norm: np.ndarray,
-        cand_mem: list[np.ndarray],
-        prev_layers_ref: np.ndarray | None,
-    ) -> dict:
-        cand_xy = scale_center + scale_span * cand_xy_norm
-        cand_data = _build_data_from_xy(input_data, cand_xy, cand_mem)
-        ov = extract_overlaps_strtree(cand_data) or ()
-        z_cfg = LayerConfig(
+    # Precompute XY-invariant incidence & overlap weights ONCE for all Z solves in this run
+    global _ACTIVE_TOPO_CACHE, _ACTIVE_LAST_PIF, _ACTIVE_INTERMEDIATE_Z
+    prev_topo_cache = _ACTIVE_TOPO_CACHE
+    prev_last_pif = _ACTIVE_LAST_PIF
+    prev_inter_z = _ACTIVE_INTERMEDIATE_Z
+    topo_cache = _TopologyWeightCache(input_data, reg=1e-5)
+    _ACTIVE_TOPO_CACHE = topo_cache
+    _ACTIVE_LAST_PIF = None
+
+    try:
+        edge_sets_invariant = topo_cache.edge_node_sets
+
+        def _evaluate_candidate(
+            cand_xy_norm: np.ndarray,
+            cand_mem: list[np.ndarray],
+            prev_layers_ref: np.ndarray | None,
+            *,
+            xy_valid_hint: bool = False,
+        ) -> dict:
+            global _ACTIVE_LAST_PIF, _ACTIVE_INTERMEDIATE_Z
+            cand_xy = scale_center + scale_span * cand_xy_norm
+            cand_data = _build_data_from_xy(input_data, cand_xy, cand_mem)
+            ov = _extract_overlaps_aligned(cand_data)
+            z_cfg = LayerConfig(
+                method="anneal",
+                objective="hybrid",
+                alpha=0.25,
+                gamma=0.25,
+                z_align=True,
+                proj_mode="4dir",
+                proj_weight=inter_z_proj_weight,
+                penetration_mode="inclusive",
+                seed=cfg_eff.seed,
+                max_iterations=cfg_eff.inter_z_iters,
+                time_budget=cfg_eff.inter_z_budget,
+            )
+            _ACTIVE_LAST_PIF = None
+            _ACTIVE_INTERMEDIATE_Z = True
+            tz0 = time.perf_counter()
+            try:
+                if is_large_graph and prev_layers_ref is not None:
+                    warm_res = _run_z_warm_start_candidate(cand_data, ov, prev_layers_ref, z_cfg, native_lib)
+                    if warm_res is not None:
+                        z_out, z_rep = warm_res
+                        cand_layers = np.array([int(e["layer"]) for e in z_out["hyperedges"]], dtype=np.int64)
+                        z_source = "warm_start"
+                    else:
+                        z_out, cand_layers, z_rep, z_source = _solve_z_with_warm_start(
+                            cand_data, ov, prev_layers_ref, z_cfg, native_lib,
+                        )
+                else:
+                    z_out, cand_layers, z_rep, z_source = _solve_z_with_warm_start(
+                        cand_data, ov, prev_layers_ref, z_cfg, native_lib,
+                    )
+            finally:
+                _ACTIVE_INTERMEDIATE_Z = False
+            z_elapsed = time.perf_counter() - tz0
+
+            sm = z_rep["metrics"]
+            ov0 = sum(1 for a, b in ov if not (edge_sets_invariant[a] & edge_sets_invariant[b]))
+            if _ACTIVE_LAST_PIF is not None:
+                fi_covers = int(_ACTIVE_LAST_PIF["covers_count"])
+            else:
+                fi_covers = int(compute_false_inclusions(cand_data)["covers"])
+            disp_mean = float(np.mean(np.hypot(cand_xy_norm[:, 0] - xy0_norm[:, 0], cand_xy_norm[:, 1] - xy0_norm[:, 1])))
+            mean_reg, mean_hd, concave_cnt = _fast_shape_stats_from_xy(
+                cand_xy_norm, cand_mem, face_indices, compute_hull_deficit=(not is_large_graph),
+            )
+            if xy_valid_hint:
+                geom_ok = True
+            else:
+                ctol_cand = compute_coord_tolerance(cand_data)
+                atol_cand = compute_area_tolerance(cand_data)
+                geom_ok = _all_faces_valid_fast(
+                    cand_xy, cand_mem, face_indices, min_area=atol_cand, coord_tol=ctol_cand,
+                )
+            same_layer_ok = all(int(cand_layers[a]) != int(cand_layers[b]) for a, b in ov)
+            valid_ok = geom_ok and same_layer_ok
+            score = _compute_cycle_score(
+                z_metrics=sm,
+                ov0=ov0,
+                mean_reg=mean_reg,
+                mean_hull_deficit=mean_hd,
+                fi_cov=fi_covers,
+                disp_mean=disp_mean,
+                mu=cfg_eff.mu,
+            )
+            return {
+                "layers": cand_layers,
+                "overlaps": ov,
+                "z_source": z_source,
+                "z_elapsed": z_elapsed,
+                "z_metrics": sm,
+                "ov_total": len(ov),
+                "ov_0shared": ov0,
+                "mean_reg": mean_reg,
+                "mean_hull_deficit": mean_hd,
+                "concave_faces": concave_cnt,
+                "fi_covers": fi_covers,
+                "disp_mean_norm": disp_mean,
+                "cycle_score": score,
+                "valid_ok": valid_ok,
+            }
+
+        # Cycle 0: unconditionally evaluate and anchor incumbent
+        outer_history: list[dict] = []
+        c0 = _evaluate_candidate(xy_norm, members, prev_layers_ref=None, xy_valid_hint=init_already_valid)
+        z_opt_total += c0["z_elapsed"]
+
+        best_xy_norm = xy_norm.copy()
+        best_members = [m.copy() for m in members]
+        best_layers = c0["layers"].copy()
+        best_overlaps = c0["overlaps"]
+        best_score = c0["cycle_score"]
+        best_valid_hint = bool(init_already_valid)
+
+        outer_history.append({
+            "cycle": 0,
+            "stage": "cycle0_init",
+            "accepted": True,
+            "z_source": c0["z_source"],
+            "K": int(c0["z_metrics"]["used_layer_count"]),
+            "B": float(c0["z_metrics"]["pillar_length"]),
+            "P": int(c0["z_metrics"].get("pillar_penetration_count", 0)),
+            "FP4": float(c0["z_metrics"].get("proj35_4dir_mean_fp", c0["z_metrics"].get("proj35_penalty", 0.0))),
+            "ov_total": c0["ov_total"],
+            "ov_0shared": c0["ov_0shared"],
+            "mean_reg": c0["mean_reg"],
+            "mean_hull_deficit": c0["mean_hull_deficit"],
+            "concave_faces": c0["concave_faces"],
+            "fi_covers": c0["fi_covers"],
+            "disp_mean_norm": c0["disp_mean_norm"],
+            "cycle_score": c0["cycle_score"],
+        })
+
+        xy_backends_seen: list[str] = []
+        step_mult = 1.0
+        for cycle in range(1, cfg_eff.outer_cycles + 1):
+            node_z_span = _compute_node_z_spans(prob_in.n, best_members, best_layers)
+            tx0 = time.perf_counter()
+            xy_info: dict = {}
+            if _xy_proposal_fn is not None:
+                cand_xy_norm, cand_mem = _xy_proposal_fn(
+                    cycle=cycle,
+                    xy_norm=best_xy_norm.copy(),
+                    members=[m.copy() for m in best_members],
+                    layers=best_layers.copy(),
+                )
+                xy_info = {"backend": "proposal_fn"}
+            else:
+                cand_xy_norm, cand_mem, xy_info = optimize_xy_coopt_25d(
+                    xy_norm=best_xy_norm,
+                    xy0_norm=xy0_norm,
+                    members=best_members,
+                    face_indices=face_indices,
+                    edge2_indices=edge2_indices,
+                    min_face_areas=min_face_areas,
+                    edge2_target_len=edge2_target_len,
+                    layers=best_layers,
+                    node_z_span=node_z_span,
+                    cfg=cfg_eff,
+                    med_edge_ref=med_edge_norm,
+                    rms_ref=rms_ref,
+                    d_min_norm=d_min_norm,
+                    cycle_idx=cycle - 1,
+                    step_multiplier=step_mult,
+                    optimizer_mode=eff_optimizer,
+                    enable_2opt=True,
+                    final_repair=True,
+                    time_budget=xy_cycle_budget,
+                    backend=eff_backend,
+                    library_path=coopt_library,
+                    auto_build=True,
+                )
+            xy_opt_total += time.perf_counter() - tx0
+            if xy_info.get("backend"):
+                xy_backends_seen.append(str(xy_info["backend"]))
+
+            native_valid_hint = (
+                xy_info.get("backend") == "native"
+                and xy_info.get("invalid_faces_after", 1) == 0
+                and xy_info.get("degenerate_faces_after", 1) == 0
+            )
+            ev = _evaluate_candidate(cand_xy_norm, cand_mem, prev_layers_ref=best_layers, xy_valid_hint=native_valid_hint)
+            z_opt_total += ev["z_elapsed"]
+
+            # Strict monotonic acceptance: only update incumbent on genuine improvement + valid geometry
+            accepted = ev["valid_ok"] and (ev["cycle_score"] < best_score - 1e-9)
+            if accepted:
+                best_score = ev["cycle_score"]
+                best_xy_norm = cand_xy_norm.copy()
+                best_members = [m.copy() for m in cand_mem]
+                best_layers = ev["layers"].copy()
+                best_overlaps = ev["overlaps"]
+                best_valid_hint = bool(native_valid_hint)
+                step_mult = min(1.0, step_mult * 1.05)
+            else:
+                step_mult *= 0.5
+
+            outer_history.append({
+                "cycle": cycle,
+                "stage": "after_xy_z",
+                "accepted": bool(accepted),
+                "z_source": ev["z_source"],
+                "xy_backend": xy_info.get("backend"),
+                "xy_steps": xy_info.get("steps_completed"),
+                "xy_energy_before": xy_info.get("energy_before"),
+                "xy_energy_after": xy_info.get("energy_after"),
+                "K": int(ev["z_metrics"]["used_layer_count"]),
+                "B": float(ev["z_metrics"]["pillar_length"]),
+                "P": int(ev["z_metrics"].get("pillar_penetration_count", 0)),
+                "FP4": float(ev["z_metrics"].get("proj35_4dir_mean_fp", ev["z_metrics"].get("proj35_penalty", 0.0))),
+                "ov_total": ev["ov_total"],
+                "ov_0shared": ev["ov_0shared"],
+                "mean_reg": ev["mean_reg"],
+                "mean_hull_deficit": ev["mean_hull_deficit"],
+                "concave_faces": ev["concave_faces"],
+                "fi_covers": ev["fi_covers"],
+                "disp_mean_norm": ev["disp_mean_norm"],
+                "cycle_score": ev["cycle_score"],
+                "incumbent_score": best_score,
+            })
+
+        if best_valid_hint or _all_faces_valid_fast(best_xy_norm, best_members, face_indices, min_area=1e-12, coord_tol=1e-12):
+            repaired_xy_norm, repaired_members = best_xy_norm, best_members
+            unchanged_after_repair = True
+        else:
+            repaired_xy_norm, repaired_members = _repair_any_invalid_faces(
+                best_xy_norm, best_members, face_indices, d_min=d_min_norm
+            )
+            unchanged_after_repair = (
+                np.allclose(repaired_xy_norm, best_xy_norm, atol=1e-12)
+                and all(np.array_equal(a, b) for a, b in zip(repaired_members, best_members))
+            )
+        best_xy_norm, best_members = repaired_xy_norm, repaired_members
+        final_xy = scale_center + scale_span * best_xy_norm
+        final_input_data = _build_data_from_xy(input_data, final_xy, best_members)
+        raw_stripped = {k: v for k, v in raw_data.items() if k != "overlaps"}
+        raw_stripped["hyperedges"] = [{k: v for k, v in e.items() if k != "layer"} for e in raw_data["hyperedges"]]
+        assert_preserved(raw_stripped, final_input_data)
+
+        # Final exact Z-step (warm-start from best_layers vs fresh, proj_weight=1.0)
+        final_ov = best_overlaps if unchanged_after_repair else _extract_overlaps_aligned(final_input_data)
+        if is_large_graph:
+            final_z_budget = min(cfg.final_z_budget, 1.0)
+            final_z_iters = min(cfg.final_z_iters, 2500)
+        elif is_medium_graph:
+            final_z_budget = min(cfg.final_z_budget, 0.7)
+            final_z_iters = min(cfg.final_z_iters, 4500)
+        else:
+            final_z_budget = cfg.final_z_budget
+            final_z_iters = cfg.final_z_iters
+        final_z_cfg = LayerConfig(
             method="anneal",
             objective="hybrid",
             alpha=0.25,
             gamma=0.25,
             z_align=True,
             proj_mode="4dir",
-            proj_weight=inter_z_proj_weight,
+            proj_weight=1.0,
             penetration_mode="inclusive",
-            seed=cfg_eff.seed,
-            max_iterations=cfg_eff.inter_z_iters,
-            time_budget=cfg_eff.inter_z_budget,
+            seed=cfg.seed,
+            max_iterations=final_z_iters,
+            time_budget=final_z_budget,
         )
-        tz0 = time.perf_counter()
-        if is_large_graph and prev_layers_ref is not None:
-            warm_res = _run_z_warm_start_candidate(cand_data, ov, prev_layers_ref, z_cfg, native_lib)
-            if warm_res is not None:
-                z_out, z_rep = warm_res
-                cand_layers = np.array([int(e["layer"]) for e in z_out["hyperedges"]], dtype=np.int64)
-                z_source = "warm_start"
-            else:
-                z_out, cand_layers, z_rep, z_source = _solve_z_with_warm_start(
-                    cand_data, ov, prev_layers_ref, z_cfg, native_lib,
-                )
-        else:
-            z_out, cand_layers, z_rep, z_source = _solve_z_with_warm_start(
-                cand_data, ov, prev_layers_ref, z_cfg, native_lib,
-            )
-        z_elapsed = time.perf_counter() - tz0
-
-        sm = z_rep["metrics"]
-        esets = [set(e["nodes"]) for e in cand_data["hyperedges"]]
-        ov0 = sum(1 for a, b in ov if len(esets[a] & esets[b]) == 0)
-        cand_fi = compute_false_inclusions(cand_data)
-        disp_mean = float(np.mean(np.linalg.norm(cand_xy_norm - xy0_norm, axis=1)))
+        _ACTIVE_INTERMEDIATE_Z = False
+        tz_final = time.perf_counter()
         if is_large_graph:
-            # Vectorized regularity + validity check avoids O(m) Python Polygon/PolygonProblem loops.
-            regs = []
-            for fi in face_indices:
-                r, _ = _face_reg_area(cand_xy_norm[cand_mem[fi]])
-                regs.append(r)
-            mean_reg = float(np.mean(regs)) if regs else 1.0
-            mean_hd = 0.0
-            concave_cnt = 0
-            ctol_cand = compute_coord_tolerance(cand_data)
-            atol_cand = compute_area_tolerance(cand_data)
-            geom_ok = _all_faces_valid_fast(
-                cand_xy, cand_mem, face_indices, min_area=atol_cand, coord_tol=ctol_cand,
-            )
-            same_layer_ok = all(int(cand_layers[a]) != int(cand_layers[b]) for a, b in ov)
-            valid_ok = geom_ok and same_layer_ok
-        else:
-            cand_prob = PolygonProblem(cand_data)
-            cand_shape = measure(cand_prob, cand_prob.initial, reorder=False)
-            mean_reg = float(cand_shape["mean_regularity_ratio"])
-            mean_hd = float(cand_shape["mean_hull_deficit"])
-            concave_cnt = int(cand_shape["concave_faces"])
-            verif = verify_same_layer_zero_overlaps(z_out)
-            valid_ok = (
-                (verif["invalid_faces"] == 0)
-                and (verif["degenerate_faces"] == 0)
-                and (verif["same_layer_overlap_violations"] == 0)
-            )
-        score = _compute_cycle_score(
-            z_metrics=sm,
-            ov0=ov0,
-            mean_reg=mean_reg,
-            mean_hull_deficit=mean_hd,
-            fi_cov=cand_fi["covers"],
-            disp_mean=disp_mean,
-            mu=cfg_eff.mu,
-        )
-        return {
-            "layers": cand_layers,
-            "overlaps": ov,
-            "z_source": z_source,
-            "z_elapsed": z_elapsed,
-            "z_metrics": sm,
-            "ov_total": len(ov),
-            "ov_0shared": ov0,
-            "mean_reg": mean_reg,
-            "mean_hull_deficit": mean_hd,
-            "concave_faces": concave_cnt,
-            "fi_covers": cand_fi["covers"],
-            "disp_mean_norm": disp_mean,
-            "cycle_score": score,
-            "valid_ok": valid_ok,
-        }
-
-    # Cycle 0: unconditionally evaluate and anchor incumbent
-    outer_history: list[dict] = []
-    c0 = _evaluate_candidate(xy_norm, members, prev_layers_ref=None)
-    z_opt_total += c0["z_elapsed"]
-
-    best_xy_norm = xy_norm.copy()
-    best_members = [m.copy() for m in members]
-    best_layers = c0["layers"].copy()
-    best_overlaps = c0["overlaps"]
-    best_score = c0["cycle_score"]
-
-    outer_history.append({
-        "cycle": 0,
-        "stage": "cycle0_init",
-        "accepted": True,
-        "z_source": c0["z_source"],
-        "K": int(c0["z_metrics"]["used_layer_count"]),
-        "B": float(c0["z_metrics"]["pillar_length"]),
-        "P": int(c0["z_metrics"].get("pillar_penetration_count", 0)),
-        "FP4": float(c0["z_metrics"].get("proj35_4dir_mean_fp", c0["z_metrics"].get("proj35_penalty", 0.0))),
-        "ov_total": c0["ov_total"],
-        "ov_0shared": c0["ov_0shared"],
-        "mean_reg": c0["mean_reg"],
-        "mean_hull_deficit": c0["mean_hull_deficit"],
-        "concave_faces": c0["concave_faces"],
-        "fi_covers": c0["fi_covers"],
-        "disp_mean_norm": c0["disp_mean_norm"],
-        "cycle_score": c0["cycle_score"],
-    })
-
-    xy_backends_seen: list[str] = []
-    step_mult = 1.0
-    for cycle in range(1, cfg_eff.outer_cycles + 1):
-        node_z_span = _compute_node_z_spans(prob_in.n, best_members, best_layers)
-        tx0 = time.perf_counter()
-        xy_info: dict = {}
-        if _xy_proposal_fn is not None:
-            cand_xy_norm, cand_mem = _xy_proposal_fn(
-                cycle=cycle,
-                xy_norm=best_xy_norm.copy(),
-                members=[m.copy() for m in best_members],
-                layers=best_layers.copy(),
-            )
-            xy_info = {"backend": "proposal_fn"}
-        else:
-            cand_xy_norm, cand_mem, xy_info = optimize_xy_coopt_25d(
-                xy_norm=best_xy_norm,
-                xy0_norm=xy0_norm,
-                members=best_members,
-                face_indices=face_indices,
-                edge2_indices=edge2_indices,
-                min_face_areas=min_face_areas,
-                edge2_target_len=edge2_target_len,
-                layers=best_layers,
-                node_z_span=node_z_span,
-                cfg=cfg_eff,
-                med_edge_ref=med_edge_norm,
-                rms_ref=rms_ref,
-                d_min_norm=d_min_norm,
-                cycle_idx=cycle - 1,
-                step_multiplier=step_mult,
-                optimizer_mode=eff_optimizer,
-                enable_2opt=True,
-                final_repair=True,
-                time_budget=xy_cycle_budget,
-                backend=eff_backend,
-                library_path=coopt_library,
-                auto_build=True,
-            )
-        xy_opt_total += time.perf_counter() - tx0
-        if xy_info.get("backend"):
-            xy_backends_seen.append(str(xy_info["backend"]))
-
-        ev = _evaluate_candidate(cand_xy_norm, cand_mem, prev_layers_ref=best_layers)
-        z_opt_total += ev["z_elapsed"]
-
-        # Strict monotonic acceptance: only update incumbent on genuine improvement + valid geometry
-        accepted = ev["valid_ok"] and (ev["cycle_score"] < best_score - 1e-9)
-        if accepted:
-            best_score = ev["cycle_score"]
-            best_xy_norm = cand_xy_norm.copy()
-            best_members = [m.copy() for m in cand_mem]
-            best_layers = ev["layers"].copy()
-            best_overlaps = ev["overlaps"]
-            step_mult = min(1.0, step_mult * 1.05)
-        else:
-            step_mult *= 0.5
-
-        outer_history.append({
-            "cycle": cycle,
-            "stage": "after_xy_z",
-            "accepted": bool(accepted),
-            "z_source": ev["z_source"],
-            "xy_backend": xy_info.get("backend"),
-            "xy_steps": xy_info.get("steps_completed"),
-            "xy_energy_before": xy_info.get("energy_before"),
-            "xy_energy_after": xy_info.get("energy_after"),
-            "K": int(ev["z_metrics"]["used_layer_count"]),
-            "B": float(ev["z_metrics"]["pillar_length"]),
-            "P": int(ev["z_metrics"].get("pillar_penetration_count", 0)),
-            "FP4": float(ev["z_metrics"].get("proj35_4dir_mean_fp", ev["z_metrics"].get("proj35_penalty", 0.0))),
-            "ov_total": ev["ov_total"],
-            "ov_0shared": ev["ov_0shared"],
-            "mean_reg": ev["mean_reg"],
-            "mean_hull_deficit": ev["mean_hull_deficit"],
-            "concave_faces": ev["concave_faces"],
-            "fi_covers": ev["fi_covers"],
-            "disp_mean_norm": ev["disp_mean_norm"],
-            "cycle_score": ev["cycle_score"],
-            "incumbent_score": best_score,
-        })
-
-    if _all_faces_valid_fast(best_xy_norm, best_members, face_indices, min_area=1e-12, coord_tol=1e-12):
-        repaired_xy_norm, repaired_members = best_xy_norm, best_members
-        unchanged_after_repair = True
-    else:
-        repaired_xy_norm, repaired_members = _repair_any_invalid_faces(
-            best_xy_norm, best_members, face_indices, d_min=d_min_norm
-        )
-        unchanged_after_repair = (
-            np.allclose(repaired_xy_norm, best_xy_norm, atol=1e-12)
-            and all(np.array_equal(a, b) for a, b in zip(repaired_members, best_members))
-        )
-    best_xy_norm, best_members = repaired_xy_norm, repaired_members
-    final_xy = scale_center + scale_span * best_xy_norm
-    final_input_data = _build_data_from_xy(input_data, final_xy, best_members)
-    raw_stripped = {k: v for k, v in raw_data.items() if k != "overlaps"}
-    raw_stripped["hyperedges"] = [{k: v for k, v in e.items() if k != "layer"} for e in raw_data["hyperedges"]]
-    assert_preserved(raw_stripped, final_input_data)
-
-    # Final exact Z-step (warm-start from best_layers vs fresh, proj_weight=1.0)
-    final_ov = best_overlaps if unchanged_after_repair else (extract_overlaps_strtree(final_input_data) or ())
-    final_z_budget = min(cfg.final_z_budget, 2.0) if is_large_graph else cfg.final_z_budget
-    final_z_iters = min(cfg.final_z_iters, 5000) if is_large_graph else cfg.final_z_iters
-    final_z_cfg = LayerConfig(
-        method="anneal",
-        objective="hybrid",
-        alpha=0.25,
-        gamma=0.25,
-        z_align=True,
-        proj_mode="4dir",
-        proj_weight=1.0,
-        penetration_mode="inclusive",
-        seed=cfg.seed,
-        max_iterations=final_z_iters,
-        time_budget=final_z_budget,
-    )
-    tz_final = time.perf_counter()
-    if is_large_graph:
-        warm_final = _run_z_warm_start_candidate(final_input_data, final_ov, best_layers, final_z_cfg, native_lib)
-        if warm_final is not None:
-            final_layout, final_z_report = warm_final
-            final_z_source = "warm_start"
+            warm_final = _run_z_warm_start_candidate(final_input_data, final_ov, best_layers, final_z_cfg, native_lib)
+            if warm_final is not None:
+                final_layout, final_z_report = warm_final
+                final_z_source = "warm_start"
+            else:
+                final_layout, _, final_z_report, final_z_source = _solve_z_with_warm_start(
+                    final_input_data, final_ov, best_layers, final_z_cfg, native_lib,
+                )
         else:
             final_layout, _, final_z_report, final_z_source = _solve_z_with_warm_start(
                 final_input_data, final_ov, best_layers, final_z_cfg, native_lib,
             )
-    else:
-        final_layout, _, final_z_report, final_z_source = _solve_z_with_warm_start(
-            final_input_data, final_ov, best_layers, final_z_cfg, native_lib,
-        )
-    final_z_seconds = time.perf_counter() - tz_final
-    solve_seconds = time.perf_counter() - t_start
+        final_z_seconds = time.perf_counter() - tz_final
+        solve_seconds = time.perf_counter() - t_start
+    finally:
+        _ACTIVE_TOPO_CACHE = prev_topo_cache
+        _ACTIVE_LAST_PIF = prev_last_pif
+        _ACTIVE_INTERMEDIATE_Z = prev_inter_z
 
     t_eval = time.perf_counter()
     eval_summary = evaluate_25d_layout(

@@ -406,6 +406,18 @@ def _spectral_embed_weighted(
     return coords
 
 
+_UNIT_TPL_CACHE: dict[int, np.ndarray] = {}
+
+
+def _get_unit_template(k: int) -> np.ndarray:
+    tpl = _UNIT_TPL_CACHE.get(k)
+    if tpl is None:
+        ang = np.linspace(0.0, 2.0 * math.pi, k, endpoint=False)
+        tpl = np.column_stack((np.cos(ang), np.sin(ang)))
+        _UNIT_TPL_CACHE[k] = tpl
+    return tpl
+
+
 def _sorted_shared_face_keys(faces: list[np.ndarray], n_nodes: int) -> np.ndarray:
     """Return sorted unique int64 keys `fi * m + fj` (fi < fj) for faces sharing >=1 vertex."""
     m_faces = len(faces)
@@ -413,34 +425,56 @@ def _sorted_shared_face_keys(faces: list[np.ndarray], n_nodes: int) -> np.ndarra
         return np.zeros(0, dtype=np.int64)
     v2f: list[list[int]] = [[] for _ in range(n_nodes)]
     for fi, f in enumerate(faces):
-        for v in f:
-            v2f[int(v)].append(fi)
-    keys_parts: list[np.ndarray] = []
+        for v in f.tolist():
+            v2f[v].append(fi)
+    m_int = int(m_faces)
+    small_keys: list[int] = []
+    large_parts: list[np.ndarray] = []
     m64 = np.int64(m_faces)
     for flist in v2f:
         k = len(flist)
         if k < 2:
             continue
-        arr = np.asarray(flist, dtype=np.int64)
-        ii, jj = np.triu_indices(k, k=1)
-        a = arr[ii]
-        b = arr[jj]
-        lo = np.minimum(a, b)
-        hi = np.maximum(a, b)
-        keys_parts.append(lo * m64 + hi)
-    if not keys_parts:
+        if k <= 12:
+            for i in range(k):
+                a = flist[i]
+                for j in range(i + 1, k):
+                    b = flist[j]
+                    small_keys.append((a * m_int + b) if a < b else (b * m_int + a))
+        else:
+            arr = np.asarray(flist, dtype=np.int64)
+            ii, jj = np.triu_indices(k, k=1)
+            a = arr[ii]
+            b = arr[jj]
+            lo = np.minimum(a, b)
+            hi = np.maximum(a, b)
+            large_parts.append(lo * m64 + hi)
+    if small_keys:
+        large_parts.append(np.asarray(small_keys, dtype=np.int64))
+    if not large_parts:
         return np.zeros(0, dtype=np.int64)
-    return np.unique(np.concatenate(keys_parts))
+    if len(large_parts) == 1:
+        return np.unique(large_parts[0])
+    return np.unique(np.concatenate(large_parts))
 
 
 def _fast_radial_order(faces: list[np.ndarray], pos: np.ndarray) -> list[np.ndarray]:
     """Fast angle-around-centroid ordering for refinement iterations (exact starrize runs at end)."""
     out: list[np.ndarray] = []
+    px = pos[:, 0]
+    py = pos[:, 1]
     for f in faces:
-        pts = pos[f]
-        c = pts.mean(axis=0)
-        delta = pts - c
-        ang = np.arctan2(delta[:, 1], delta[:, 0])
+        k = len(f)
+        if k == 3:
+            i0, i1, i2 = int(f[0]), int(f[1]), int(f[2])
+            sa2 = (px[i1] - px[i0]) * (py[i2] - py[i0]) - (py[i1] - py[i0]) * (px[i2] - px[i0])
+            out.append(f if sa2 >= 0.0 else f[::-1])
+            continue
+        fx = px[f]
+        fy = py[f]
+        cx = float(fx.sum()) / k
+        cy = float(fy.sum()) / k
+        ang = np.arctan2(fy - cy, fx - cx)
         out.append(f[np.argsort(ang, kind="mergesort")])
     return out
 
@@ -467,34 +501,30 @@ def _spatial_untangle_level(
     l0 = 1.0
     if m_faces:
         face_k = np.array([len(f) for f in faces], dtype=float)
-        face_w = np.array([float(np.sum(node_weights[f])) for f in faces], dtype=float)
+        ordered_faces = _fast_radial_order(faces, pos)
+        face_pt_edge = np.repeat(np.arange(m_faces, dtype=np.intp), face_k.astype(np.intp))
+        face_pt_vert = np.concatenate(ordered_faces).astype(np.intp, copy=False)
+        face_w = np.bincount(face_pt_edge, weights=node_weights[face_pt_vert], minlength=m_faces)
         # Compact bounded target radius prevents span inflation and leaves room between 0-shared faces
         target_r = np.minimum(2.0, 0.36 + 0.14 * np.sqrt(np.maximum(face_w, 3.0)))
-        ordered_faces = _fast_radial_order(faces, pos)
-        face_pt_edge = np.concatenate([np.full(len(f), i, dtype=int) for i, f in enumerate(ordered_faces)])
-        face_pt_vert = np.concatenate(ordered_faces)
-        tpls = []
-        for f in ordered_faces:
-            ang = np.linspace(0.0, 2.0 * math.pi, len(f), endpoint=False)
-            tpls.append(np.stack([np.cos(ang), np.sin(ang)], axis=1))
-        face_tpl = np.vstack(tpls)
+        face_tpl = np.vstack([_get_unit_template(len(f)) for f in ordered_faces])
         face_k_scale = 1.0 / np.maximum(np.sqrt(face_k / 3.0), 1.0)
         shared_keys = _sorted_shared_face_keys(faces, n)
     else:
         face_k = np.zeros(0, dtype=float)
         target_r = np.zeros(0, dtype=float)
-        face_pt_edge = np.zeros(0, dtype=int)
-        face_pt_vert = np.zeros(0, dtype=int)
+        face_pt_edge = np.zeros(0, dtype=np.intp)
+        face_pt_vert = np.zeros(0, dtype=np.intp)
         face_tpl = np.zeros((0, 2), dtype=float)
         face_k_scale = np.zeros(0, dtype=float)
         shared_keys = np.zeros(0, dtype=np.int64)
 
     if edges2:
-        e2_u = np.array([int(e[0]) for e in edges2], dtype=int)
-        e2_v = np.array([int(e[1]) for e in edges2], dtype=int)
+        e2_u = np.array([int(e[0]) for e in edges2], dtype=np.intp)
+        e2_v = np.array([int(e[1]) for e in edges2], dtype=np.intp)
     else:
-        e2_u = np.zeros(0, dtype=int)
-        e2_v = np.zeros(0, dtype=int)
+        e2_u = np.zeros(0, dtype=np.intp)
+        e2_v = np.zeros(0, dtype=np.intp)
 
     vel = np.zeros_like(pos)
     r_ref = float(np.percentile(target_r, 92)) if m_faces else 1.0
@@ -502,46 +532,44 @@ def _spatial_untangle_level(
     m64 = np.int64(max(m_faces, 1))
     cached_disjoint = np.zeros((0, 2), dtype=int)
     cached_vpairs = np.zeros((0, 2), dtype=int)
+    kd_refresh = 4 if m_faces > 300 else 2
+    tpl_x = face_tpl[:, 0] if m_faces else np.zeros(0, dtype=float)
+    tpl_y = face_tpl[:, 1] if m_faces else np.zeros(0, dtype=float)
+    wf_pt = (1.05 * face_k_scale)[face_pt_edge] if m_faces else np.zeros(0, dtype=float)
 
     for it in range(n_iters):
         if m_faces and n_iters >= 6 and it == (n_iters // 2):
             ordered_faces = _fast_radial_order(ordered_faces, pos)
-            face_pt_vert = np.concatenate(ordered_faces)
+            face_pt_vert = np.concatenate(ordered_faces).astype(np.intp, copy=False)
 
-        force = np.zeros_like(pos)
+        fx_tot = np.zeros(n, dtype=float)
+        fy_tot = np.zeros(n, dtype=float)
 
         if m_faces > 0:
-            P = pos[face_pt_vert]
-            cx = np.bincount(face_pt_edge, weights=P[:, 0], minlength=m_faces) / face_k
-            cy = np.bincount(face_pt_edge, weights=P[:, 1], minlength=m_faces) / face_k
-            centers = np.column_stack((cx, cy))
-            rel = P - centers[face_pt_edge]
+            px_pt = pos[face_pt_vert, 0]
+            py_pt = pos[face_pt_vert, 1]
+            cx = np.bincount(face_pt_edge, weights=px_pt, minlength=m_faces) / face_k
+            cy = np.bincount(face_pt_edge, weights=py_pt, minlength=m_faces) / face_k
+            rel_x = px_pt - cx[face_pt_edge]
+            rel_y = py_pt - cy[face_pt_edge]
 
-            a_rot = np.bincount(
-                face_pt_edge,
-                weights=face_tpl[:, 0] * rel[:, 0] + face_tpl[:, 1] * rel[:, 1],
-                minlength=m_faces,
-            )
-            b_rot = np.bincount(
-                face_pt_edge,
-                weights=face_tpl[:, 0] * rel[:, 1] - face_tpl[:, 1] * rel[:, 0],
-                minlength=m_faces,
-            )
+            a_rot = np.bincount(face_pt_edge, weights=tpl_x * rel_x + tpl_y * rel_y, minlength=m_faces)
+            b_rot = np.bincount(face_pt_edge, weights=tpl_x * rel_y - tpl_y * rel_x, minlength=m_faces)
             theta = np.arctan2(b_rot, a_rot)
             r_fit = np.hypot(a_rot, b_rot) / face_k
             r_use = 0.58 * target_r + 0.42 * np.clip(r_fit, 0.55 * target_r, 1.30 * target_r)
             ct = np.cos(theta)[face_pt_edge]
             st = np.sin(theta)[face_pt_edge]
-            rot_x = ct * face_tpl[:, 0] - st * face_tpl[:, 1]
-            rot_y = st * face_tpl[:, 0] + ct * face_tpl[:, 1]
+            rot_x = ct * tpl_x - st * tpl_y
+            rot_y = st * tpl_x + ct * tpl_y
             r_pt = r_use[face_pt_edge]
-            wf = (1.05 * face_k_scale)[face_pt_edge]
-            np.add.at(force[:, 0], face_pt_vert, wf * (r_pt * rot_x - rel[:, 0]))
-            np.add.at(force[:, 1], face_pt_vert, wf * (r_pt * rot_y - rel[:, 1]))
+            fx_tot += np.bincount(face_pt_vert, weights=wf_pt * (r_pt * rot_x - rel_x), minlength=n)
+            fy_tot += np.bincount(face_pt_vert, weights=wf_pt * (r_pt * rot_y - rel_y), minlength=n)
 
-            # Fully vectorized O(m log m) `0-shared` face repulsion via cKDTree (refreshed every 2 steps)
+            # Fully vectorized O(m log m) `0-shared` face repulsion via cKDTree
             if m_faces >= 2:
-                if it % 2 == 0:
+                if it % kd_refresh == 0:
+                    centers = np.column_stack((cx, cy))
                     pair_arr = cKDTree(centers).query_pairs(r=query_r, output_type="ndarray")
                     if len(pair_arr) > 0:
                         if len(shared_keys) > 0:
@@ -559,8 +587,8 @@ def _spatial_untangle_level(
                 if len(cached_disjoint) > 0:
                     fi = cached_disjoint[:, 0]
                     fj = cached_disjoint[:, 1]
-                    dx = centers[fi, 0] - centers[fj, 0]
-                    dy = centers[fi, 1] - centers[fj, 1]
+                    dx = cx[fi] - cx[fj]
+                    dy = cy[fi] - cy[fj]
                     d2 = dx * dx + dy * dy
                     dist = np.sqrt(d2 + 1e-8)
                     min_sep = 1.32 * (target_r[fi] + target_r[fj])
@@ -579,50 +607,64 @@ def _spatial_untangle_level(
                         denom = face_k[fi] + face_k[fj]
                         wi = face_k[fj] / denom
                         wj = face_k[fi] / denom
-                        f_force = np.zeros((m_faces, 2), dtype=float)
-                        np.add.at(f_force[:, 0], fi, wi * mag * dx)
-                        np.add.at(f_force[:, 1], fi, wi * mag * dy)
-                        np.add.at(f_force[:, 0], fj, -wj * mag * dx)
-                        np.add.at(f_force[:, 1], fj, -wj * mag * dy)
-                        fnorm = np.hypot(f_force[:, 0], f_force[:, 1])
+                        ffx = (
+                            np.bincount(fi, weights=wi * mag * dx, minlength=m_faces)
+                            - np.bincount(fj, weights=wj * mag * dx, minlength=m_faces)
+                        )
+                        ffy = (
+                            np.bincount(fi, weights=wi * mag * dy, minlength=m_faces)
+                            - np.bincount(fj, weights=wj * mag * dy, minlength=m_faces)
+                        )
+                        fnorm = np.hypot(ffx, ffy)
                         fcap = np.where(fnorm > 4.5, 4.5 / np.maximum(fnorm, 1e-12), 1.0)
-                        f_force *= fcap[:, None]
-                        np.add.at(force, face_pt_vert, f_force[face_pt_edge])
+                        ffx *= fcap
+                        ffy *= fcap
+                        fx_tot += np.bincount(face_pt_vert, weights=ffx[face_pt_edge], minlength=n)
+                        fy_tot += np.bincount(face_pt_vert, weights=ffy[face_pt_edge], minlength=n)
 
         if len(e2_u) > 0:
-            d2 = pos[e2_v] - pos[e2_u]
-            dist2 = np.linalg.norm(d2, axis=1)
-            safe_d2 = np.maximum(dist2, 1e-9)
-            f2 = (0.30 * (dist2 - 1.15 * l0) / safe_d2)[:, None] * d2
-            np.add.at(force, e2_u, f2)
-            np.add.at(force, e2_v, -f2)
+            dx2 = pos[e2_v, 0] - pos[e2_u, 0]
+            dy2 = pos[e2_v, 1] - pos[e2_u, 1]
+            dist2 = np.hypot(dx2, dy2)
+            fac2 = 0.30 * (dist2 - 1.15 * l0) / np.maximum(dist2, 1e-9)
+            f2x = fac2 * dx2
+            f2y = fac2 * dy2
+            fx_tot += np.bincount(e2_u, weights=f2x, minlength=n) - np.bincount(e2_v, weights=f2x, minlength=n)
+            fy_tot += np.bincount(e2_u, weights=f2y, minlength=n) - np.bincount(e2_v, weights=f2y, minlength=n)
 
-        # Short-range vertex-vertex repulsion (refreshed every 2 steps)
-        if it % 2 == 0:
+        # Short-range vertex-vertex repulsion
+        if it % kd_refresh == 0:
             cached_vpairs = cKDTree(pos).query_pairs(r=0.52 * l0, output_type="ndarray")
         if len(cached_vpairs) > 0:
             ua = cached_vpairs[:, 0]
             ub = cached_vpairs[:, 1]
-            diff = pos[ub] - pos[ua]
-            dist = np.linalg.norm(diff, axis=1)
+            diff_x = pos[ub, 0] - pos[ua, 0]
+            diff_y = pos[ub, 1] - pos[ua, 1]
+            dist = np.hypot(diff_x, diff_y)
             safe_d = np.where(dist > 1e-9, dist, 1.0)
-            ux = np.where(dist > 1e-9, diff[:, 0] / safe_d, np.cos((ua * 521 + ub * 991 + seed * 37) * 0.0017))
-            uy = np.where(dist > 1e-9, diff[:, 1] / safe_d, np.sin((ua * 521 + ub * 991 + seed * 37) * 0.0017))
+            ux = np.where(dist > 1e-9, diff_x / safe_d, np.cos((ua * 521 + ub * 991 + seed * 37) * 0.0017))
+            uy = np.where(dist > 1e-9, diff_y / safe_d, np.sin((ua * 521 + ub * 991 + seed * 37) * 0.0017))
             push = 0.50 * np.maximum(0.0, 0.52 * l0 - dist)
-            fv = np.stack([ux * push, uy * push], axis=1)
-            np.add.at(force, ua, -fv)
-            np.add.at(force, ub, fv)
+            fvx = ux * push
+            fvy = uy * push
+            fx_tot += np.bincount(ub, weights=fvx, minlength=n) - np.bincount(ua, weights=fvx, minlength=n)
+            fy_tot += np.bincount(ub, weights=fvy, minlength=n) - np.bincount(ua, weights=fvy, minlength=n)
 
         # Very gentle centering gravity to prevent meaningless span drift without squeezing
-        force -= 0.002 * (pos - np.mean(pos, axis=0))
+        mx = float(pos[:, 0].sum()) / n
+        my = float(pos[:, 1].sum()) / n
+        fx_tot -= 0.002 * (pos[:, 0] - mx)
+        fy_tot -= 0.002 * (pos[:, 1] - my)
 
         progress = it / max(1, n_iters - 1)
         lr = 0.36 * (1.0 - 0.62 * progress)
         max_step = (1.05 * l0) * (1.0 - 0.58 * progress)
-        vel = 0.42 * vel + lr * force
-        norms = np.linalg.norm(vel, axis=1)
+        vel[:, 0] = 0.42 * vel[:, 0] + lr * fx_tot
+        vel[:, 1] = 0.42 * vel[:, 1] + lr * fy_tot
+        norms = np.hypot(vel[:, 0], vel[:, 1])
         scale = np.where(norms > max_step, max_step / np.maximum(norms, 1e-12), 1.0)
-        pos += vel * scale[:, None]
+        pos[:, 0] += vel[:, 0] * scale
+        pos[:, 1] += vel[:, 1] * scale
 
     return pos
 
@@ -640,66 +682,86 @@ def _uncoarsen_step(
 
     # Compute fine vertex -> incident edges for directional split / twin radial outward vector
     inc: list[list[int]] = [[] for _ in range(fine_n)]
+    n_fe = len(fine_edges)
+    fe_lens = np.array([len(e) for e in fine_edges], dtype=np.intp)
     for ei, e in enumerate(fine_edges):
-        for u in e:
-            inc[int(u)].append(ei)
+        for u in e.tolist():
+            inc[u].append(ei)
 
-    edge_centers = np.zeros((len(fine_edges), 2), dtype=float)
-    for ei, e in enumerate(fine_edges):
-        if len(e) > 0:
-            c_idx = level.fine_to_coarse[e]
-            edge_centers[ei] = np.mean(coarse_xy[c_idx], axis=0)
+    edge_centers = np.zeros((n_fe, 2), dtype=float)
+    if n_fe > 0 and int(fe_lens.sum()) > 0:
+        flat_e = np.repeat(np.arange(n_fe, dtype=np.intp), fe_lens)
+        flat_u = np.concatenate(fine_edges).astype(np.intp, copy=False)
+        flat_c = level.fine_to_coarse[flat_u]
+        safe_l = np.maximum(fe_lens.astype(float), 1.0)
+        edge_centers[:, 0] = np.bincount(flat_e, weights=coarse_xy[flat_c, 0], minlength=n_fe) / safe_l
+        edge_centers[:, 1] = np.bincount(flat_e, weights=coarse_xy[flat_c, 1], minlength=n_fe) / safe_l
 
-    comp_center = np.mean(coarse_xy, axis=0) if len(coarse_xy) else np.zeros(2, dtype=float)
+    comp_center = coarse_xy.sum(axis=0) / len(coarse_xy) if len(coarse_xy) else np.zeros(2, dtype=float)
     pendant_set = {u for u, _, _ in level.pendant_attachments}
 
     # 1. Expand non-pendant members of each coarse vertex
+    ec_x = edge_centers[:, 0]
+    ec_y = edge_centers[:, 1]
     for cid, fine_members in enumerate(level.coarse_to_fine):
-        base = coarse_xy[cid]
+        bx = float(coarse_xy[cid, 0])
+        by = float(coarse_xy[cid, 1])
         core_members = [u for u in fine_members if u not in pendant_set]
         if not core_members:
             core_members = list(fine_members)
         k = len(core_members)
         if k == 1:
-            fine_xy[core_members[0]] = base
+            fine_xy[core_members[0], 0] = bx
+            fine_xy[core_members[0], 1] = by
             continue
 
         if k == 2:
             u, v = core_members[0], core_members[1]
             eu = set(inc[u])
             ev = set(inc[v])
-            only_u = list(eu - ev)
-            only_v = list(ev - eu)
-            dvec = np.zeros(2, dtype=float)
+            only_u = eu - ev
+            only_v = ev - eu
+            dx = 0.0
+            dy = 0.0
             if only_u:
-                dvec += np.mean(edge_centers[only_u], axis=0) - base
+                inv_ou = 1.0 / len(only_u)
+                dx += sum(float(ec_x[e_i]) for e_i in only_u) * inv_ou - bx
+                dy += sum(float(ec_y[e_i]) for e_i in only_u) * inv_ou - by
             if only_v:
-                dvec -= np.mean(edge_centers[only_v], axis=0) - base
-            norm = float(math.hypot(dvec[0], dvec[1]))
+                inv_ov = 1.0 / len(only_v)
+                dx -= sum(float(ec_x[e_i]) for e_i in only_v) * inv_ov - bx
+                dy -= sum(float(ec_y[e_i]) for e_i in only_v) * inv_ov - by
+            norm = math.hypot(dx, dy)
             if norm < 1e-8:
                 ang = ((u * 2654435761 + v * 2246822519 + seed * 101) % 3600) * (2.0 * math.pi / 3600.0)
-                dvec = np.array([math.cos(ang), math.sin(ang)], dtype=float)
+                dx, dy = math.cos(ang), math.sin(ang)
             else:
-                dvec /= norm
+                dx /= norm
+                dy /= norm
             delta = 0.22
-            fine_xy[u] = base + delta * dvec
-            fine_xy[v] = base - delta * dvec
+            fine_xy[u, 0] = bx + delta * dx
+            fine_xy[u, 1] = by + delta * dy
+            fine_xy[v, 0] = bx - delta * dx
+            fine_xy[v, 1] = by - delta * dy
         else:
             # Structural twin group (k >= 3): fan out on a tight outward arc around `base`
             shared_edges = inc[core_members[0]]
             if shared_edges:
-                avg_ec = np.mean(edge_centers[shared_edges], axis=0)
-                outward = base - avg_ec
+                inv_se = 1.0 / len(shared_edges)
+                ox = bx - sum(float(ec_x[e_i]) for e_i in shared_edges) * inv_se
+                oy = by - sum(float(ec_y[e_i]) for e_i in shared_edges) * inv_se
             else:
-                outward = base - comp_center
-            norm = float(math.hypot(outward[0], outward[1]))
-            base_ang = math.atan2(outward[1], outward[0]) if norm > 1e-8 else (0.71 * cid + 0.19 * seed)
+                ox = bx - float(comp_center[0])
+                oy = by - float(comp_center[1])
+            norm = math.hypot(ox, oy)
+            base_ang = math.atan2(oy, ox) if norm > 1e-8 else (0.71 * cid + 0.19 * seed)
             spread = min(1.4, 0.35 * (k - 1))
             r_arc = min(0.45, 0.16 * math.sqrt(float(k)))
             for j, u in enumerate(core_members):
                 frac = (j / max(1, k - 1)) - 0.5
                 ang = base_ang + frac * spread
-                fine_xy[u] = base + r_arc * np.array([math.cos(ang), math.sin(ang)], dtype=float)
+                fine_xy[u, 0] = bx + r_arc * math.cos(ang)
+                fine_xy[u, 1] = by + r_arc * math.sin(ang)
 
     # 2. Expand pendant vertices into the widest angular sector away from core vertices of their edge
     pendant_groups: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -708,39 +770,45 @@ def _uncoarsen_step(
 
     for (ei, host_c), plist in pendant_groups.items():
         e = fine_edges[ei]
-        core_in_e = [int(v) for v in e if int(v) not in pendant_set]
+        core_in_e = [u for u in e.tolist() if u not in pendant_set]
         if core_in_e:
-            pts_core = fine_xy[core_in_e]
-            c_e = np.mean(pts_core, axis=0)
-            rel = pts_core - c_e
-            angs = sorted(math.atan2(float(y), float(x)) for x, y in rel)
-            rad = max(0.45, min(1.4, float(np.mean(np.linalg.norm(rel, axis=1))) + 0.25))
-            if len(angs) >= 2:
-                # Find widest angular gap in core vertices of `e`
+            nc_e = len(core_in_e)
+            cx_e = sum(float(fine_xy[u, 0]) for u in core_in_e) / nc_e
+            cy_e = sum(float(fine_xy[u, 1]) for u in core_in_e) / nc_e
+            angs = sorted(math.atan2(float(fine_xy[u, 1]) - cy_e, float(fine_xy[u, 0]) - cx_e) for u in core_in_e)
+            mean_r = sum(math.hypot(float(fine_xy[u, 0]) - cx_e, float(fine_xy[u, 1]) - cy_e) for u in core_in_e) / nc_e
+            rad = max(0.45, min(1.4, mean_r + 0.25))
+            if nc_e >= 2:
                 best_gap = -1.0
                 best_mid = 0.0
-                for idx in range(len(angs)):
+                for idx in range(nc_e):
                     a0 = angs[idx]
-                    a1 = angs[(idx + 1) % len(angs)]
+                    a1 = angs[(idx + 1) % nc_e]
                     gap = (a1 - a0) % (2.0 * math.pi)
                     if gap > best_gap:
                         best_gap = gap
                         best_mid = a0 + 0.5 * gap
                 span_arc = min(best_gap * 0.72, 0.42 * len(plist))
             else:
-                out = fine_xy[core_in_e[0]] - comp_center
-                best_mid = math.atan2(float(out[1]), float(out[0])) + math.pi if math.hypot(out[0], out[1]) > 1e-8 else 0.0
+                ox = float(fine_xy[core_in_e[0], 0]) - float(comp_center[0])
+                oy = float(fine_xy[core_in_e[0], 1]) - float(comp_center[1])
+                best_mid = math.atan2(oy, ox) + math.pi if math.hypot(ox, oy) > 1e-8 else 0.0
                 span_arc = min(1.6, 0.42 * len(plist))
+            np_l = len(plist)
             for j, u in enumerate(plist):
-                frac = 0.0 if len(plist) == 1 else (j / float(len(plist) - 1)) - 0.5
+                frac = 0.0 if np_l == 1 else (j / float(np_l - 1)) - 0.5
                 ang = best_mid + frac * span_arc
-                fine_xy[u] = c_e + rad * np.array([math.cos(ang), math.sin(ang)], dtype=float)
+                fine_xy[u, 0] = cx_e + rad * math.cos(ang)
+                fine_xy[u, 1] = cy_e + rad * math.sin(ang)
         else:
-            base = coarse_xy[host_c]
-            rad = min(1.2, 0.45 + 0.1 * len(plist))
+            bx = float(coarse_xy[host_c, 0])
+            by = float(coarse_xy[host_c, 1])
+            np_l = len(plist)
+            rad = min(1.2, 0.45 + 0.1 * np_l)
             for j, u in enumerate(plist):
-                ang = 2.0 * math.pi * (j / float(max(1, len(plist))))
-                fine_xy[u] = base + rad * np.array([math.cos(ang), math.sin(ang)], dtype=float)
+                ang = 2.0 * math.pi * (j / float(max(1, np_l)))
+                fine_xy[u, 0] = bx + rad * math.cos(ang)
+                fine_xy[u, 1] = by + rad * math.sin(ang)
 
     return fine_xy
 
@@ -840,17 +908,28 @@ def _is_valid_simple_face(pts: np.ndarray, min_area: float, *, check_shapely: bo
 
 
 def _safe_starrize(indices: np.ndarray, xy: np.ndarray, min_area: float) -> np.ndarray:
+    k = len(indices)
+    if k == 3:
+        i0, i1, i2 = int(indices[0]), int(indices[1]), int(indices[2])
+        sa = 0.5 * (
+            (float(xy[i1, 0]) - float(xy[i0, 0])) * (float(xy[i2, 1]) - float(xy[i0, 1]))
+            - (float(xy[i1, 1]) - float(xy[i0, 1])) * (float(xy[i2, 0]) - float(xy[i0, 0]))
+        )
+        return indices if sa >= 0.0 else indices[::-1].copy()
+
     pts = xy[indices]
-    c = np.mean(pts, axis=0)
-    delta = pts - c
-    ang = np.arctan2(delta[:, 1], delta[:, 0])
+    cx = float(pts[:, 0].sum()) / k
+    cy = float(pts[:, 1].sum()) / k
+    dx = pts[:, 0] - cx
+    dy = pts[:, 1] - cy
+    ang = np.arctan2(dy, dx)
     cand_fast = indices[np.argsort(ang, kind="mergesort")]
     if _fast_signed_area(xy[cand_fast]) < 0:
         cand_fast = cand_fast[::-1].copy()
     if _is_valid_simple_face(xy[cand_fast], min_area):
         return cand_fast
 
-    order = np.lexsort((indices, np.sum(delta * delta, axis=1), ang))
+    order = np.lexsort((indices, dx * dx + dy * dy, ang))
     cand_lex = indices[order]
     if _fast_signed_area(xy[cand_lex]) < 0:
         cand_lex = cand_lex[::-1].copy()
@@ -1019,7 +1098,7 @@ def _solve_component_multilevel(
 
     # Coarsest-level weighted spectral embedding + `0-shared` pre-separation
     pos = _spectral_embed_weighted(cur_n, cur_nw, cur_edges, cur_ew, seed=seed)
-    coarsest_iters = 70 if cur_n >= 12 else 35
+    coarsest_iters = 52 if cur_n >= 12 else 30
     pos = _spatial_untangle_level(
         pos,
         cur_edges,
@@ -1035,13 +1114,13 @@ def _solve_component_multilevel(
         prev_n = len(pos)
         pos = _uncoarsen_step(pos, lvl, seed=seed)
         if lvl.fine_n > prev_n:
-            mean_pos = np.mean(pos, axis=0)
+            mean_pos = pos.sum(axis=0) / len(pos)
             expand = min(1.45, (lvl.fine_n / max(float(prev_n), 1.0)) ** 0.24)
             pos = mean_pos + (pos - mean_pos) * expand
         if lvl_idx == 0:
-            n_ref_iters = 38 if lvl.fine_n <= 1200 else 28
+            n_ref_iters = 28 if lvl.fine_n <= 1200 else 22
         else:
-            n_ref_iters = 16
+            n_ref_iters = 11
         fine_nw = (
             np.ones(lvl.fine_n, dtype=float)
             if lvl_idx == 0
@@ -1068,14 +1147,46 @@ def _verify_and_score_faces(
     *,
     exact_intersection_area: bool = False,
 ) -> tuple[int, int, float]:
-    """Single-pass validation + 0-shared overlap count via vectorized Shapely STRtree."""
-    import shapely
-
+    """Single-pass validation + 0-shared overlap count via C++17 fast path or Shapely STRtree."""
     lo = xy.min(axis=0)
     hi = xy.max(axis=0)
     span = float(max(hi[0] - lo[0], hi[1] - lo[1])) if len(xy) else 0.0
     if not face_indices:
         return 0, 0, span
+
+    # Fast path using native C++17 overlap extractor when all faces already passed simple validity
+    try:
+        from native.coopt_25d import extract_overlaps_native, is_native_available
+
+        if is_native_available(auto_build=False):
+            invalid_after = 0
+            valid_eids: list[int] = []
+            offsets_l: list[int] = [0]
+            nodes_l: list[np.ndarray] = []
+            for fi in face_indices:
+                m = members[fi]
+                pts = xy[m]
+                if not _is_valid_simple_face(pts, min_area):
+                    invalid_after += 1
+                    continue
+                valid_eids.append(fi)
+                nodes_l.append(m.astype(np.int32, copy=False))
+                offsets_l.append(offsets_l[-1] + len(m))
+            ov0 = 0
+            if len(valid_eids) >= 2:
+                fo = np.asarray(offsets_l, dtype=np.int32)
+                fn = np.concatenate(nodes_l).astype(np.int32, copy=False)
+                fe = np.asarray(valid_eids, dtype=np.int32)
+                tol = 1e-12 if exact_intersection_area else max(1e-12, 1e-12 * span * span)
+                ov = extract_overlaps_native(
+                    xy[:, 0], xy[:, 1], fo, fn, fe, area_tol=tol, auto_build=False,
+                )
+                ov0 = sum(1 for ea, eb in ov if not (face_sets[ea] & face_sets[eb]))
+            return invalid_after, ov0, span
+    except Exception:
+        pass
+
+    import shapely
 
     raw_polys = [Polygon(xy[members[fi]]) for fi in face_indices]
     arr_all = np.asarray(raw_polys, dtype=object)

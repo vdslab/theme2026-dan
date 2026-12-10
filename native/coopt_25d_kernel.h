@@ -174,4 +174,104 @@ extern "C" COOPT_EXPORT std::int32_t coopt_25d_optimize_xy(
     CooptXYOutput* out
 ) noexcept;
 
+// Fast C++17 exact polygon overlap extraction (sweep-and-prune + triangulation + Sutherland-Hodgman).
+// Returns 0 on success, 1 on invalid args, 2 on internal error, 3 if output buffers need resizing
+// (required counts are always written to *out_pair_count and *out_unc_count).
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_extract_overlaps(
+    std::int32_t n_nodes,
+    std::int32_t m_faces,
+    const double* x,
+    const double* y,
+    const std::int32_t* face_offsets,
+    const std::int32_t* face_nodes,
+    const std::int32_t* face_edge_ids,
+    double area_tol,
+    std::int32_t max_pairs,
+    std::int32_t* out_a,
+    std::int32_t* out_b,
+    std::int32_t* out_pair_count,
+    std::int32_t max_unc,
+    std::int32_t* unc_a,
+    std::int32_t* unc_b,
+    std::int32_t* out_unc_count
+) noexcept;
+
+// Fast C++17 4-dir / single oblique projection overlap table builder.
+// proj_mode: 0 = "4dir" (folded width = cap), 1 = "single" (width = 2*cap - 1).
+// Returns 0 on success, 1 on invalid args, 2 on internal error, 3 if buffers need resizing.
+// Uncertain (face_a, face_b, az_idx, dz) entries are emitted for exact Shapely fallback.
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_build_projection_tables(
+    std::int32_t n_nodes,
+    std::int32_t m_faces,
+    const double* x,
+    const double* y,
+    const std::int32_t* face_offsets,
+    const std::int32_t* face_nodes,
+    const std::int32_t* face_edge_ids,
+    std::int32_t cap,
+    std::int32_t proj_mode,
+    double area_eps,
+    std::int32_t max_pairs,
+    std::int32_t* out_proj_a,
+    std::int32_t* out_proj_b,
+    std::int32_t* out_proj_table,
+    std::int32_t* out_pair_count,
+    std::int32_t max_unc,
+    std::int32_t* out_unc_az,
+    std::int32_t* out_unc_fa,
+    std::int32_t* out_unc_fb,
+    std::int32_t* out_unc_dz,
+    std::int32_t* out_unc_count
+) noexcept;
+
+// Build CSR projection adjacency arrays from (proj_a, proj_b) in C++17.
+// Returns 0 on success, 1 on invalid args.
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_build_proj_csr(
+    std::int32_t n_edges,
+    std::int32_t n_pairs,
+    const std::int32_t* proj_a,
+    const std::int32_t* proj_b,
+    std::int32_t* out_offsets,    // length n_edges + 1
+    std::int32_t* out_neighbors,  // length 2 * n_pairs
+    std::int32_t* out_rows,       // length 2 * n_pairs
+    std::int32_t* out_is_left     // length 2 * n_pairs
+) noexcept;
+
+// Fast C++17 false-inclusion + nonmember face incidence N(v) + face areas extractor.
+// Computes:
+//   - out_face_areas[a] for each face a in [0, m_faces)
+//   - strict nonmember pairs (node_idx, face_idx) where point is strictly inside face
+//   - cover-only (boundary) nonmember pairs count
+//   - uncertain (node_idx, face_idx) pairs near boundary or on non-simple faces
+// Returns 0 on success, 1 on invalid args, 2 on internal error, 3 if buffers need resizing.
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_point_in_faces(
+    std::int32_t n_nodes,
+    std::int32_t m_faces,
+    const double* x,
+    const double* y,
+    const std::int32_t* face_offsets,
+    const std::int32_t* face_nodes,
+    double area_tol,
+    double* out_face_areas,
+    std::int32_t max_strict,
+    std::int32_t* out_strict_node,
+    std::int32_t* out_strict_face,
+    std::int32_t* out_strict_count,
+    std::int32_t* out_cover_only_count,
+    std::int32_t max_unc,
+    std::int32_t* out_unc_node,
+    std::int32_t* out_unc_face,
+    std::int32_t* out_unc_count
+) noexcept;
+
+// Fast C++17 exact DSatur graph coloring matching solve_layers.dsatur_coloring tie-breaking.
+// Returns 0 on success, 1 on invalid args, 2 on internal error.
+extern "C" COOPT_EXPORT std::int32_t coopt_25d_dsatur_coloring(
+    std::int32_t n_vertices,
+    std::int32_t n_edges,
+    const std::int32_t* edge_u,
+    const std::int32_t* edge_v,
+    std::int32_t* out_colors
+) noexcept;
+
 #endif

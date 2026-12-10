@@ -512,6 +512,90 @@ class TestCooptV2(unittest.TestCase):
         self.assertEqual(lay_e["nodes"], [])
         self.assertTrue(rep_e["verification"]["empty_input"])
 
+    def test_small_span_standalone_zero_same_layer_violations(self) -> None:
+        # Tiny-scale (1e-5) overlapping squares must produce 0 violations standalone in coopt_v2
+        s = 1e-5
+        tiny = {
+            "nodes": [
+                {"id": 0, "x": 0.0, "y": 0.0},
+                {"id": 1, "x": s, "y": 0.0},
+                {"id": 2, "x": s, "y": s},
+                {"id": 3, "x": 0.0, "y": s},
+                {"id": 4, "x": 0.2 * s, "y": 0.2 * s},
+                {"id": 5, "x": 1.2 * s, "y": 0.2 * s},
+                {"id": 6, "x": 1.2 * s, "y": 1.2 * s},
+                {"id": 7, "x": 0.2 * s, "y": 1.2 * s},
+            ],
+            "hyperedges": [
+                {"id": "e0", "nodes": [0, 1, 2, 3]},
+                {"id": "e1", "nodes": [4, 5, 6, 7]},
+            ],
+        }
+        cfg = CooptV2Config(
+            level_id="tiny_standalone",
+            mu=16.0,
+            free_init=False,
+            outer_cycles=1,
+            inner_steps=5,
+            max_disp_frac=0.01,
+            inter_z_budget=0.3,
+            inter_z_iters=200,
+            final_z_budget=0.4,
+            final_z_iters=300,
+        )
+        layout, report = run_coopt_v2(tiny, tiny, cfg, backend="native")
+        assert_preserved(tiny, _strip_layer_fields(layout))
+        ver = verify_same_layer_zero_overlaps(layout)
+        self.assertEqual(ver["same_layer_overlap_violations"], 0)
+        self.assertEqual(ver["invalid_faces"], 0)
+        self.assertEqual(ver["degenerate_faces"], 0)
+        self.assertEqual(ver["pinched_faces"], 0)
+        self.assertEqual(report["verification"]["same_layer_overlap_violations"], 0)
+
+    def test_dblp_tpami_2020_fast_solve_quality_and_zero_violations(self) -> None:
+        from dataclasses import asdict
+        from experiments.free_xy_coopt_01.coopt_v2 import get_preset
+
+        path = REPO_ROOT / "experiments" / "visnotes_revision_01" / "data" / "dblp_tpami_2020.json"
+        if not path.is_file():
+            self.skipTest("dblp_tpami_2020.json not present")
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        clean = {
+            "nodes": [dict(n) for n in raw["nodes"]],
+            "hyperedges": [{k: v for k, v in e.items() if k != "layer"} for e in raw["hyperedges"]],
+        }
+        base = get_preset("mode_b_free_25d")
+        cfg = CooptV2Config(
+            **{
+                **asdict(base),
+                "seed": 0,
+                "backend": "native",
+                "final_z_budget": 2.0,
+                "final_z_iters": 5000,
+            }
+        )
+        layout, report = run_coopt_v2(clean, clean, cfg, backend="native", unified_eval="fast")
+        assert_preserved(clean, _strip_layer_fields(layout))
+
+        ver = report["verification"]
+        self.assertEqual(ver["same_layer_overlap_violations"], 0)
+        self.assertEqual(ver["invalid_faces"], 0)
+        self.assertEqual(ver["degenerate_faces"], 0)
+        self.assertEqual(ver["pinched_faces"], 0)
+        self.assertEqual(_independent_strtree_check(layout), (0, 0))
+
+        m3 = report["metrics_3d"]
+        m2 = report["metrics_2d"]
+        ov = report["overlaps"]
+        tm = report["timing"]
+        self.assertLessEqual(tm["solve_seconds"], 5.5, f"dblp_tpami_2020 solve_s={tm['solve_seconds']:.3f}s")
+        self.assertLessEqual(m3["K"], 20)
+        self.assertLessEqual(m3["B_pillar_length"], 2800.0)
+        self.assertLessEqual(m3["P_penetration_inclusive"], 200)
+        self.assertLessEqual(ov["shared_0"], 2600)
+        self.assertLessEqual(m3["proj4_core_q5_95_mean_fp"], 3000.0)
+        self.assertLessEqual(m2["false_inclusion_covers"], 1800)
+
 
 if __name__ == "__main__":
     unittest.main()

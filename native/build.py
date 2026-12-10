@@ -35,7 +35,7 @@ def build_command(source: Path, output: Path, compiler: str | None = None) -> li
         compiler = shutil.which("c++" if sys.platform == "darwin" else "g++")
         if compiler is None:
             raise FileNotFoundError("C++ compiler (g++ / c++) not found on PATH.")
-    cmd = [compiler, "-O3", "-DNDEBUG", "-std=c++17"]
+    cmd = [compiler, "-O3", "-DNDEBUG", "-fno-math-errno", "-std=c++17"]
     if sys.platform == "win32":
         cmd.extend(["-shared", "-static-libstdc++", "-static-libgcc"])
     elif sys.platform == "darwin":

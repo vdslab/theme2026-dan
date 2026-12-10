@@ -166,6 +166,8 @@ class CooptXYOutputC(Structure):
 
 
 _LIBRARY_CACHE: dict[Path, CDLL] = {}
+_RESOLVED_DEFAULT_PATH: Path | None = None
+_DEFAULT_LOADED_LIB: CDLL | None = None
 
 
 def default_library_path() -> Path:
@@ -182,8 +184,16 @@ def _source_mtime() -> float:
 
 
 def resolve_coopt_library() -> Path | None:
-    """Locate `coopt_25d_kernel` DLL/.so in current worktree or git common repo."""
-    candidates: list[Path] = [default_library_path()]
+    """Locate `coopt_25d_kernel` DLL/.so in current worktree or git common repo (cached)."""
+    global _RESOLVED_DEFAULT_PATH
+    if _RESOLVED_DEFAULT_PATH is not None and _RESOLVED_DEFAULT_PATH.is_file():
+        return _RESOLVED_DEFAULT_PATH
+
+    local = default_library_path()
+    if local.is_file():
+        _RESOLVED_DEFAULT_PATH = local
+        return local
+
     try:
         out = subprocess.check_output(
             ["git", "rev-parse", "--git-common-dir"],
@@ -197,23 +207,27 @@ def resolve_coopt_library() -> Path | None:
             if not common_git.is_absolute():
                 common_git = (REPO_ROOT / common_git).resolve()
             common_native = common_git.parent / "native"
-            candidates.append(default_output_path(common_native, target="coopt_25d_kernel"))
+            cand = default_output_path(common_native, target="coopt_25d_kernel")
+            if cand.is_file():
+                _RESOLVED_DEFAULT_PATH = cand
+                return cand
     except Exception:
         pass
-    for path in candidates:
-        if path.is_file():
-            return path
     return None
 
 
 def build_coopt_library(*, force: bool = False, compiler: str | None = None, output: Path | None = None) -> Path:
     """Build `coopt_25d_kernel` shared library if missing, stale, or forced."""
+    global _RESOLVED_DEFAULT_PATH, _DEFAULT_LOADED_LIB
     out_path = output.resolve() if output is not None else default_library_path()
     if not force and out_path.is_file():
         if out_path.stat().st_mtime >= _source_mtime():
             return out_path
     built = build_target("coopt_25d_kernel", NATIVE_DIR, compiler=compiler, output=out_path)
     _LIBRARY_CACHE.pop(built.resolve(), None)
+    if output is None or built.resolve() == default_library_path().resolve():
+        _RESOLVED_DEFAULT_PATH = built.resolve()
+        _DEFAULT_LOADED_LIB = None
     return built
 
 
@@ -244,6 +258,47 @@ def _bind_library(path: Path) -> CDLL:
     opt_fn.argtypes = (POINTER(CooptXYInputC), POINTER(CooptXYOutputC))
     opt_fn.restype = c_int32
 
+    # Optional Phase-2 fast geometry & graph kernels
+    if hasattr(lib, "coopt_25d_extract_overlaps"):
+        fn = lib.coopt_25d_extract_overlaps
+        fn.argtypes = (
+            c_int32, c_int32, DoublePointer, DoublePointer,
+            Int32Pointer, Int32Pointer, Int32Pointer, c_double,
+            c_int32, Int32Pointer, Int32Pointer, Int32Pointer,
+            c_int32, Int32Pointer, Int32Pointer, Int32Pointer,
+        )
+        fn.restype = c_int32
+    if hasattr(lib, "coopt_25d_build_projection_tables"):
+        fn = lib.coopt_25d_build_projection_tables
+        fn.argtypes = (
+            c_int32, c_int32, DoublePointer, DoublePointer,
+            Int32Pointer, Int32Pointer, Int32Pointer,
+            c_int32, c_int32, c_double,
+            c_int32, Int32Pointer, Int32Pointer, Int32Pointer, Int32Pointer,
+            c_int32, Int32Pointer, Int32Pointer, Int32Pointer, Int32Pointer, Int32Pointer,
+        )
+        fn.restype = c_int32
+    if hasattr(lib, "coopt_25d_build_proj_csr"):
+        fn = lib.coopt_25d_build_proj_csr
+        fn.argtypes = (
+            c_int32, c_int32, Int32Pointer, Int32Pointer,
+            Int32Pointer, Int32Pointer, Int32Pointer, Int32Pointer,
+        )
+        fn.restype = c_int32
+    if hasattr(lib, "coopt_25d_point_in_faces"):
+        fn = lib.coopt_25d_point_in_faces
+        fn.argtypes = (
+            c_int32, c_int32, DoublePointer, DoublePointer,
+            Int32Pointer, Int32Pointer, c_double, DoublePointer,
+            c_int32, Int32Pointer, Int32Pointer, Int32Pointer, Int32Pointer,
+            c_int32, Int32Pointer, Int32Pointer, Int32Pointer,
+        )
+        fn.restype = c_int32
+    if hasattr(lib, "coopt_25d_dsatur_coloring"):
+        fn = lib.coopt_25d_dsatur_coloring
+        fn.argtypes = (c_int32, c_int32, Int32Pointer, Int32Pointer, Int32Pointer)
+        fn.restype = c_int32
+
     _LIBRARY_CACHE[resolved] = lib
     return lib
 
@@ -255,9 +310,16 @@ def load_coopt_library(
     force_rebuild: bool = False,
 ) -> CDLL | None:
     """Load `coopt_25d_kernel` DLL/.so with optional automatic build."""
+    global _DEFAULT_LOADED_LIB
+    if library_path is None and not force_rebuild and not auto_build and _DEFAULT_LOADED_LIB is not None:
+        return _DEFAULT_LOADED_LIB
+
     if force_rebuild:
         target_path = build_coopt_library(force=True, output=library_path)
-        return _bind_library(target_path)
+        lib = _bind_library(target_path)
+        if library_path is None:
+            _DEFAULT_LOADED_LIB = lib
+        return lib
 
     if library_path is not None:
         p = Path(library_path)
@@ -274,7 +336,9 @@ def load_coopt_library(
     if auto_build:
         try:
             built = build_coopt_library(force=False, output=local_default)
-            return _bind_library(built)
+            lib = _bind_library(built)
+            _DEFAULT_LOADED_LIB = lib
+            return lib
         except Exception:
             pass
 
@@ -282,7 +346,9 @@ def load_coopt_library(
     if found is None:
         return None
     try:
-        return _bind_library(found)
+        lib = _bind_library(found)
+        _DEFAULT_LOADED_LIB = lib
+        return lib
     except Exception:
         return None
 
@@ -739,3 +805,553 @@ def _python_fallback_xy_step(
         "backend": "python",
         "elapsed_seconds": time.perf_counter() - t0,
     }
+
+
+# ---------------------------------------------------------------------------
+# Fast C++17 Geometry & Graph Kernels (Overlaps, 4-Dir Projection, FI/N(v), DSatur)
+# ---------------------------------------------------------------------------
+
+def _pack_faces_from_data(data: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """Pack node coords and >=3-vertex face rings from a hypergraph dict into contiguous CSR arrays."""
+    nodes = data.get("nodes", [])
+    hyperedges = data.get("hyperedges", [])
+    if not hyperedges:
+        return None
+    n_nodes = len(nodes)
+    id_to_idx: dict[Any, int] = {}
+    x = np.empty(n_nodes, dtype=np.float64)
+    y = np.empty(n_nodes, dtype=np.float64)
+    for i, node in enumerate(nodes):
+        nid = node.get("id")
+        if nid in id_to_idx:
+            return None
+        vx = float(node["x"])
+        vy = float(node["y"])
+        if not (np.isfinite(vx) and np.isfinite(vy)):
+            return None
+        id_to_idx[nid] = i
+        x[i] = vx
+        y[i] = vy
+
+    offsets_l: list[int] = [0]
+    nodes_l: list[int] = []
+    eids_l: list[int] = []
+    for ei, edge in enumerate(hyperedges):
+        raw_nodes = edge.get("nodes", ())
+        if len(raw_nodes) < 3:
+            for nid in raw_nodes:
+                if nid not in id_to_idx:
+                    return None
+            continue
+        start_len = len(nodes_l)
+        for nid in raw_nodes:
+            idx = id_to_idx.get(nid)
+            if idx is None:
+                return None
+            nodes_l.append(idx)
+        offsets_l.append(len(nodes_l))
+        eids_l.append(ei)
+
+    return (
+        x,
+        y,
+        np.asarray(offsets_l, dtype=np.int32),
+        np.asarray(nodes_l, dtype=np.int32),
+        np.asarray(eids_l, dtype=np.int32),
+    )
+
+
+def _build_shapely_poly_from_csr(
+    x: np.ndarray,
+    y: np.ndarray,
+    face_offsets: np.ndarray,
+    face_nodes: np.ndarray,
+    a: int,
+):
+    from shapely.geometry import Polygon
+
+    s = int(face_offsets[a])
+    e = int(face_offsets[a + 1])
+    pts: list[tuple[float, float]] = []
+    for idx in range(s, e):
+        v = int(face_nodes[idx])
+        pt = (float(x[v]), float(y[v]))
+        if not pts or pts[-1] != pt:
+            pts.append(pt)
+    if len(pts) > 1 and pts[-1] == pts[0]:
+        pts.pop()
+    if len(pts) < 3:
+        return None
+    poly = Polygon(pts)
+    if not poly.is_valid:
+        poly = poly.buffer(0)
+    if poly is None or poly.is_empty:
+        return None
+    return poly
+
+
+def extract_overlaps_native(
+    x: np.ndarray,
+    y: np.ndarray,
+    face_offsets: np.ndarray,
+    face_nodes: np.ndarray,
+    face_edge_ids: np.ndarray,
+    *,
+    area_tol: float = 1e-9,
+    library_path: Path | None = None,
+    auto_build: bool = True,
+) -> tuple[tuple[int, int], ...]:
+    """Extract exact overlapping face pairs using C++17 sweep-and-prune + triangulation.
+
+    Any borderline or non-simple face pairs are resolved via Shapely for 100% parity.
+    """
+    m_faces = len(face_edge_ids)
+    if m_faces < 2:
+        return ()
+
+    lib = load_coopt_library(library_path, auto_build=auto_build)
+    if lib is None or not hasattr(lib, "coopt_25d_extract_overlaps"):
+        raise RuntimeError("Native coopt_25d_extract_overlaps entry point unavailable.")
+
+    xa = np.ascontiguousarray(x, dtype=np.float64)
+    ya = np.ascontiguousarray(y, dtype=np.float64)
+    fo = np.ascontiguousarray(face_offsets, dtype=np.int32)
+    fn = np.ascontiguousarray(face_nodes, dtype=np.int32)
+    fe = np.ascontiguousarray(face_edge_ids, dtype=np.int32)
+    n_nodes = len(xa)
+
+    max_pairs = max(4096, m_faces * 16)
+    max_unc = max(256, m_faces * 2)
+    pair_cnt = c_int32(0)
+    unc_cnt = c_int32(0)
+
+    for _attempt in range(2):
+        out_a = np.empty(max_pairs, dtype=np.int32)
+        out_b = np.empty(max_pairs, dtype=np.int32)
+        unc_a = np.empty(max_unc, dtype=np.int32)
+        unc_b = np.empty(max_unc, dtype=np.int32)
+        rc = int(lib.coopt_25d_extract_overlaps(
+            n_nodes, m_faces,
+            _ptr_double(xa), _ptr_double(ya),
+            _ptr_int32(fo), _ptr_int32(fn), _ptr_int32(fe),
+            float(area_tol),
+            max_pairs, _ptr_int32(out_a), _ptr_int32(out_b), byref(pair_cnt),
+            max_unc, _ptr_int32(unc_a), _ptr_int32(unc_b), byref(unc_cnt),
+        ))
+        if rc == 0:
+            break
+        if rc == 3:
+            max_pairs = max(max_pairs, int(pair_cnt.value) + 16)
+            max_unc = max(max_unc, int(unc_cnt.value) + 16)
+            continue
+        raise RuntimeError(f"coopt_25d_extract_overlaps failed with status {rc}.")
+
+    pc = int(pair_cnt.value)
+    uc = int(unc_cnt.value)
+    if uc == 0:
+        if pc == 0:
+            return ()
+        return tuple(zip(out_a[:pc].tolist(), out_b[:pc].tolist()))
+
+    # Resolve only the few uncertain pairs with Shapely
+    eid_to_face = {int(fe[a]): a for a in range(m_faces)}
+    poly_cache: dict[int, Any] = {}
+
+    def _get_poly(eid: int):
+        if eid not in poly_cache:
+            a = eid_to_face[eid]
+            p = _build_shapely_poly_from_csr(xa, ya, fo, fn, a)
+            poly_cache[eid] = p if (p is not None and p.area > area_tol) else None
+        return poly_cache[eid]
+
+    pairs_set = set(zip(out_a[:pc].tolist(), out_b[:pc].tolist()))
+    for ea, eb in zip(unc_a[:uc].tolist(), unc_b[:uc].tolist()):
+        pa = _get_poly(ea)
+        pb = _get_poly(eb)
+        if pa is not None and pb is not None and pa.intersects(pb) and pa.intersection(pb).area > area_tol:
+            pairs_set.add((ea, eb) if ea < eb else (eb, ea))
+    return tuple(sorted(pairs_set))
+
+
+def extract_overlaps_fast(
+    data: dict,
+    *,
+    area_tol: float = 1e-9,
+    library_path: Path | None = None,
+    auto_build: bool = True,
+) -> tuple[tuple[int, int], ...]:
+    """Fast overlap extraction from hypergraph dict using C++17 (with Shapely fallback)."""
+    packed = _pack_faces_from_data(data)
+    if packed is None:
+        return ()
+    x, y, fo, fn, fe = packed
+    if len(fe) < 2:
+        return ()
+    try:
+        return extract_overlaps_native(
+            x, y, fo, fn, fe,
+            area_tol=area_tol,
+            library_path=library_path,
+            auto_build=auto_build,
+        )
+    except Exception:
+        # Pure Shapely fallback matching exact area_tol
+        import shapely
+        from shapely.strtree import STRtree
+
+        polys = []
+        eids = []
+        for a in range(len(fe)):
+            p = _build_shapely_poly_from_csr(x, y, fo, fn, a)
+            if p is not None and p.area > area_tol:
+                polys.append(p)
+                eids.append(int(fe[a]))
+        if len(polys) < 2:
+            return ()
+        arr = np.asarray(polys, dtype=object)
+        left, right = STRtree(arr).query(arr, predicate="intersects")
+        keep = left < right
+        left, right = left[keep], right[keep]
+        if not len(left):
+            return ()
+        areas = shapely.area(shapely.intersection(arr[left], arr[right]))
+        hits = np.flatnonzero(areas > area_tol)
+        return tuple(sorted((min(eids[int(left[k])], eids[int(right[k])]), max(eids[int(left[k])], eids[int(right[k])])) for k in hits))
+
+
+def build_projection_tables_native(
+    x: np.ndarray,
+    y: np.ndarray,
+    face_offsets: np.ndarray,
+    face_nodes: np.ndarray,
+    face_edge_ids: np.ndarray,
+    n_edges: int,
+    *,
+    cap: int,
+    proj_mode: str = "4dir",
+    area_eps: float = 1e-12,
+    library_path: Path | None = None,
+    auto_build: bool = True,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Build projection conflict table and CSR adjacency in C++17 (with exact Shapely fallback for uncertain entries)."""
+    if proj_mode not in ("4dir", "single"):
+        raise ValueError(f"Unknown proj_mode: {proj_mode!r}")
+    mode_id = 0 if proj_mode == "4dir" else 1
+    out_w = cap if mode_id == 0 else (2 * cap - 1)
+    proj_offset = 0 if mode_id == 0 else (cap - 1)
+
+    m_faces = len(face_edge_ids)
+    if m_faces < 2 or cap < 1:
+        empty_i64 = np.empty(0, dtype=np.int64)
+        empty_i32 = np.empty(0, dtype=np.int32)
+        return (
+            empty_i64,
+            empty_i64,
+            np.zeros((0, max(1, out_w)), dtype=np.int32),
+            proj_offset,
+            np.zeros(n_edges + 1, dtype=np.int32),
+            empty_i32,
+            empty_i32,
+            empty_i32,
+        )
+
+    lib = load_coopt_library(library_path, auto_build=auto_build)
+    if lib is None or not hasattr(lib, "coopt_25d_build_projection_tables"):
+        raise RuntimeError("Native coopt_25d_build_projection_tables entry point unavailable.")
+
+    xa = np.ascontiguousarray(x, dtype=np.float64)
+    ya = np.ascontiguousarray(y, dtype=np.float64)
+    fo = np.ascontiguousarray(face_offsets, dtype=np.int32)
+    fn = np.ascontiguousarray(face_nodes, dtype=np.int32)
+    fe = np.ascontiguousarray(face_edge_ids, dtype=np.int32)
+    n_nodes = len(xa)
+
+    max_pairs = max(8192, m_faces * 80)
+    max_unc = max(512, m_faces * 4)
+    pair_cnt = c_int32(0)
+    unc_cnt = c_int32(0)
+
+    for _attempt in range(2):
+        out_pa = np.empty(max_pairs, dtype=np.int32)
+        out_pb = np.empty(max_pairs, dtype=np.int32)
+        out_tbl = np.empty((max_pairs, out_w), dtype=np.int32)
+        unc_az = np.empty(max_unc, dtype=np.int32)
+        unc_fa = np.empty(max_unc, dtype=np.int32)
+        unc_fb = np.empty(max_unc, dtype=np.int32)
+        unc_dz = np.empty(max_unc, dtype=np.int32)
+        rc = int(lib.coopt_25d_build_projection_tables(
+            n_nodes, m_faces,
+            _ptr_double(xa), _ptr_double(ya),
+            _ptr_int32(fo), _ptr_int32(fn), _ptr_int32(fe),
+            int(cap), mode_id, float(area_eps),
+            max_pairs, _ptr_int32(out_pa), _ptr_int32(out_pb), _ptr_int32(out_tbl), byref(pair_cnt),
+            max_unc, _ptr_int32(unc_az), _ptr_int32(unc_fa), _ptr_int32(unc_fb), _ptr_int32(unc_dz), byref(unc_cnt),
+        ))
+        if rc == 0:
+            break
+        if rc == 3:
+            max_pairs = max(max_pairs, int(pair_cnt.value) + 16)
+            max_unc = max(max_unc, int(unc_cnt.value) + 16)
+            continue
+        raise RuntimeError(f"coopt_25d_build_projection_tables failed with status {rc}.")
+
+    pc = int(pair_cnt.value)
+    uc = int(unc_cnt.value)
+    pa = out_pa[:pc].copy()
+    pb = out_pb[:pc].copy()
+    tbl = out_tbl[:pc].copy()
+
+    if uc > 0:
+        import math
+        import shapely
+        from shapely.affinity import affine_transform
+
+        # Normalize coordinates identically to C++ & solve_layers_compact._extract_normalized_faces
+        cx = 0.5 * (float(xa.max()) + float(xa.min()))
+        cy = 0.5 * (float(ya.max()) + float(ya.min()))
+        span = max(float(np.ptp(xa)), float(np.ptp(ya))) or 1.0
+        nxa = (xa - cx) / span
+        nya = (ya - cy) / span
+
+        pitch = math.radians(35.0)
+        z_step_norm = math.cos(pitch) / 100.0
+        mats = []
+        for az_deg in (45.0, 135.0):
+            yaw = math.radians(az_deg)
+            mats.append([
+                -math.sin(yaw), math.cos(yaw),
+                -math.cos(yaw) * math.sin(pitch), -math.sin(yaw) * math.sin(pitch),
+                0.0, 0.0,
+            ])
+
+        poly_cache: dict[tuple[int, int], Any] = {}
+
+        def _get_proj_poly(az: int, f_idx: int):
+            key = (az, f_idx)
+            if key not in poly_cache:
+                base = _build_shapely_poly_from_csr(nxa, nya, fo, fn, f_idx)
+                if base is not None and base.area > 0.0:
+                    poly_cache[key] = affine_transform(base, mats[az])
+                else:
+                    poly_cache[key] = None
+            return poly_cache[key]
+
+        keys_sorted = (pa.astype(np.int64) << 32) | pb.astype(np.int64)
+        mid = cap - 1
+        extra_rows: dict[tuple[int, int], np.ndarray] = {}
+        for idx in range(uc):
+            az = int(unc_az[idx])
+            fa = int(unc_fa[idx])
+            fb = int(unc_fb[idx])
+            dz = int(unc_dz[idx])
+            p_a = _get_proj_poly(az, fa)
+            p_b = _get_proj_poly(az, fb)
+            if p_a is None or p_b is None:
+                continue
+            sh = dz * z_step_norm
+            shifted = shapely.transform(p_a, lambda c, s=sh: c + np.array([0.0, s]))
+            if shifted.intersects(p_b) and shifted.intersection(p_b).area > area_eps:
+                ea = int(fe[fa])
+                eb = int(fe[fb])
+                k64 = (ea << 32) | eb
+                pos = int(np.searchsorted(keys_sorted, k64))
+                if pos < pc and int(keys_sorted[pos]) == k64:
+                    row = tbl[pos]
+                else:
+                    pair_key = (ea, eb)
+                    row = extra_rows.get(pair_key)
+                    if row is None:
+                        row = np.zeros(out_w, dtype=np.int32)
+                        extra_rows[pair_key] = row
+                if mode_id == 0:
+                    d = abs(dz)
+                    row[d] += 2 if d == 0 else 1
+                else:
+                    row[dz + mid] = 1
+
+        if extra_rows:
+            ex_keys = sorted(extra_rows.keys())
+            ex_pa = np.array([k[0] for k in ex_keys], dtype=np.int32)
+            ex_pb = np.array([k[1] for k in ex_keys], dtype=np.int32)
+            ex_tbl = np.vstack([extra_rows[k] for k in ex_keys]).astype(np.int32, copy=False)
+            if pc == 0:
+                pa, pb, tbl = ex_pa, ex_pb, ex_tbl
+            else:
+                all_pa = np.concatenate([pa, ex_pa])
+                all_pb = np.concatenate([pb, ex_pb])
+                all_tbl = np.vstack([tbl, ex_tbl])
+                all_k = (all_pa.astype(np.int64) << 32) | all_pb.astype(np.int64)
+                ord_k = np.argsort(all_k, kind="mergesort")
+                pa = all_pa[ord_k]
+                pb = all_pb[ord_k]
+                tbl = all_tbl[ord_k]
+
+    n_pairs = len(pa)
+    adj_offsets = np.zeros(n_edges + 1, dtype=np.int32)
+    adj_neighbors = np.empty(2 * n_pairs, dtype=np.int32)
+    adj_rows = np.empty(2 * n_pairs, dtype=np.int32)
+    adj_is_left = np.empty(2 * n_pairs, dtype=np.int32)
+    if n_pairs > 0:
+        pa_c = np.ascontiguousarray(pa, dtype=np.int32)
+        pb_c = np.ascontiguousarray(pb, dtype=np.int32)
+        rc_csr = int(lib.coopt_25d_build_proj_csr(
+            int(n_edges), int(n_pairs),
+            _ptr_int32(pa_c), _ptr_int32(pb_c),
+            _ptr_int32(adj_offsets), _ptr_int32(adj_neighbors),
+            _ptr_int32(adj_rows), _ptr_int32(adj_is_left),
+        ))
+        if rc_csr != 0:
+            raise RuntimeError(f"coopt_25d_build_proj_csr failed with status {rc_csr}.")
+
+    return (
+        np.ascontiguousarray(pa, dtype=np.int64),
+        np.ascontiguousarray(pb, dtype=np.int64),
+        np.ascontiguousarray(tbl, dtype=np.int32),
+        proj_offset,
+        adj_offsets,
+        adj_neighbors,
+        adj_rows,
+        adj_is_left,
+    )
+
+
+def point_in_faces_native(
+    x: np.ndarray,
+    y: np.ndarray,
+    face_offsets: np.ndarray,
+    face_nodes: np.ndarray,
+    *,
+    area_tol: float = 1e-9,
+    library_path: Path | None = None,
+    auto_build: bool = True,
+) -> dict[str, Any]:
+    """Compute face areas, strict nonmember point-in-face incidences, and false-inclusion counts in C++17."""
+    m_faces = max(0, len(face_offsets) - 1)
+    if m_faces == 0:
+        return {
+            "face_areas": np.zeros(0, dtype=np.float64),
+            "strict_node": np.zeros(0, dtype=np.int32),
+            "strict_face": np.zeros(0, dtype=np.int32),
+            "contains_count": 0,
+            "covers_count": 0,
+        }
+
+    lib = load_coopt_library(library_path, auto_build=auto_build)
+    if lib is None or not hasattr(lib, "coopt_25d_point_in_faces"):
+        raise RuntimeError("Native coopt_25d_point_in_faces entry point unavailable.")
+
+    xa = np.ascontiguousarray(x, dtype=np.float64)
+    ya = np.ascontiguousarray(y, dtype=np.float64)
+    fo = np.ascontiguousarray(face_offsets, dtype=np.int32)
+    fn = np.ascontiguousarray(face_nodes, dtype=np.int32)
+    n_nodes = len(xa)
+
+    face_areas = np.zeros(m_faces, dtype=np.float64)
+    max_strict = max(4096, n_nodes * 8)
+    max_unc = max(512, n_nodes * 2)
+    strict_cnt = c_int32(0)
+    cover_only_cnt = c_int32(0)
+    unc_cnt = c_int32(0)
+
+    for _attempt in range(2):
+        strict_n = np.empty(max_strict, dtype=np.int32)
+        strict_f = np.empty(max_strict, dtype=np.int32)
+        unc_n = np.empty(max_unc, dtype=np.int32)
+        unc_f = np.empty(max_unc, dtype=np.int32)
+        rc = int(lib.coopt_25d_point_in_faces(
+            n_nodes, m_faces,
+            _ptr_double(xa), _ptr_double(ya),
+            _ptr_int32(fo), _ptr_int32(fn),
+            float(area_tol), _ptr_double(face_areas),
+            max_strict, _ptr_int32(strict_n), _ptr_int32(strict_f), byref(strict_cnt), byref(cover_only_cnt),
+            max_unc, _ptr_int32(unc_n), _ptr_int32(unc_f), byref(unc_cnt),
+        ))
+        if rc == 0:
+            break
+        if rc == 3:
+            max_strict = max(max_strict, int(strict_cnt.value) + 16)
+            max_unc = max(max_unc, int(unc_cnt.value) + 16)
+            continue
+        raise RuntimeError(f"coopt_25d_point_in_faces failed with status {rc}.")
+
+    sc = int(strict_cnt.value)
+    uc = int(unc_cnt.value)
+    sn_out = strict_n[:sc]
+    sf_out = strict_f[:sc]
+    extra_sn: list[int] = []
+    extra_sf: list[int] = []
+    cover_only = int(cover_only_cnt.value)
+
+    # Resolve any uncertain face areas or boundary points via Shapely
+    neg_area_faces = np.flatnonzero(face_areas < 0.0)
+    poly_cache: dict[int, Any] = {}
+
+    def _get_poly(a: int):
+        if a not in poly_cache:
+            poly_cache[a] = _build_shapely_poly_from_csr(xa, ya, fo, fn, a)
+        return poly_cache[a]
+
+    for a in neg_area_faces.tolist():
+        p = _get_poly(a)
+        face_areas[a] = float(p.area) if (p is not None and p.area > area_tol) else 0.0
+
+    if uc > 0:
+        from shapely.geometry import Point
+
+        for v, a in zip(unc_n[:uc].tolist(), unc_f[:uc].tolist()):
+            p = _get_poly(a)
+            if p is None or p.is_empty:
+                continue
+            pt = Point(float(xa[v]), float(ya[v]))
+            if p.contains(pt):
+                extra_sn.append(v)
+                extra_sf.append(a)
+            elif p.covers(pt):
+                cover_only += 1
+
+    if extra_sn:
+        sn_out = np.concatenate([sn_out, np.asarray(extra_sn, dtype=np.int32)])
+        sf_out = np.concatenate([sf_out, np.asarray(extra_sf, dtype=np.int32)])
+    else:
+        sn_out = sn_out.copy()
+        sf_out = sf_out.copy()
+
+    contains_count = int(len(sn_out))
+    return {
+        "face_areas": face_areas,
+        "strict_node": sn_out,
+        "strict_face": sf_out,
+        "contains_count": contains_count,
+        "covers_count": contains_count + cover_only,
+    }
+
+
+def dsatur_coloring_native(
+    n_vertices: int,
+    overlaps: tuple[tuple[int, int], ...] | list[tuple[int, int]],
+    *,
+    library_path: Path | None = None,
+    auto_build: bool = True,
+) -> np.ndarray:
+    """Exact DSatur coloring matching solve_layers.dsatur_coloring via C++17 (with Python fallback)."""
+    if n_vertices == 0:
+        return np.zeros(0, dtype=np.int64)
+    if not overlaps:
+        return np.zeros(n_vertices, dtype=np.int64)
+
+    lib = load_coopt_library(library_path, auto_build=auto_build)
+    if lib is not None and hasattr(lib, "coopt_25d_dsatur_coloring"):
+        arr = np.asarray(overlaps, dtype=np.int32)
+        eu = np.ascontiguousarray(arr[:, 0], dtype=np.int32)
+        ev = np.ascontiguousarray(arr[:, 1], dtype=np.int32)
+        out = np.empty(n_vertices, dtype=np.int32)
+        rc = int(lib.coopt_25d_dsatur_coloring(
+            int(n_vertices), int(len(eu)), _ptr_int32(eu), _ptr_int32(ev), _ptr_int32(out),
+        ))
+        if rc == 0:
+            return out.astype(np.int64, copy=False)
+
+    from solve_layers import dsatur_coloring
+
+    cols = dsatur_coloring(n_vertices, overlaps)
+    return np.array([cols[i] for i in range(n_vertices)], dtype=np.int64)
