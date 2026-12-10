@@ -1,0 +1,59 @@
+$ .venv/Scripts/python.exe -B solve_polygon_layout.py results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\input_clean.json results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\xy_layout.json --mode scalable --initialization hu-bipartite --iterations 160 --max-cycles 2 --seed 0 --report results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\xy_report.json --preview results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\xy_preview.svg --quality-preview results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\xy_all_faces.html --sfdp sfdp.exe
+# exit=0 elapsed_s=8.653
+
+--- STDOUT ---
+Optimizing 22 nodes, 24 hyperedges, 24 polygon faces.
+  paper_1 22: E=184.346, regularity=1.313, concave=6
+  paper_1 24: E=184.346, regularity=1.313, concave=6
+  paper exhaustive swap sweep 1: accepted=5, E=173.609
+  paper_2 10: E=164.255, regularity=1.281, concave=7
+  paper_2 14: E=164.255, regularity=1.281, concave=7
+  paper_2 15: E=164.255, regularity=1.281, concave=7
+  paper exhaustive swap sweep 2: accepted=2, E=161.699
+  paper_final_refine 1: E=161.699, regularity=1.355, concave=8
+  consensus_initial_refine 150: E=255.66, regularity=1.313, concave=6
+  consensus_initial_refine 160: E=255.66, regularity=1.313, concave=5
+  regular_polygon_fit_1 150: E=213.663, regularity=1.233, concave=4
+  regular_polygon_fit_1 155: E=213.663, regularity=1.233, concave=4
+  regular_polygon_fit_1 156: E=213.663, regularity=1.233, concave=4
+  regular_polygon_fit exhaustive swap sweep 1: accepted=2, E=212.146
+  regular_polygon_fit_2 145: E=208.257, regularity=1.228, concave=3
+  regular_polygon_fit_2 150: E=208.257, regularity=1.228, concave=3
+  regular_polygon_fit_2 151: E=208.257, regularity=1.228, concave=3
+  regular_polygon_fit exhaustive swap sweep 2: accepted=0, E=208.257
+{
+  "before": {
+    "faces": 24,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 13,
+    "mean_regularity_ratio": 2.4432255182946836,
+    "median_regularity_ratio": 2.1385369159383094,
+    "mean_hull_deficit": 0.09554422532477223,
+    "minimum_node_distance": 0.03943032526107469
+  },
+  "after": {
+    "faces": 24,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 3,
+    "mean_regularity_ratio": 1.2279169910544236,
+    "median_regularity_ratio": 1.0799165180306658,
+    "mean_hull_deficit": 0.010251731105146647,
+    "minimum_node_distance": 0.15472712494298194
+  },
+  "all_face_judgment": {
+    "checked_faces": 24,
+    "quality_pass_count": 13,
+    "quality_fail_count": 11,
+    "regression_count": 1,
+    "quality_status": "incomplete"
+  },
+  "paper_initial_energy": 314.13761463131056,
+  "paper_phase_final_energy": 161.69889683501663,
+  "final_objective_energy": 208.25736622475554
+}
+Saved results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\xy_layout.json; comparison: results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\xy_preview.svg; metrics: results\experiments\free_xy_coopt_01\benchmark_v2\organ_hematolymphoid\B2_scratch_scalable\seed-0\xy_report.json
+
+--- STDERR ---
+

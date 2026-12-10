@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -25,7 +27,10 @@ from experiments.free_xy_coopt_01.run_experiment import (
     SYNTH_DATASETS,
     generate_synthetic_scaling_dataset,
     main as run_experiment_main,
+    to_repo_rel_posix,
 )
+
+ABS_PATH_LEAK_RE = re.compile(r"(?:worktrees|(?<![A-Za-z])[A-Za-z]:[/\\])")
 
 
 class TestFreeXYBenchmark(unittest.TestCase):
@@ -88,6 +93,87 @@ class TestFreeXYBenchmark(unittest.TestCase):
             for p in generated:
                 self.assertTrue(p.is_file())
                 self.assertGreater(p.stat().st_size, 0)
+
+    def test_relative_paths_and_solve_eval_separation(self) -> None:
+        # Unit check for portable relative POSIX path helper
+        rel_data = to_repo_rel_posix(REPO_ROOT / "experiments" / "visnotes_revision_01" / "data" / "dblp_tpami.json")
+        self.assertEqual(rel_data, "experiments/visnotes_revision_01/data/dblp_tpami.json")
+        self.assertEqual(
+            to_repo_rel_posix(r"C:\Users\example\repo\.venv\Scripts\python.exe"),
+            ".venv/Scripts/python.exe",
+        )
+        self.assertEqual(
+            to_repo_rel_posix(r"C:\Program Files (x86)\Graphviz\bin\sfdp.exe"),
+            "sfdp.exe",
+        )
+
+        # End-to-end check via --output-dir inside a temporary subdir under repo scratch
+        with tempfile.TemporaryDirectory(dir=str(REPO_ROOT / "results" / "experiments" / "free_xy_coopt_01")) as tmp:
+            out_dir = Path(tmp) / "bench_rel_test"
+            rc = run_experiment_main([
+                "--mode", "custom",
+                "--datasets", "organ_hematolymphoid",
+                "--methods", "B1_sfdp_greedy", "B2_published", "CoOpt_v2_ModeB",
+                "--seeds", "0",
+                "--output-dir", str(out_dir),
+                "--overwrite",
+            ])
+            self.assertEqual(rc, 0)
+
+            summary_path = out_dir / "benchmark_summary.json"
+            csv_path = out_dir / "benchmark_summary.csv"
+            md_path = out_dir / "benchmark_summary.md"
+            manifest_path = out_dir / "manifest.json"
+            for p in (summary_path, csv_path, md_path, manifest_path):
+                self.assertTrue(p.is_file(), msg=f"Missing output file: {p}")
+
+            # Ensure no worktree or drive-letter absolute paths exist in any JSON/CSV/MD
+            for p in list(out_dir.rglob("*.json")) + list(out_dir.rglob("*.csv")) + list(out_dir.rglob("*.md")):
+                text = p.read_text(encoding="utf-8")
+                m = ABS_PATH_LEAK_RE.search(text)
+                self.assertIsNone(
+                    m,
+                    msg=f"Absolute/worktree path leak in {p.relative_to(out_dir)}: {m.group(0) if m else ''}",
+                )
+
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertIn("aggregated_rows", summary)
+            self.assertEqual(len(summary["aggregated_rows"]), 3)
+
+            for case in summary["cases"]:
+                self.assertEqual(case["status"], "ok")
+                self.assertEqual(case["input_path"], "experiments/visnotes_revision_01/data/organ_hematolymphoid.json")
+                self.assertTrue(case["output_layout_path"].startswith("results/experiments/free_xy_coopt_01/"))
+                self.assertNotIn("\\", case["output_layout_path"])
+                tm = case["timing_s"]
+                for key in ("solve_s", "eval_s", "total_s", "init_s", "xy_stage_s", "z_stage_s"):
+                    self.assertIn(key, tm)
+                    self.assertIsInstance(tm[key], (int, float))
+                    self.assertGreaterEqual(tm[key], 0.0)
+                if case["method_id"].startswith("CoOpt_v2_"):
+                    self.assertEqual(case["solver_meta"].get("xy_backend_used"), "native")
+
+            for agg in summary["aggregated_rows"]:
+                for key in ("solve_s", "eval_s", "total_s", "init_s", "xy_stage_s", "z_stage_s"):
+                    self.assertIn(key, agg)
+                    self.assertIsNotNone(agg[key])
+
+            with csv_path.open("r", encoding="utf-8", newline="") as fh:
+                reader = csv.DictReader(fh)
+                fieldnames = reader.fieldnames or []
+                for col in ("solve_s", "eval_s", "total_s", "init_s", "xy_stage_s", "z_stage_s"):
+                    self.assertIn(col, fieldnames)
+                rows = list(reader)
+                self.assertEqual(len(rows), 3)
+                for row in rows:
+                    for col in ("solve_s", "eval_s", "total_s", "init_s", "xy_stage_s", "z_stage_s"):
+                        self.assertNotEqual(row[col], "")
+                        self.assertGreaterEqual(float(row[col]), 0.0)
+
+            md_text = md_path.read_text(encoding="utf-8")
+            self.assertIn("## Aggregated Summary by `(dataset, method)`", md_text)
+            self.assertIn("## Per-Case Results", md_text)
+            self.assertIn("| solve_s | eval_s | total_s | init/xy/z(s) |", md_text)
 
     def test_generated_benchmark_summary_integrity(self) -> None:
         self.assertTrue(

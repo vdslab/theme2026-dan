@@ -1,0 +1,47 @@
+$ .venv/Scripts/python.exe -B solve_polygon_layout.py results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\input_clean.json results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\xy_layout.json --mode paper --initialization hu-clique --iterations 100 --max-cycles 2 --seed 0 --report results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\xy_report.json --preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\xy_preview.svg --quality-preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\xy_all_faces.html --sfdp sfdp.exe
+# exit=0 elapsed_s=14.642
+
+--- STDOUT ---
+Optimizing 1008 nodes, 429 hyperedges, 361 polygon faces.
+  paper_1 100: E=692.119, regularity=1.044, concave=9
+  paper exhaustive swap sweep 1: accepted=12, E=689.779
+  paper_2 33: E=677.58, regularity=1.039, concave=6
+  paper_2 34: E=677.58, regularity=1.039, concave=6
+  paper exhaustive swap sweep 2: accepted=3, E=677.453
+  paper_final_refine 1: E=677.453, regularity=1.038, concave=6
+{
+  "before": {
+    "faces": 361,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 172,
+    "mean_regularity_ratio": 3.412599077013726,
+    "median_regularity_ratio": 1.938681179359224,
+    "mean_hull_deficit": 0.09206648573007789,
+    "minimum_node_distance": 0.29042751514860815
+  },
+  "after": {
+    "faces": 361,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 6,
+    "mean_regularity_ratio": 1.0384597485407523,
+    "median_regularity_ratio": 1.011026021617865,
+    "mean_hull_deficit": 0.0012893646112418491,
+    "minimum_node_distance": 1.0579920727287383e-05
+  },
+  "all_face_judgment": {
+    "checked_faces": 361,
+    "quality_pass_count": 294,
+    "quality_fail_count": 67,
+    "regression_count": 4,
+    "quality_status": "incomplete"
+  },
+  "paper_initial_energy": 2094.9047920093985,
+  "paper_phase_final_energy": 677.4534909449554,
+  "final_objective_energy": 677.4534909449554
+}
+Saved results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\xy_layout.json; comparison: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\xy_preview.svg; metrics: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tvcg\B2_scratch_paper\seed-0\xy_report.json
+
+--- STDERR ---
+

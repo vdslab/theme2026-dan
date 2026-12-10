@@ -41,6 +41,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -171,6 +172,60 @@ def current_git_dirty() -> bool:
         return bool(out)
     except Exception:
         return False
+
+
+_ABS_PATH_PATTERN = re.compile(r"(?:worktrees|(?<![A-Za-z])[A-Za-z]:[/\\])")
+
+
+def to_repo_rel_posix(
+    path: Path | str | None,
+    *,
+    base: Path = ROOT,
+    fallback_base: Path | None = None,
+) -> str | None:
+    """Convert a filesystem path into a portable repo-relative POSIX path without drive letters."""
+    if path is None:
+        return None
+    raw = str(path)
+    if not raw:
+        return raw
+    p = Path(raw)
+    try:
+        return p.resolve().relative_to(base.resolve()).as_posix()
+    except ValueError:
+        pass
+    if fallback_base is not None:
+        try:
+            return p.resolve().relative_to(fallback_base.resolve()).as_posix()
+        except ValueError:
+            pass
+    parts = p.parts
+    for marker in (".venv", "venv"):
+        if marker in parts:
+            idx = parts.index(marker)
+            return Path(*parts[idx:]).as_posix()
+    return p.name
+
+
+def _sanitize_cmd_for_log(cmd: list[str], *, fallback_base: Path | None = None) -> list[str]:
+    out: list[str] = []
+    for tok in cmd:
+        if isinstance(tok, str) and not tok.startswith(("http://", "https://")) and _ABS_PATH_PATTERN.search(tok):
+            out.append(to_repo_rel_posix(tok, fallback_base=fallback_base) or tok)
+        else:
+            out.append(tok)
+    return out
+
+
+def _sanitize_json_paths(obj, *, fallback_base: Path | None = None):
+    if isinstance(obj, dict):
+        return {k: _sanitize_json_paths(v, fallback_base=fallback_base) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_json_paths(v, fallback_base=fallback_base) for v in obj]
+    if isinstance(obj, str):
+        if not obj.startswith(("http://", "https://")) and _ABS_PATH_PATTERN.search(obj):
+            return to_repo_rel_posix(obj, fallback_base=fallback_base) or obj
+    return obj
 
 
 def strip_to_clean_input(data: dict) -> dict:
@@ -547,7 +602,12 @@ def _solve_b1_sfdp_greedy(
     meta = {
         "xy_init_used": xy_init_method,
         "fallback_note": fallback_note,
-        "timing_s": {"xy_stage_s": round(xy_elapsed, 4), "z_stage_s": round(z_elapsed, 4)},
+        "timing_s": {
+            "init_s": 0.0,
+            "xy_stage_s": round(xy_elapsed, 4),
+            "z_stage_s": round(z_elapsed, 4),
+            "solve_s": round(xy_elapsed + z_elapsed, 4),
+        },
         "stop_reason": "completed",
     }
     return final_layout, meta
@@ -573,7 +633,12 @@ def _solve_b2_published(
     meta = {
         "xy_init_used": "input_published",
         "compact_backend": report.get("backend", backend),
-        "timing_s": {"xy_stage_s": 0.0, "z_stage_s": round(z_elapsed, 4)},
+        "timing_s": {
+            "init_s": 0.0,
+            "xy_stage_s": 0.0,
+            "z_stage_s": round(z_elapsed, 4),
+            "solve_s": round(z_elapsed, 4),
+        },
         "stop_reason": report.get("stop_reason", "completed"),
         "z_iterations": report.get("iterations"),
     }
@@ -585,6 +650,7 @@ def _solve_b2_scratch(
     clean_input: dict,
     case_dir: Path,
     *,
+    out_root: Path,
     mode: str,
     seed: int,
     compact_dll: Path | None,
@@ -634,6 +700,7 @@ def _solve_b2_scratch(
     ]
     if sfdp_exe and xy_init.startswith("hu-"):
         cmd.extend(["--sfdp", sfdp_exe])
+    portable_cmd = _sanitize_cmd_for_log(cmd, fallback_base=out_root)
 
     env = os.environ.copy()
     env.update(THREAD_LIMITS)
@@ -651,31 +718,52 @@ def _solve_b2_scratch(
     except subprocess.TimeoutExpired as exc:
         xy_elapsed = time.perf_counter() - t0
         (case_dir / "xy_stage.log").write_text(
-            f"$ {' '.join(cmd)}\n# TIMEOUT after {xy_elapsed:.2f}s (limit={scratch_timeout_s}s)\n",
+            f"$ {' '.join(portable_cmd)}\n# TIMEOUT after {xy_elapsed:.2f}s (limit={scratch_timeout_s}s)\n",
             encoding="utf-8",
         )
         return None, {
             "status": "timeout",
             "error": f"solve_polygon_layout.py ({mode}) timed out after {scratch_timeout_s:.1f}s",
             "xy_init_used": xy_init,
-            "commands": [cmd],
-            "timing_s": {"xy_stage_s": round(xy_elapsed, 4), "z_stage_s": 0.0},
+            "commands": [portable_cmd],
+            "timing_s": {
+                "init_s": 0.0,
+                "xy_stage_s": round(xy_elapsed, 4),
+                "z_stage_s": 0.0,
+                "solve_s": round(xy_elapsed, 4),
+            },
             "stop_reason": "timeout",
         }
 
     (case_dir / "xy_stage.log").write_text(
-        f"$ {' '.join(cmd)}\n# exit={proc.returncode} elapsed_s={xy_elapsed:.3f}\n\n"
+        f"$ {' '.join(portable_cmd)}\n# exit={proc.returncode} elapsed_s={xy_elapsed:.3f}\n\n"
         f"--- STDOUT ---\n{proc.stdout}\n--- STDERR ---\n{proc.stderr}\n",
         encoding="utf-8",
     )
+    if xy_rep.is_file():
+        try:
+            rep_obj = json.loads(xy_rep.read_text(encoding="utf-8-sig"))
+            sanitized_rep = _sanitize_json_paths(rep_obj, fallback_base=out_root)
+            xy_rep.write_text(
+                json.dumps(sanitized_rep, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
     if proc.returncode != 0 or not xy_out.is_file():
         err_msg = (proc.stderr or proc.stdout or "").strip()[:400]
         return None, {
             "status": "failed",
             "error": f"solve_polygon_layout.py ({mode}) failed (exit={proc.returncode}): {err_msg}",
             "xy_init_used": xy_init,
-            "commands": [cmd],
-            "timing_s": {"xy_stage_s": round(xy_elapsed, 4), "z_stage_s": 0.0},
+            "commands": [portable_cmd],
+            "timing_s": {
+                "init_s": 0.0,
+                "xy_stage_s": round(xy_elapsed, 4),
+                "z_stage_s": 0.0,
+                "solve_s": round(xy_elapsed, 4),
+            },
             "stop_reason": f"exit_{proc.returncode}",
         }
 
@@ -694,8 +782,13 @@ def _solve_b2_scratch(
         "status": "ok",
         "xy_init_used": xy_init,
         "compact_backend": z_report.get("backend", backend),
-        "commands": [cmd],
-        "timing_s": {"xy_stage_s": round(xy_elapsed, 4), "z_stage_s": round(z_elapsed, 4)},
+        "commands": [portable_cmd],
+        "timing_s": {
+            "init_s": 0.0,
+            "xy_stage_s": round(xy_elapsed, 4),
+            "z_stage_s": round(z_elapsed, 4),
+            "solve_s": round(xy_elapsed + z_elapsed, 4),
+        },
         "stop_reason": z_report.get("stop_reason", "completed"),
         "z_iterations": z_report.get("iterations"),
     }
@@ -724,13 +817,17 @@ def _solve_b3_level(
                     ref_timing = {"xy_stage_s": rr["repair"].get("elapsed_seconds", 0.0)}
             except Exception:
                 pass
+        xy_ref_s = float(ref_timing.get("xy_stage_s", ref_timing.get("total_xy_seconds", 0.0)) or 0.0)
+        z_ref_s = float(ref_timing.get("solver_seconds", 0.0) or 0.0)
         return ref_layout, {
             "source_mode": "reference_re_eval",
-            "reference_layout_path": str(ref_layout_path),
+            "reference_layout_path": to_repo_rel_posix(ref_layout_path),
             "reference_layout_sha256": sha256_file(ref_layout_path),
             "timing_s": {
-                "xy_stage_s": float(ref_timing.get("xy_stage_s", ref_timing.get("total_xy_seconds", 0.0)) or 0.0),
-                "z_stage_s": float(ref_timing.get("solver_seconds", 0.0) or 0.0),
+                "init_s": 0.0,
+                "xy_stage_s": round(xy_ref_s, 4),
+                "z_stage_s": round(z_ref_s, 4),
+                "solve_s": round(xy_ref_s + z_ref_s, 4),
             },
             "stop_reason": "reference_loaded",
         }
@@ -762,24 +859,14 @@ def _solve_b3_level(
         "source_mode": "local_repair_executed",
         "repair_moves": repair_rep.get("accepted_moves"),
         "compact_backend": z_report.get("backend", backend),
-        "timing_s": {"xy_stage_s": round(xy_elapsed, 4), "z_stage_s": round(z_elapsed, 4)},
+        "timing_s": {
+            "init_s": 0.0,
+            "xy_stage_s": round(xy_elapsed, 4),
+            "z_stage_s": round(z_elapsed, 4),
+            "solve_s": round(xy_elapsed + z_elapsed, 4),
+        },
         "stop_reason": z_report.get("stop_reason", "completed"),
     }
-
-
-@contextmanager
-def _aligned_area_tol_overlaps_ctx():
-    """Temporarily align `coopt_v2.extract_overlaps_strtree` with span-normalized `area_tol`."""
-    orig_extract = coopt_v2_mod.extract_overlaps_strtree
-
-    def _extract_aligned(data: dict):
-        return _extract_overlaps_with_area_tol(data)
-
-    coopt_v2_mod.extract_overlaps_strtree = _extract_aligned
-    try:
-        yield
-    finally:
-        coopt_v2_mod.extract_overlaps_strtree = orig_extract
 
 
 @contextmanager
@@ -946,7 +1033,7 @@ def _solve_coopt_method(
     n_faces = sum(1 for e in clean_input["hyperedges"] if len(set(e["nodes"])) >= 3)
     cfg, disable_ws = _build_coopt_config(method_id, seed=seed, n_faces=n_faces)
 
-    with _aligned_area_tol_overlaps_ctx(), _disable_z_warmstart_ctx(disable_ws):
+    with _disable_z_warmstart_ctx(disable_ws):
         layout, report = run_coopt_v2(
             clean_input,
             clean_input,
@@ -1031,6 +1118,7 @@ def run_single_benchmark_case(
                 clean_input_path,
                 clean_input,
                 case_dir,
+                out_root=out_root,
                 mode=mode,
                 seed=seed,
                 compact_dll=compact_dll,
@@ -1062,19 +1150,37 @@ def run_single_benchmark_case(
             "stop_reason": "exception",
         }
 
+    solver_meta = _sanitize_json_paths(solver_meta, fallback_base=out_root)
+    rel_input_path = to_repo_rel_posix(input_path, fallback_base=out_root)
+
     if layout is None:
         total_elapsed = time.perf_counter() - t_case_start
+        raw_tm = dict(solver_meta.get("timing_s", {}))
+        xy_s = float(raw_tm.get("xy_stage_s", 0.0) or 0.0)
+        z_s = float(raw_tm.get("z_stage_s", 0.0) or 0.0)
+        init_s = float(raw_tm.get("init_s", 0.0) or 0.0)
+        solve_s = float(raw_tm.get("solve_s", init_s + xy_s + z_s) or 0.0)
+        if solve_s <= 0.0 and total_elapsed > 0.0:
+            solve_s = total_elapsed
         case_summary = {
             "dataset": dataset,
             "method_id": method_id,
             "seed": seed,
+            "group_tag": group_tag,
             "status": solver_meta.get("status", "failed"),
             "error": solver_meta.get("error", "Solver produced no layout"),
             "stop_reason": solver_meta.get("stop_reason", "failed"),
             "git_commit": current_git_commit(),
-            "input_path": str(input_path),
+            "input_path": rel_input_path,
             "input_sha256": input_sha,
-            "timing_s": {**solver_meta.get("timing_s", {}), "total_s": round(total_elapsed, 4)},
+            "timing_s": {
+                "init_s": round(init_s, 4),
+                "xy_stage_s": round(xy_s, 4),
+                "z_stage_s": round(z_s, 4),
+                "solve_s": round(solve_s, 4),
+                "eval_s": 0.0,
+                "total_s": round(total_elapsed, 4),
+            },
             "solver_meta": solver_meta,
             "milp_reference": milp_refs.get(dataset),
         }
@@ -1124,8 +1230,16 @@ def run_single_benchmark_case(
             "delta_B_vs_milp_B": (float(m3["B"]) - float(milp_b)) if milp_b is not None else None,
         }
 
+    raw_tm = dict(solver_meta.get("timing_s", {}))
+    init_s = float(raw_tm.get("init_s", 0.0) or 0.0)
+    xy_s = float(raw_tm.get("xy_stage_s", 0.0) or 0.0)
+    z_s = float(raw_tm.get("z_stage_s", 0.0) or 0.0)
+    solve_s = float(raw_tm["solve_s"]) if raw_tm.get("solve_s") is not None else (init_s + xy_s + z_s)
     timing_block = {
-        **solver_meta.get("timing_s", {}),
+        "init_s": round(init_s, 4),
+        "xy_stage_s": round(xy_s, 4),
+        "z_stage_s": round(z_s, 4),
+        "solve_s": round(solve_s, 4),
         "eval_s": round(eval_elapsed, 4),
         "total_s": round(total_elapsed, 4),
     }
@@ -1138,9 +1252,9 @@ def run_single_benchmark_case(
         "status": status,
         "stop_reason": solver_meta.get("stop_reason", "completed"),
         "git_commit": current_git_commit(),
-        "input_path": str(input_path),
+        "input_path": rel_input_path,
         "input_sha256": input_sha,
-        "output_layout_path": str(layout_path),
+        "output_layout_path": to_repo_rel_posix(layout_path, fallback_base=out_root),
         "output_sha256": sha256_file(layout_path),
         "timing_s": timing_block,
         "solver_meta": solver_meta,
@@ -1231,6 +1345,14 @@ def OLD_LEVELS_ROOT_DATASETS() -> set[str]:
 # ---------------------------------------------------------------------------
 
 def _extract_flat_row(c: dict) -> dict:
+    tm = c.get("timing_s", {})
+    sm = c.get("solver_meta", {})
+    init_s = tm.get("init_s")
+    xy_s = tm.get("xy_stage_s")
+    z_s = tm.get("z_stage_s")
+    solve_s = tm.get("solve_s")
+    if solve_s is None and (xy_s is not None or z_s is not None or init_s is not None):
+        solve_s = round(float(init_s or 0.0) + float(xy_s or 0.0) + float(z_s or 0.0), 4)
     base = {
         "dataset": c["dataset"],
         "method_id": c["method_id"],
@@ -1238,11 +1360,13 @@ def _extract_flat_row(c: dict) -> dict:
         "group_tag": c.get("group_tag", ""),
         "status": c["status"],
         "stop_reason": c.get("stop_reason", ""),
-        "total_s": c.get("timing_s", {}).get("total_s"),
-        "solve_s": c.get("timing_s", {}).get("solve_s"),
-        "xy_stage_s": c.get("timing_s", {}).get("xy_stage_s"),
-        "z_stage_s": c.get("timing_s", {}).get("z_stage_s"),
-        "eval_s": c.get("timing_s", {}).get("eval_s"),
+        "xy_backend_used": sm.get("xy_backend_used", ""),
+        "solve_s": solve_s,
+        "eval_s": tm.get("eval_s"),
+        "total_s": tm.get("total_s"),
+        "init_s": init_s,
+        "xy_stage_s": xy_s,
+        "z_stage_s": z_s,
         "error": c.get("error", ""),
     }
     if "evaluation" not in c:
@@ -1287,11 +1411,60 @@ def _extract_flat_row(c: dict) -> dict:
         "all_valid": ev["verification"]["all_valid"],
         "overlap_violation_count": iv.get("overlap_violation_count"),
         "invalid_faces": iv.get("invalid_faces"),
+        "pinched_faces": iv.get("pinched_faces"),
         "milp_K": mg.get("milp_K"),
         "milp_B": mg.get("milp_B"),
         "delta_K_vs_milp_K": mg.get("delta_K_vs_milp_K"),
     })
     return base
+
+
+def _aggregate_dataset_method_rows(flat_rows: list[dict]) -> list[dict]:
+    """Aggregate metrics per `(dataset, method_id)` using median across OK seeds."""
+    grouped: dict[tuple[str, str], list[dict]] = {}
+    order: list[tuple[str, str]] = []
+    for r in flat_rows:
+        key = (r["dataset"], r["method_id"])
+        if key not in grouped:
+            grouped[key] = []
+            order.append(key)
+        grouped[key].append(r)
+
+    timing_keys = ("solve_s", "eval_s", "total_s", "init_s", "xy_stage_s", "z_stage_s")
+    metric_keys = (
+        "K", "B", "P_inclusive", "overlaps_total", "overlaps_0_shared",
+        "proj4_span_mean_fp", "proj4_median_edge_mean_fp", "proj4_core_q5_95_mean_fp",
+        "false_inclusion_covers", "regularity_mean", "knn5_preservation", "mean_disp_norm",
+    )
+    out: list[dict] = []
+    for key in order:
+        ds, m_id = key
+        rows = grouped[key]
+        ok_rows = [r for r in rows if r.get("status") == "ok"]
+        timeout_cnt = sum(1 for r in rows if r.get("status") == "timeout")
+        failed_cnt = sum(1 for r in rows if r.get("status") not in ("ok", "timeout"))
+        src = ok_rows if ok_rows else rows
+        entry: dict = {
+            "dataset": ds,
+            "method_id": m_id,
+            "seeds_total": len(rows),
+            "seeds_ok": len(ok_rows),
+            "seeds_timeout": timeout_cnt,
+            "seeds_failed": failed_cnt,
+            "status": "ok" if ok_rows else rows[0].get("status", "failed"),
+        }
+        for tk in timing_keys:
+            vals = [float(r[tk]) for r in src if r.get(tk) is not None]
+            entry[tk] = round(float(np.median(vals)), 4) if vals else None
+        for mk in metric_keys:
+            vals = [float(r[mk]) for r in ok_rows if r.get(mk) is not None]
+            entry[mk] = round(float(np.median(vals)), 4) if vals else None
+        out.append(entry)
+    return out
+
+
+def _fmt_sec(val: float | None) -> str:
+    return f"{float(val):.2f}" if val is not None else "—"
 
 
 def write_outputs(
@@ -1302,8 +1475,15 @@ def write_outputs(
 ) -> None:
     out_root.mkdir(parents=True, exist_ok=True)
     flat_rows = [_extract_flat_row(c) for c in cases]
+    aggregated_rows = _aggregate_dataset_method_rows(flat_rows)
     ok_cases = [r for r in flat_rows if r["status"] == "ok"]
-    viol_cases = [r for r in ok_cases if (r.get("overlap_violation_count") or 0) != 0 or not r.get("all_valid")]
+    viol_cases = [
+        r for r in ok_cases
+        if (r.get("overlap_violation_count") or 0) != 0
+        or (r.get("invalid_faces") or 0) != 0
+        or (r.get("pinched_faces") or 0) != 0
+        or not r.get("all_valid")
+    ]
 
     summary_json = {
         "experiment_id": "free_xy_coopt_01_benchmark",
@@ -1317,6 +1497,7 @@ def write_outputs(
             "all_valid_and_zero_violation": len(viol_cases) == 0,
             "violation_cases": len(viol_cases),
         },
+        "aggregated_rows": aggregated_rows,
         "flat_rows": flat_rows,
         "cases": cases,
     }
@@ -1326,14 +1507,14 @@ def write_outputs(
     )
 
     csv_cols = [
-        "dataset", "method_id", "seed", "group_tag", "status", "stop_reason",
-        "V", "E", "faces", "total_s", "solve_s", "xy_stage_s", "z_stage_s", "eval_s",
+        "dataset", "method_id", "seed", "group_tag", "status", "stop_reason", "xy_backend_used",
+        "V", "E", "faces", "solve_s", "eval_s", "total_s", "init_s", "xy_stage_s", "z_stage_s",
         "K", "B", "P_inclusive", "P_strict", "overlaps_total", "overlaps_0_shared",
         "xy_omega_ge1", "topo_omega_ge3", "bundle_lower_bound", "combined_topo_lower_bound",
         "proj4_span_mean_fp", "proj4_median_edge_mean_fp", "proj4_core_q5_95_mean_fp",
         "regularity_mean", "concave_faces", "false_inclusion_contains", "false_inclusion_covers",
         "knn5_preservation", "knn10_preservation", "mean_disp_norm", "max_disp_norm",
-        "procrustes_residual", "all_valid", "overlap_violation_count", "invalid_faces",
+        "procrustes_residual", "all_valid", "overlap_violation_count", "invalid_faces", "pinched_faces",
         "milp_K", "milp_B", "delta_K_vs_milp_K", "error",
     ]
     with (out_root / "benchmark_summary.csv").open("w", encoding="utf-8", newline="") as fh:
@@ -1348,24 +1529,61 @@ def write_outputs(
         f"- Generated UTC: `{summary_json['generated_utc']}`",
         f"- Git commit: `{manifest['git_commit']}`",
         f"- Total cases: `{len(cases)}` (OK: `{len(ok_cases)}`, Timeout: `{summary_json['counts']['timeout_cases']}`, Failed: `{summary_json['counts']['failed_cases']}`)",
-        f"- `STRtree` violations across all OK cases: `{len(viol_cases)}`",
+        f"- `STRtree` violations / invalid / pinched across all OK cases: `{len(viol_cases)}`",
         "",
-        "| Dataset | Method | Seed | Status | Time(s) | K | B | P(z) | 0-Sh | 4D-FP(Span/Med/Core) | FI(Cov) | Reg | kNN5 | Valid |",
-        "| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | :---: |",
+        "## Aggregated Summary by `(dataset, method)` (Median across OK seeds)",
+        "",
+        "| Dataset | Method | OK/All | solve_s | eval_s | total_s | init/xy/z(s) | K | B | P(z) | 0-Sh | 4D-FP(Core) | FI(Cov) | Reg | kNN5 |",
+        "| --- | --- | :---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+    for a in aggregated_rows:
+        bd_s = f"{_fmt_sec(a.get('init_s'))}/{_fmt_sec(a.get('xy_stage_s'))}/{_fmt_sec(a.get('z_stage_s'))}"
+        if a["seeds_ok"] == 0:
+            md_lines.append(
+                f"| `{a['dataset']}` | `{a['method_id']}` | 0/{a['seeds_total']} | "
+                f"{_fmt_sec(a.get('solve_s'))} | {_fmt_sec(a.get('eval_s'))} | {_fmt_sec(a.get('total_s'))} | "
+                f"{bd_s} | — | — | — | — | — | — | — | — |"
+            )
+            continue
+        knn_s = f"{a['knn5_preservation']:.3f}" if a.get("knn5_preservation") is not None else "—"
+        md_lines.append(
+            f"| `{a['dataset']}` | `{a['method_id']}` | {a['seeds_ok']}/{a['seeds_total']} | "
+            f"{_fmt_sec(a.get('solve_s'))} | {_fmt_sec(a.get('eval_s'))} | {_fmt_sec(a.get('total_s'))} | {bd_s} | "
+            f"{a['K']:.1f} | {a['B']:.0f} | {a['P_inclusive']:.1f} | {a['overlaps_0_shared']:.1f} | "
+            f"{a['proj4_core_q5_95_mean_fp']:.2f} | {a['false_inclusion_covers']:.1f} | "
+            f"{a['regularity_mean']:.3f} | {knn_s} |"
+        )
+
+    md_lines.extend([
+        "",
+        "## Per-Case Results",
+        "",
+        "| Dataset | Method | Seed | Status | solve_s | eval_s | total_s | init/xy/z(s) | K | B | P(z) | 0-Sh | 4D-FP(Span/Med/Core) | FI(Cov) | Reg | kNN5 | Valid |",
+        "| --- | --- | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | :---: |",
+    ])
     for r in flat_rows:
+        bd_s = f"{_fmt_sec(r.get('init_s'))}/{_fmt_sec(r.get('xy_stage_s'))}/{_fmt_sec(r.get('z_stage_s'))}"
         if r["status"] != "ok":
             md_lines.append(
-                f"| `{r['dataset']}` | `{r['method_id']}` | {r['seed']} | {r['status']} | {r.get('total_s', '—')} | — | — | — | — | — | — | — | — | {r.get('error', '')[:45]} |"
+                f"| `{r['dataset']}` | `{r['method_id']}` | {r['seed']} | {r['status']} | "
+                f"{_fmt_sec(r.get('solve_s'))} | {_fmt_sec(r.get('eval_s'))} | {_fmt_sec(r.get('total_s'))} | {bd_s} | "
+                f"— | — | — | — | — | — | — | — | {r.get('error', '')[:45]} |"
             )
             continue
         fp_str = f"{r['proj4_span_mean_fp']}/{r['proj4_median_edge_mean_fp']}/{r['proj4_core_q5_95_mean_fp']}"
         knn_s = f"{r['knn5_preservation']:.3f}" if r.get("knn5_preservation") is not None else "—"
+        is_valid = bool(
+            r["all_valid"]
+            and (r["overlap_violation_count"] == 0)
+            and ((r.get("invalid_faces") or 0) == 0)
+            and ((r.get("pinched_faces") or 0) == 0)
+        )
         md_lines.append(
-            f"| `{r['dataset']}` | `{r['method_id']}` | {r['seed']} | ok | {r['total_s']:.2f} | "
+            f"| `{r['dataset']}` | `{r['method_id']}` | {r['seed']} | ok | "
+            f"{_fmt_sec(r.get('solve_s'))} | {_fmt_sec(r.get('eval_s'))} | {_fmt_sec(r.get('total_s'))} | {bd_s} | "
             f"{r['K']} | {r['B']:.0f} | {r['P_inclusive']} | {r['overlaps_0_shared']} | {fp_str} | "
             f"{r['false_inclusion_covers']} | {r['regularity_mean']:.3f} | {knn_s} | "
-            f"{'PASS' if r['all_valid'] and (r['overlap_violation_count'] == 0) else 'FAIL'} |"
+            f"{'PASS' if is_valid else 'FAIL'} |"
         )
     (out_root / "benchmark_summary.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     (out_root / "manifest.json").write_text(
@@ -1380,7 +1598,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--datasets", nargs="+", default=None)
     p.add_argument("--methods", nargs="+", default=None)
     p.add_argument("--seeds", nargs="+", type=int, default=[0])
-    p.add_argument("--output-root", type=Path, default=DEFAULT_OUT_ROOT)
+    p.add_argument("--output-root", "--output-dir", dest="output_root", type=Path, default=DEFAULT_OUT_ROOT)
     p.add_argument("--scratch-timeout", type=float, default=25.0)
     p.add_argument("--time-budget-total", type=float, default=3600.0)
     p.add_argument("--overwrite", action="store_true")
@@ -1444,7 +1662,8 @@ def main(argv: list[str] | None = None) -> int:
             m2 = res["evaluation"]["metrics_2d_shape"]
             mm = res["evaluation"]["metrics_mental_map"]
             print(
-                f"  -> OK time={res['timing_s']['total_s']:.2f}s K={m3['K']} B={m3['B']:.0f} "
+                f"  -> OK solve={res['timing_s']['solve_s']:.2f}s eval={res['timing_s']['eval_s']:.2f}s "
+                f"total={res['timing_s']['total_s']:.2f}s K={m3['K']} B={m3['B']:.0f} "
                 f"P={m3['P_inclusive']} ov0={m3['overlaps_0_shared']} FP4(core)={m3['proj4_core_q5_95_mean_fp']:.1f} "
                 f"FI={m2['false_inclusion_covers']} kNN5={mm.get('knn5_preservation')} viol={res['independent_verification']['overlap_violation_count']}",
                 flush=True,
@@ -1458,9 +1677,9 @@ def main(argv: list[str] | None = None) -> int:
         "mode": args.mode,
         "git_commit": current_git_commit(),
         "git_dirty": current_git_dirty(),
-        "python": sys.executable,
-        "compact_dll": str(compact_dll) if compact_dll else None,
-        "coopt_dll": str(coopt_dll) if coopt_dll else None,
+        "python": to_repo_rel_posix(sys.executable),
+        "compact_dll": to_repo_rel_posix(compact_dll) if compact_dll else None,
+        "coopt_dll": to_repo_rel_posix(coopt_dll) if coopt_dll else None,
         "thread_limits": THREAD_LIMITS,
         "seeds": args.seeds,
         "scratch_timeout_s": args.scratch_timeout,
