@@ -24,7 +24,7 @@ const masutaPropUrl = "/results/experiments/visnotes_final_bench_01/cases/cleane
 
 const ALLOWED_ROLES = [
     "face_fill", "face_outline", "pillar_main", "pillar_sub", "pillar_halo",
-    "socket", "node_sphere", "layer_plate", "layer_bracket", "footprint",
+    "socket", "node_sphere", "layer_plate", "layer_bracket", "footprint", "pierce-ring",
 ];
 
 const mime = {
@@ -868,6 +868,109 @@ async function runAudit() {
                 coreObs.fullZoom === 1 &&
                 coreObs.invalidRoles.length === 0,
             coreObs,
+        );
+
+        // 23. Regression (8): ?pierce=1 piercing warning rings (role="pierce-ring", FF > 0 vs 4-Dir == 0)
+        await send("Page.navigate", { url: `${base}/viewer_visnotes.html?a=${dblpFFUrl}&b=${dblpPropUrl}&style=focus&vertex=68&focuszoom=1&pierce=1&lang=en` });
+        await wait(async () => evaluate(`globalThis.__visnotesAudit?.views[0].entries.length > 300 && globalThis.__visnotesAudit?.views[1].entries.length > 300 && !globalThis.__visnotesAudit?.views[0].loading && !globalThis.__visnotesAudit?.views[1].loading`), "pierce=1 viewer ready");
+        const pierceObs = await evaluate(`(() => {
+            const vA = __visnotesAudit.views[0];
+            const vB = __visnotesAudit.views[1];
+            vA.render();
+            vB.render();
+            const allowed = new Set(${JSON.stringify(ALLOWED_ROLES)});
+            const checkRoles = (v) => {
+                const bad = [];
+                for (const grp of [v.objects, v.highlight, v.cues]) {
+                    grp.traverse(obj => {
+                        if (obj.isGroup || obj.isScene || obj.isLight) return;
+                        if (!allowed.has(obj.userData?.role)) bad.push({ type: obj.type, role: obj.userData?.role });
+                    });
+                }
+                return bad;
+            };
+            const ffPrimary = vA.highlight.children.filter(o => o.userData.role === "pierce-ring" && o.userData.isPiercePrimary).length;
+            const ffHalo = vA.highlight.children.filter(o => o.userData.role === "pierce-ring" && o.userData.isPierceHalo).length;
+            const propRings = vB.highlight.children.filter(o => o.userData.role === "pierce-ring").length;
+            const badRoles = [...checkRoles(vA), ...checkRoles(vB)];
+            const stBefore = __visnotesAudit.state().pierce;
+            const toggle = document.querySelector("#pierce-toggle");
+            const checkedBefore = Boolean(toggle?.checked);
+            toggle.checked = false;
+            toggle.dispatchEvent(new Event("change"));
+            vA.render();
+            const afterToggleOff = vA.highlight.children.filter(o => o.userData.role === "pierce-ring").length;
+            return { stBefore, checkedBefore, ffPrimary, ffHalo, propRings, afterToggleOff, badRoles };
+        })()`);
+        record(
+            23,
+            "?pierce=1 renders pierce-ring warning markers on First-fit penetrations and 0 on 4-Dir with valid roles",
+            pierceObs.stBefore === true &&
+                pierceObs.checkedBefore === true &&
+                pierceObs.ffPrimary >= 1 &&
+                pierceObs.ffHalo === pierceObs.ffPrimary &&
+                pierceObs.propRings === 0 &&
+                pierceObs.afterToggleOff === 0 &&
+                pierceObs.badRoles.length === 0,
+            pierceObs,
+        );
+
+        // 24. Regression (9): ?zghost=1 keeps out-of-slice layers as ultra-faint ghosts (~0.03) and emphasizes active band
+        await send("Page.navigate", { url: `${base}/viewer_visnotes.html?a=${fixtureUrl}&low=1&high=1&zghost=1&lang=en` });
+        await wait(async () => evaluate(`globalThis.__visnotesAudit?.views[0].entries.length === 8 && !globalThis.__visnotesAudit?.views[0].loading`), "zghost=1 viewer ready");
+        const zghostObs = await evaluate(`(() => {
+            const view = __visnotesAudit.views[0];
+            view.render();
+            const st = __visnotesAudit.state();
+            const allowed = new Set(${JSON.stringify(ALLOWED_ROLES)});
+            const badRoles = [];
+            for (const grp of [view.objects, view.highlight, view.cues]) {
+                grp.traverse(obj => {
+                    if (obj.isGroup || obj.isScene || obj.isLight) return;
+                    if (!allowed.has(obj.userData?.role)) badRoles.push({ type: obj.type, role: obj.userData?.role });
+                });
+            }
+            const outEntry = view.entries.find(e => e.edge.id === 10);
+            const inEntry = view.entries.find(e => e.edge.id === 12);
+            const ghostFill = outEntry.objects.find(o => o.userData.role === "face_fill");
+            const ghostOutline = outEntry.objects.find(o => o.userData.role === "face_outline");
+            const activeFill = inEntry.objects.find(o => o.userData.role === "face_fill");
+            const ghostSnapshot = {
+                visible: ghostFill.visible,
+                isGhost: Boolean(ghostFill.userData.isGhost),
+                fillOpacity: ghostFill.material.opacity,
+                outlineOpacity: ghostOutline.material.opacity,
+            };
+            const activeSnapshot = {
+                visible: activeFill.visible,
+                isGhost: Boolean(activeFill.userData.isGhost),
+                fillOpacity: activeFill.material.opacity,
+            };
+            const toggle = document.querySelector("#zghost-toggle");
+            const checkedBefore = Boolean(toggle?.checked);
+            toggle.checked = false;
+            toggle.dispatchEvent(new Event("change"));
+            view.render();
+            const hiddenAfterOff = !outEntry.objects[0].visible;
+            return { zghost: st.zghost, checkedBefore, ghostSnapshot, activeSnapshot, hiddenAfterOff, badRoles };
+        })()`);
+        record(
+            24,
+            "?zghost=1 retains out-of-slice layers as ultra-faint ghosts (opacity ~0.03) and emphasizes active Z band",
+            zghostObs.zghost === true &&
+                zghostObs.checkedBefore === true &&
+                zghostObs.ghostSnapshot.visible === true &&
+                zghostObs.ghostSnapshot.isGhost === true &&
+                zghostObs.ghostSnapshot.fillOpacity > 0 &&
+                zghostObs.ghostSnapshot.fillOpacity <= 0.035 &&
+                zghostObs.ghostSnapshot.outlineOpacity > 0 &&
+                zghostObs.ghostSnapshot.outlineOpacity <= 0.065 &&
+                zghostObs.activeSnapshot.visible === true &&
+                zghostObs.activeSnapshot.isGhost === false &&
+                zghostObs.activeSnapshot.fillOpacity >= 0.35 &&
+                zghostObs.hiddenAfterOff === true &&
+                zghostObs.badRoles.length === 0,
+            zghostObs,
         );
 
         // 21. Regression (6): Zero external network requests across entire browser session

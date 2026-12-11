@@ -208,6 +208,8 @@ class CooptV2Config:
     strict_starrize_improve: bool = True
     backend: str = "auto"
     optimizer_mode: str = "lbfgs"
+    disable_large_graph_clamp: bool = False
+    z_budget_mode: str = "total"
 
 
 MODE_PRESETS: dict[str, CooptV2Config] = {
@@ -2492,28 +2494,30 @@ def _run_z_on_objective(
 ) -> tuple[dict, np.ndarray, dict]:
     """Run one Z search pass on a prepared `(problem, objective)` with post-setup deadline."""
     started_at = time.perf_counter()
-    deadline = started_at + z_cfg.time_budget if z_cfg.time_budget > 0.0 else None
     if native_bundle is None:
         native, native_v2, use_native = _create_native_z_search(objective, z_cfg, native_library)
     else:
         native, native_v2, use_native = native_bundle
+    search_started_at = time.perf_counter()
+    time_origin = search_started_at if getattr(z_cfg, "budget_mode", "total") == "search" else started_at
+    deadline = time_origin + z_cfg.time_budget if z_cfg.time_budget > 0.0 else None
 
     rng = random.Random(z_cfg.seed + seed_offset)
     budget = z_cfg.max_iterations if z_cfg.method == "anneal" else 0
     if native is None:
         best_layers, stage = z_search_stage(
-            objective, init_layers, cap, budget, 0, rng, started_at, deadline, is_warm_start=is_warm_start,
+            objective, init_layers, cap, budget, 0, rng, time_origin, deadline, is_warm_start=is_warm_start,
         )
     elif native_v2:
         best, stats, value, timed_out = native.run(
-            init_layers, cap, budget, 0, rng, started_at, deadline, is_warm_start=is_warm_start,
+            init_layers, cap, budget, 0, rng, time_origin, deadline, is_warm_start=is_warm_start,
         )
         best_layers, stage = z_finish_stage(
             objective, init_layers, best, value, cap, budget, deadline, stats, timed_out,
         )
     else:
         best, stats, value, timed_out = native.run(
-            init_layers, cap, budget, 0, rng, started_at, deadline,
+            init_layers, cap, budget, 0, rng, time_origin, deadline,
         )
         best_layers, stage = z_finish_stage(
             objective, init_layers, best, value, cap, budget, deadline, stats, timed_out,
@@ -2543,6 +2547,9 @@ def _run_z_on_objective(
         "backend": "native" if use_native else "python",
         "warm_started": bool(is_warm_start),
         "z_inverted": z_inverted,
+        "iterations": int(stage["iterations"]),
+        "sa_iterations": int(stage["iterations"]),
+        "termination_reason": stage["termination_reason"],
         "optimized_value": stage["optimized_value"],
         "metrics": stage["metrics"],
         "elapsed_seconds": time.perf_counter() - started_at,
@@ -2623,21 +2630,35 @@ def _solve_z_with_warm_start(
         problem, z_cfg, proj_cap=shared_cap, native_library=native_library, topo_cache=_ACTIVE_TOPO_CACHE,
     )
     half_budget = max(0.20, 0.5 * z_cfg.time_budget) if z_cfg.time_budget > 0.0 else 0.0
-    half_iters = max(500, z_cfg.max_iterations // 2)
-    cfg_split = LayerConfig(**{**asdict(z_cfg), "time_budget": half_budget, "max_iterations": half_iters})
-    native_bundle = _create_native_z_search(objective, cfg_split, native_library)
+    if z_cfg.max_iterations >= 1000:
+        fresh_iters = z_cfg.max_iterations // 2
+        warm_iters = z_cfg.max_iterations - fresh_iters
+    elif z_cfg.max_iterations > 0:
+        fresh_iters = max(1, z_cfg.max_iterations // 2)
+        warm_iters = max(0, z_cfg.max_iterations - fresh_iters)
+    else:
+        fresh_iters = 0
+        warm_iters = 0
+    cfg_fresh = LayerConfig(**{**asdict(z_cfg), "time_budget": half_budget, "max_iterations": fresh_iters})
+    cfg_warm = LayerConfig(**{**asdict(z_cfg), "time_budget": half_budget, "max_iterations": warm_iters})
+    native_bundle = _create_native_z_search(objective, cfg_fresh, native_library)
 
     out_f, layers_f, rep_f = _run_z_on_objective(
-        problem, objective, dsatur_layers, dsatur_cap, cfg_split, native_library,
+        problem, objective, dsatur_layers, dsatur_cap, cfg_fresh, native_library,
         is_warm_start=False, seed_offset=0, native_bundle=native_bundle,
     )
     val_f = float(rep_f["optimized_value"])
 
     out_w, layers_w, rep_w = _run_z_on_objective(
-        problem, objective, repaired, warm_cap, cfg_split, native_library,
+        problem, objective, repaired, warm_cap, cfg_warm, native_library,
         is_warm_start=True, seed_offset=101, native_bundle=native_bundle,
     )
     val_w = float(rep_w["optimized_value"])
+    total_iters = int(rep_f.get("iterations", 0)) + int(rep_w.get("iterations", 0))
+    for rep_item in (rep_f, rep_w):
+        rep_item["total_z_iterations"] = total_iters
+        rep_item["fresh_iterations"] = int(rep_f.get("iterations", 0))
+        rep_item["warm_iterations"] = int(rep_w.get("iterations", 0))
 
     if z_better(layers_w, val_w, layers_f, val_f):
         return out_w, layers_w, rep_w, "warm_start"
@@ -3521,8 +3542,12 @@ def run_coopt_v2(
     face_indices = prob_in.faces
     edge2_indices = [i for i, m in enumerate(members) if len(m) == 2]
     face_sets = [set(map(int, members[fi])) for fi in face_indices]
-    is_large_graph = len(face_indices) > 500
-    is_medium_graph = (not is_large_graph) and (len(face_indices) > 200 or len(members) > 300)
+    is_large_graph = (not cfg.disable_large_graph_clamp) and (len(face_indices) > 500)
+    is_medium_graph = (
+        (not cfg.disable_large_graph_clamp)
+        and (not is_large_graph)
+        and (len(face_indices) > 200 or len(members) > 300)
+    )
 
     if prob_in.n > 1:
         d0_nn = cKDTree(xy_norm).query(xy_norm, k=2)[0][:, 1]
@@ -3645,6 +3670,7 @@ def run_coopt_v2(
                 seed=cfg_eff.seed,
                 max_iterations=cfg_eff.inter_z_iters,
                 time_budget=cfg_eff.inter_z_budget,
+                budget_mode=cfg_eff.z_budget_mode,
             )
             _ACTIVE_LAST_PIF = None
             _ACTIVE_INTERMEDIATE_Z = True
@@ -3874,6 +3900,7 @@ def run_coopt_v2(
             seed=cfg.seed,
             max_iterations=final_z_iters,
             time_budget=final_z_budget,
+            budget_mode=cfg.z_budget_mode,
         )
         _ACTIVE_INTERMEDIATE_Z = False
         tz_final = time.perf_counter()
@@ -3920,6 +3947,13 @@ def run_coopt_v2(
         "settings": asdict(cfg),
         "xy_backend_used": xy_backends_seen[0] if len(set(xy_backends_seen)) == 1 else (xy_backends_seen or eff_backend),
         "final_z_source": final_z_source,
+        "final_z_iterations": int(final_z_report.get("total_z_iterations", final_z_report.get("iterations", 0))),
+        "final_z_winner_iterations": int(final_z_report.get("iterations", 0)),
+        "final_z_termination_reason": final_z_report.get("termination_reason"),
+        "large_graph_clamp_applied": bool(is_large_graph or is_medium_graph),
+        "effective_outer_cycles": int(cfg_eff.outer_cycles),
+        "effective_final_z_iters": int(final_z_iters),
+        "effective_final_z_budget": float(final_z_budget),
         "native_library_used": str(native_lib) if native_lib is not None else None,
         "init_selection": init_selection,
         "timing": {
@@ -3992,6 +4026,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend", choices=("auto", "native", "python"), default="auto")
     parser.add_argument("--optimizer-mode", choices=("lbfgs", "bb", "adam"), default="lbfgs")
     parser.add_argument("--unified-eval", choices=("auto", "full", "fast", "off"), default="auto")
+    parser.add_argument("--disable-large-graph-clamp", action="store_true")
+    parser.add_argument("--z-budget-mode", choices=("total", "search"), default="total")
     args = parser.parse_args(argv)
 
     for ds in args.datasets:
@@ -4006,6 +4042,8 @@ def main(argv: list[str] | None = None) -> int:
                     "outer_cycles": args.cycles if args.cycles is not None else base_cfg.outer_cycles,
                     "backend": args.backend,
                     "optimizer_mode": args.optimizer_mode,
+                    "disable_large_graph_clamp": args.disable_large_graph_clamp,
+                    "z_budget_mode": args.z_budget_mode,
                 }
             )
             in_path, raw_path = resolve_input_path(ds, cfg, args.l05_root, args.allow_raw_fallback)

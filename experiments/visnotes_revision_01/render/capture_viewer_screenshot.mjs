@@ -37,6 +37,11 @@ function parseArgs(argv) {
         az: null,
         el: null,
         spacing: null,
+        expand: null,
+        low: null,
+        high: null,
+        framing: null,
+        lang: null,
         width: 1600,
         height: 1020,
         dpr: 1,
@@ -44,6 +49,9 @@ function parseArgs(argv) {
         chromeless: false,
         cues: true,
         xray: false,
+        opaque: false,
+        pierce: false,
+        zghost: false,
         anonymize: false,
         single: false,
     };
@@ -72,6 +80,11 @@ function parseArgs(argv) {
         else if (arg === "--az") opts.az = next();
         else if (arg === "--el") opts.el = next();
         else if (arg === "--spacing") opts.spacing = next();
+        else if (arg === "--expand") opts.expand = next();
+        else if (arg === "--low") opts.low = next();
+        else if (arg === "--high") opts.high = next();
+        else if (arg === "--framing") opts.framing = next();
+        else if (arg === "--lang") opts.lang = next();
         else if (arg === "--width") opts.width = Number.parseInt(next(), 10);
         else if (arg === "--height") opts.height = Number.parseInt(next(), 10);
         else if (arg === "--dpr") opts.dpr = Number.parseFloat(next());
@@ -81,6 +94,9 @@ function parseArgs(argv) {
         else if (arg === "--cues") opts.cues = next() !== "0";
         else if (arg === "--no-cues") opts.cues = false;
         else if (arg === "--xray") opts.xray = true;
+        else if (arg === "--opaque") opts.opaque = true;
+        else if (arg === "--pierce") opts.pierce = true;
+        else if (arg === "--zghost") opts.zghost = true;
         else if (arg === "--anonymize") opts.anonymize = true;
         else throw new Error(`Unknown option: ${arg}`);
     }
@@ -238,9 +254,17 @@ async function main() {
         if (opts.az !== null) qp.set("az", String(opts.az));
         if (opts.el !== null) qp.set("el", String(opts.el));
         if (opts.spacing !== null) qp.set("spacing", String(opts.spacing));
+        if (opts.expand !== null) qp.set("expand", String(opts.expand));
+        if (opts.low !== null) qp.set("low", String(opts.low));
+        if (opts.high !== null) qp.set("high", String(opts.high));
+        if (opts.framing !== null) qp.set("framing", String(opts.framing));
+        if (opts.lang !== null) qp.set("lang", String(opts.lang));
         if (opts.chromeless) qp.set("chromeless", "1");
         if (!opts.cues) qp.set("cues", "0");
         if (opts.xray) qp.set("xray", "1");
+        if (opts.opaque) qp.set("opaque", "1");
+        if (opts.pierce) qp.set("pierce", "1");
+        if (opts.zghost) qp.set("zghost", "1");
         if (opts.anonymize) qp.set("anonymize", "1");
 
         const url = `${base}/viewer_visnotes.html?${qp.toString()}`;
