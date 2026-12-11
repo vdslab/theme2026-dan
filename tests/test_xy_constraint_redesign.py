@@ -252,7 +252,7 @@ class TestXYConstraintRedesign(unittest.TestCase):
         # Displacement bound & min_dist_floor
         arr_b = np.array([[n["x"], n["y"]] for n in raw["nodes"]], dtype=float)
         arr_a = np.array([[n["x"], n["y"]] for n in repaired["nodes"]], dtype=float)
-        span = float(max(arr_b[:, 0].ptp(), arr_b[:, 1].ptp()))
+        span = float(max(np.ptp(arr_b[:, 0]), np.ptp(arr_b[:, 1])))
         disps = np.linalg.norm(arr_a - arr_b, axis=1)
         self.assertLessEqual(float(disps.max()) / span, 0.05 + 1e-9)
 

@@ -1,0 +1,504 @@
+{
+  "dataset": "dblp_tor_2020",
+  "method_id": "B3_L0_c2",
+  "seed": 0,
+  "group_tag": "main",
+  "status": "ok",
+  "stop_reason": "completed",
+  "git_commit": "89776add06baad45f6f831dddec499b9b6847374",
+  "input_path": "experiments/visnotes_revision_01/data/dblp_tor_2020.json",
+  "input_sha256": "e6ca831a5294e1430fd50faf28cd1590f835b50bdece8c91af5c5e1a356a7d5e",
+  "output_layout_path": "results/experiments/free_xy_coopt_01/benchmark_v2/dblp_tor_2020/B3_L0_c2/seed-0/layout.json",
+  "output_sha256": "1cedf45b0aa00dd923d294d2b26659e4b1f09fd7858446545e32f52f25dad80a",
+  "timing_s": {
+    "init_s": 0.0,
+    "xy_stage_s": 9.7973,
+    "z_stage_s": 0.335,
+    "solve_s": 10.1323,
+    "eval_s": 0.7585,
+    "total_s": 10.9061
+  },
+  "solver_meta": {
+    "source_mode": "local_repair_executed",
+    "repair_moves": 1227,
+    "compact_backend": "native",
+    "timing_s": {
+      "init_s": 0.0,
+      "xy_stage_s": 9.7973,
+      "z_stage_s": 0.335,
+      "solve_s": 10.1323
+    },
+    "stop_reason": "completed"
+  },
+  "independent_verification": {
+    "passed": true,
+    "face_count": 174,
+    "invalid_faces": 0,
+    "pinched_faces": 0,
+    "overlap_violation_count": 0,
+    "sample_violations": [],
+    "area_tolerance": 1e-09,
+    "coord_tolerance": 4.739446959548719e-11
+  },
+  "milp_reference": null,
+  "milp_gap": null,
+  "evaluation": {
+    "dataset": "dblp_tor_2020",
+    "method_id": "B3_L0_c2",
+    "metrics_3d": {
+      "K": 3,
+      "B": 57,
+      "P_inclusive": 0,
+      "P_strict": 0,
+      "overlaps_total": 28,
+      "overlaps_0_shared": 0,
+      "overlaps_ge1_shared": 28,
+      "proj4_span_mean_fp": 2.25,
+      "proj4_span_max_fp": 4,
+      "proj4_span_mean_tp": 43.25,
+      "proj4_median_edge_mean_fp": 0.5,
+      "proj4_median_edge_max_fp": 1,
+      "proj4_median_edge_mean_tp": 52.0,
+      "proj4_core_q5_95_mean_fp": 1.5,
+      "proj4_core_q5_95_max_fp": 3,
+      "proj4_core_q5_95_mean_tp": 46.25,
+      "proj4_fixed_ref_mean_fp": null,
+      "proj4_fixed_ref_max_fp": null,
+      "proj4_fixed_ref_mean_tp": null
+    },
+    "proj4_detail": {
+      "elevation_degrees": 35.0,
+      "scales": {
+        "xy_span": 47.394469595487195,
+        "core_span_q5_95": 40.438200998232276,
+        "median_edge_length": 0.7951078109184142,
+        "edge_length_count": 738,
+        "span_center": [
+          2.455536232488763,
+          -18.415260646707026
+        ],
+        "core_center_q5_95": [
+          3.199448290770018,
+          -17.708994647861125
+        ],
+        "median_edge_center": [
+          6.382844335876638,
+          -18.748893213173947
+        ],
+        "core_fallback_used": false,
+        "median_edge_fallback_used": false,
+        "z_step_world_span": 0.47394469595487193,
+        "z_step_world_core_q5_95": 0.40438200998232277,
+        "z_step_world_median_edge": 0.07951078109184143
+      },
+      "span": {
+        "mean_fp": 2.25,
+        "max_fp": 4,
+        "mean_tp": 43.25,
+        "z_step_world": 0.47394469595487193,
+        "norm_scale": 47.394469595487195,
+        "z_step_norm": 0.01,
+        "per_dir": {
+          "az45": {
+            "fp": 0,
+            "tp": 45
+          },
+          "az135": {
+            "fp": 4,
+            "tp": 48
+          },
+          "az225": {
+            "fp": 2,
+            "tp": 38
+          },
+          "az315": {
+            "fp": 3,
+            "tp": 42
+          }
+        }
+      },
+      "median_edge": {
+        "mean_fp": 0.5,
+        "max_fp": 1,
+        "mean_tp": 52.0,
+        "z_step_world": 0.07951078109184143,
+        "norm_scale": 0.7951078109184142,
+        "z_step_norm": 0.1,
+        "per_dir": {
+          "az45": {
+            "fp": 0,
+            "tp": 55
+          },
+          "az135": {
+            "fp": 0,
+            "tp": 57
+          },
+          "az225": {
+            "fp": 1,
+            "tp": 48
+          },
+          "az315": {
+            "fp": 1,
+            "tp": 48
+          }
+        }
+      },
+      "core_q5_95": {
+        "mean_fp": 1.5,
+        "max_fp": 3,
+        "mean_tp": 46.25,
+        "z_step_world": 0.40438200998232277,
+        "norm_scale": 40.438200998232276,
+        "z_step_norm": 0.01,
+        "per_dir": {
+          "az45": {
+            "fp": 0,
+            "tp": 50
+          },
+          "az135": {
+            "fp": 1,
+            "tp": 52
+          },
+          "az225": {
+            "fp": 2,
+            "tp": 40
+          },
+          "az315": {
+            "fp": 3,
+            "tp": 43
+          }
+        }
+      }
+    },
+    "bounds_diagnosis": {
+      "graph_counts": {
+        "node_count": 527,
+        "hyperedge_count": 232,
+        "face_hyperedge_count": 174,
+        "valid_polygon_count": 174,
+        "invalid_or_self_crossing_count": 0,
+        "pinched_or_degenerate_count": 0,
+        "empty_input": false,
+        "area_tolerance_used": 1e-09
+      },
+      "xy_overlap_diagnosis": {
+        "overlaps_total": 28,
+        "overlaps_0_shared": 0,
+        "overlaps_1_shared": 5,
+        "overlaps_2_shared": 10,
+        "overlaps_ge3_shared": 13,
+        "overlaps_ge1_shared": 28,
+        "C_all": {
+          "edge_count": 28,
+          "omega": 3,
+          "omega_is_exact": true,
+          "clique_witness": [
+            84,
+            86,
+            87
+          ],
+          "dsatur_K": 3
+        },
+        "C_ge1": {
+          "edge_count": 28,
+          "omega": 3,
+          "omega_is_exact": true,
+          "clique_witness": [
+            84,
+            86,
+            87
+          ],
+          "dsatur_K": 3
+        },
+        "C_ge2": {
+          "edge_count": 23,
+          "omega": 3,
+          "omega_is_exact": true,
+          "clique_witness": [
+            0,
+            1,
+            2
+          ],
+          "dsatur_K": 3
+        },
+        "C_0": {
+          "edge_count": 0,
+          "omega": 1,
+          "omega_is_exact": true,
+          "clique_witness": [
+            0
+          ],
+          "dsatur_K": 1
+        },
+        "actual_K": 3,
+        "same_layer_violations": 0
+      },
+      "topo_ge3_diagnosis": {
+        "pair_count": 17,
+        "realized_in_xy_count": 13,
+        "unrealized_in_xy_count": 4,
+        "omega_topo_ge3": 3,
+        "omega_is_exact": true,
+        "dsatur_K_topo_ge3": 3,
+        "witness_edge_indices": [
+          86,
+          87,
+          88
+        ],
+        "witness_edge_ids": [
+          86,
+          87,
+          88
+        ]
+      },
+      "two_adjacent_bundle_diagnosis": {
+        "bundle_count_q_ge_3": 18,
+        "max_q_all": 4,
+        "max_q_ge_3": 4,
+        "bundle_lower_bound": 2,
+        "q_histogram": {
+          "3": 17,
+          "4": 1
+        },
+        "top_bundles": [
+          {
+            "u": 180,
+            "v": 182,
+            "q": 4,
+            "lower_bound": 2,
+            "edge_indices": [
+              77,
+              92,
+              93,
+              94
+            ],
+            "edge_ids": [
+              77,
+              92,
+              93,
+              94
+            ]
+          },
+          {
+            "u": 1,
+            "v": 2,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              0,
+              1,
+              2
+            ],
+            "edge_ids": [
+              0,
+              1,
+              2
+            ]
+          },
+          {
+            "u": 1,
+            "v": 3,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              0,
+              1,
+              2
+            ],
+            "edge_ids": [
+              0,
+              1,
+              2
+            ]
+          },
+          {
+            "u": 1,
+            "v": 4,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              0,
+              1,
+              2
+            ],
+            "edge_ids": [
+              0,
+              1,
+              2
+            ]
+          },
+          {
+            "u": 166,
+            "v": 196,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              86,
+              87,
+              88
+            ],
+            "edge_ids": [
+              86,
+              87,
+              88
+            ]
+          },
+          {
+            "u": 166,
+            "v": 197,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              86,
+              87,
+              88
+            ],
+            "edge_ids": [
+              86,
+              87,
+              88
+            ]
+          },
+          {
+            "u": 196,
+            "v": 197,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              86,
+              87,
+              88
+            ],
+            "edge_ids": [
+              86,
+              87,
+              88
+            ]
+          },
+          {
+            "u": 2,
+            "v": 3,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              0,
+              1,
+              2
+            ],
+            "edge_ids": [
+              0,
+              1,
+              2
+            ]
+          },
+          {
+            "u": 2,
+            "v": 4,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              0,
+              1,
+              2
+            ],
+            "edge_ids": [
+              0,
+              1,
+              2
+            ]
+          },
+          {
+            "u": 3,
+            "v": 4,
+            "q": 3,
+            "lower_bound": 2,
+            "edge_indices": [
+              0,
+              1,
+              2
+            ],
+            "edge_ids": [
+              0,
+              1,
+              2
+            ]
+          }
+        ]
+      },
+      "oliver_forbidden_diagnosis": {
+        "three_adjacent_2_bundle_pair_count": 17,
+        "two_adjacent_3_bundle_count": 18,
+        "strangled_vertex_candidate_count": 1,
+        "strangled_hyperedge_candidate_count": 0,
+        "has_forbidden_structure": true,
+        "convex_polygon_planar_necessary_ok": false,
+        "oliver_min_layers_lb": 2,
+        "strangled_vertex_samples": [
+          {
+            "vertex_id": 2,
+            "incident_face_count": 4,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              0,
+              1,
+              2
+            ],
+            "cycle_edge_ids": [
+              0,
+              1,
+              2
+            ]
+          }
+        ],
+        "strangled_hyperedge_samples": []
+      },
+      "summary": {
+        "xy_omega_all": 3,
+        "xy_dsatur_K_all": 3,
+        "xy_omega_ge1": 3,
+        "xy_dsatur_K_ge1": 3,
+        "topo_omega_ge3": 3,
+        "bundle_lower_bound": 2,
+        "oliver_min_layers_lb": 2,
+        "strangled_vertex_count": 1,
+        "strangled_hyperedge_count": 0,
+        "combined_topo_lower_bound": 3,
+        "actual_K": 3
+      }
+    },
+    "metrics_2d_shape": {
+      "face_count": 174,
+      "regularity_mean": 1.4732,
+      "regularity_median": 1.0324,
+      "regularity_max": 40.2535,
+      "concave_faces": 19,
+      "acute_lt15_faces": 5,
+      "acute_lt15_corners": 10,
+      "min_angle_median_deg": 59.94,
+      "min_angle_min_deg": 1.04,
+      "false_inclusion_contains": 8,
+      "false_inclusion_covers": 8,
+      "min_vertex_distance": 0.099493,
+      "xy_span": 47.39447,
+      "core_span_q5_95": 40.438201,
+      "median_edge_length": 0.795108
+    },
+    "metrics_mental_map": {
+      "max_disp_norm": 0.04027,
+      "mean_disp_norm": 0.00479,
+      "p95_disp_norm": 0.01143,
+      "knn5_preservation": 0.8008,
+      "knn10_preservation": 0.8755,
+      "procrustes_residual": 0.000492
+    },
+    "verification": {
+      "same_layer_overlap_violations": 0,
+      "invalid_or_self_intersecting_faces": 0,
+      "pinched_or_degenerate_faces": 0,
+      "empty_input": false,
+      "node_ids_preserved": true,
+      "memberships_preserved": true,
+      "all_valid": true
+    }
+  }
+}

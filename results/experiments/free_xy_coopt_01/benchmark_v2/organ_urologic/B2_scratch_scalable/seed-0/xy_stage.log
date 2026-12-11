@@ -1,0 +1,56 @@
+$ .venv/Scripts/python.exe -B solve_polygon_layout.py results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\input_clean.json results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\xy_layout.json --mode scalable --initialization hu-bipartite --iterations 160 --max-cycles 2 --seed 0 --report results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\xy_report.json --preview results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\xy_preview.svg --quality-preview results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\xy_all_faces.html --sfdp sfdp.exe
+# exit=0 elapsed_s=10.733
+
+--- STDOUT ---
+Optimizing 57 nodes, 31 hyperedges, 31 polygon faces.
+  paper_1 47: E=388.134, regularity=1.292, concave=13
+  paper_1 49: E=388.134, regularity=1.292, concave=13
+  paper exhaustive swap sweep 1: accepted=14, E=369.491
+  paper_2 10: E=358.015, regularity=1.26, concave=12
+  paper_2 12: E=358.015, regularity=1.26, concave=12
+  paper exhaustive swap sweep 2: accepted=6, E=353.575
+  paper_final_refine 23: E=335.613, regularity=1.214, concave=12
+  paper_final_refine 25: E=335.613, regularity=1.214, concave=12
+  consensus_initial_refine 150: E=615.443, regularity=1.388, concave=12
+  consensus_initial_refine 160: E=615.437, regularity=1.388, concave=12
+  regular_polygon_fit_1 51: E=513.604, regularity=1.183, concave=11
+  regular_polygon_fit_1 53: E=513.604, regularity=1.183, concave=11
+  regular_polygon_fit exhaustive swap sweep 1: accepted=3, E=512.984
+  regular_polygon_fit_2 1: E=512.984, regularity=1.189, concave=9
+  regular_polygon_fit exhaustive swap sweep 2: accepted=0, E=512.984
+{
+  "before": {
+    "faces": 31,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 18,
+    "mean_regularity_ratio": 2.56067066015384,
+    "median_regularity_ratio": 2.1225439538726185,
+    "mean_hull_deficit": 0.0877862232252659,
+    "minimum_node_distance": 0.05576290075299428
+  },
+  "after": {
+    "faces": 31,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 9,
+    "mean_regularity_ratio": 1.1892947096222721,
+    "median_regularity_ratio": 1.1389077526343057,
+    "mean_hull_deficit": 0.006344227089494047,
+    "minimum_node_distance": 0.06487311234247692
+  },
+  "all_face_judgment": {
+    "checked_faces": 31,
+    "quality_pass_count": 12,
+    "quality_fail_count": 19,
+    "regression_count": 2,
+    "quality_status": "incomplete"
+  },
+  "paper_initial_energy": 589.7447597785621,
+  "paper_phase_final_energy": 335.6125452923002,
+  "final_objective_energy": 512.9839550020864
+}
+Saved results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\xy_layout.json; comparison: results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\xy_preview.svg; metrics: results\experiments\free_xy_coopt_01\benchmark_v2\organ_urologic\B2_scratch_scalable\seed-0\xy_report.json
+
+--- STDERR ---
+

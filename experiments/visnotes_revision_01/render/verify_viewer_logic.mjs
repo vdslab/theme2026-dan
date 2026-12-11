@@ -15,7 +15,7 @@ const fixture = JSON.parse(await readFile(join(here, "audit_fixture.json"), "utf
 
 const ALLOWED_ROLES = new Set([
     "face_fill", "face_outline", "pillar_main", "pillar_sub", "pillar_halo",
-    "socket", "node_sphere", "layer_plate", "layer_bracket", "footprint",
+    "socket", "node_sphere", "layer_plate", "layer_bracket", "footprint", "pierce-ring",
 ]);
 const JAPANESE_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/;
 
@@ -41,7 +41,7 @@ for (const id of [
     "expand", "expand-value", "node-query", "node-results", "node-details", "clear-node",
     "remove-b", "reset-view", "focus-zoom", "all-layers", "theme-mode", "lang-mode",
     "xray-toggle", "cues-toggle", "opaque-toggle", "fillet-toggle", "hub-pillars-toggle",
-    "anonymize-toggle", "global-style", "elevation-presets", "azimuth-presets",
+    "anonymize-toggle", "pierce-toggle", "zghost-toggle", "global-style", "elevation-presets", "azimuth-presets",
     "framing-mode", "style-a", "style-b", "file-a", "file-b", "pane-a", "pane-b",
 ]) {
     assert.ok(htmlText.includes(`id="${id}"`), `Missing DOM element #${id}`);
@@ -451,6 +451,8 @@ const idTags = [
     ["chip-fillet", "label"], ["label-fillet", "span"], ["fillet-toggle", "input"],
     ["chip-hubpillars", "label"], ["label-hubpillars", "span"], ["hub-pillars-toggle", "input"],
     ["chip-anonymize", "label"], ["label-anonymize", "span"], ["anonymize-toggle", "input"],
+    ["chip-pierce", "label"], ["label-pierce", "span"], ["pierce-toggle", "input"],
+    ["chip-zghost", "label"], ["label-zghost", "span"], ["zghost-toggle", "input"],
     ["camera-title", "h2"], ["label-elevation", "span"], ["elevation-presets", "div"],
     ["label-azimuth", "span"], ["azimuth-presets", "div"],
     ["label-framing", "span"], ["framing-mode", "select"],
@@ -518,6 +520,7 @@ for (const slot of ["a", "b"]) {
         makeElement("span", { className: "legend-focus" }),
         makeElement("span", { className: "legend-ctx" }),
         makeElement("span", { className: "legend-socket" }),
+        makeElement("span", { className: "legend-pierce" }),
     ];
     pane.children.push(...children);
     pane.hidden = slot === "b";
@@ -1036,6 +1039,101 @@ elements.get("framing-mode").dispatchEvent(new Event("change"));
 assert.equal(view.camera.zoom, 1, "Switching back to framing=full restores zoom=1");
 
 // =========================================================================
+// NEW REGRESSION AUDIT (8): ?pierce=1 / #pierce-toggle warning rings (role="pierce-ring")
+// =========================================================================
+await loadURL(view, "/audit_fixture.json");
+selectVertex(1);
+view.render();
+assert.equal(
+    view.highlight.children.filter((o) => o.userData.role === "pierce-ring").length,
+    0,
+    "pierce-ring must not render when pierce-toggle is OFF",
+);
+elements.get("pierce-toggle").checked = true;
+elements.get("pierce-toggle").dispatchEvent(new Event("change"));
+view.render();
+const fixturePiercePrimary = view.highlight.children.filter(
+    (o) => o.userData.role === "pierce-ring" && o.userData.isPiercePrimary,
+);
+const fixturePierceHalo = view.highlight.children.filter(
+    (o) => o.userData.role === "pierce-ring" && o.userData.isPierceHalo,
+);
+assert.equal(fixturePiercePrimary.length, 1, "Vertex 1 pillar pierces Nonmember blocker (id=12) at layer 1");
+assert.equal(fixturePiercePrimary[0].userData.edgeId, 12, "Pierce ring must target edge id=12");
+assert.equal(fixturePiercePrimary[0].userData.height, 1, "Pierce ring must sit at height=1");
+assert.equal(fixturePierceHalo.length, 1, "Pierce ring must include dashed outer halo");
+assertAllRenderablesHaveValidRole(view, "audit_fixture pierce=1");
+
+// Compare DBLP V68 First-fit (piercing > 0) vs 4-Dir (piercing == 0)
+await Promise.all([loadURL(view, "/dblp_ff.json"), loadURL(viewB, "/dblp_prop.json")]);
+selectVertex(68);
+elements.get("style-a").value = "focus";
+elements.get("style-b").value = "focus";
+elements.get("style-a").dispatchEvent(new Event("change"));
+view.render();
+viewB.render();
+const dblpPierceFF = view.highlight.children.filter((o) => o.userData.role === "pierce-ring" && o.userData.isPiercePrimary).length;
+const dblpPierceProp = viewB.highlight.children.filter((o) => o.userData.role === "pierce-ring" && o.userData.isPiercePrimary).length;
+assert.ok(dblpPierceFF >= 1, `DBLP V68 First-fit must show >=1 pierce-ring (got ${dblpPierceFF})`);
+assert.equal(dblpPierceProp, 0, `DBLP V68 4-Dir must show 0 pierce-rings (got ${dblpPierceProp})`);
+assertAllRenderablesHaveValidRole(view, "DBLP V68 FF pierce=1");
+assertAllRenderablesHaveValidRole(viewB, "DBLP V68 4-Dir pierce=1");
+
+elements.get("pierce-toggle").checked = false;
+elements.get("pierce-toggle").dispatchEvent(new Event("change"));
+assert.equal(view.highlight.children.filter((o) => o.userData.role === "pierce-ring").length, 0, "Turning off pierce-toggle clears all pierce-rings");
+elements.get("remove-b").dispatchEvent(new Event("click"));
+
+// =========================================================================
+// NEW REGRESSION AUDIT (9): ?zghost=1 / #zghost-toggle Z-slice ghost mode
+// =========================================================================
+await loadURL(view, "/audit_fixture.json");
+elements.get("clear-node").dispatchEvent(new Event("click"));
+elements.get("style-a").value = "fill";
+elements.get("style-a").dispatchEvent(new Event("change"));
+elements.get("layer-low").value = "1";
+elements.get("layer-low").dispatchEvent(new Event("change"));
+elements.get("layer-high").value = "1";
+elements.get("layer-high").dispatchEvent(new Event("change"));
+const backPlaneEntry = view.entries.find((e) => e.edge.id === 10);
+const blockerEntryZ = view.entries.find((e) => e.edge.id === 12);
+assert.equal(backPlaneEntry.objects[0].visible, false, "Out-of-slice layer 0 hidden when zghost=false");
+assert.equal(blockerEntryZ.objects[0].visible, true, "In-slice layer 1 visible when zghost=false");
+
+elements.get("zghost-toggle").checked = true;
+elements.get("zghost-toggle").dispatchEvent(new Event("change"));
+view.render();
+const ghostFill = backPlaneEntry.objects.find((o) => o.userData.role === "face_fill");
+const ghostOutline = backPlaneEntry.objects.find((o) => o.userData.role === "face_outline");
+const activeFill = blockerEntryZ.objects.find((o) => o.userData.role === "face_fill");
+assert.equal(ghostFill.visible, true, "Out-of-slice layer 0 stays visible as ghost when zghost=true");
+assert.equal(ghostFill.userData.isGhost, true, "Out-of-slice fill tagged isGhost=true");
+assert.ok(ghostFill.material.opacity <= 0.035 && ghostFill.material.opacity > 0, `Ghost fill opacity must be ~0.03 (got ${ghostFill.material.opacity})`);
+assert.ok(ghostOutline.material.opacity <= 0.065 && ghostOutline.material.opacity > 0, `Ghost outline opacity must be ultra-faint (got ${ghostOutline.material.opacity})`);
+assert.equal(activeFill.userData.isGhost, false, "In-slice fill tagged isGhost=false");
+assert.ok(activeFill.material.opacity >= 0.35, `In-slice fill must be emphasized under zghost=true (got ${activeFill.material.opacity})`);
+assertAllRenderablesHaveValidRole(view, "audit_fixture zghost=1");
+
+// Full-range + 1-hop auto focus-band ghosting check on DBLP Proposed V68 (L6-L7 out of L0-L9)
+await loadURL(view, "/dblp_prop.json");
+selectVertex(68);
+elements.get("style-a").value = "focus";
+elements.get("style-a").dispatchEvent(new Event("change"));
+view.render();
+const dblpGhostCount = view.entries.filter((e) => e.objects.some((o) => o.visible && o.userData.isGhost)).length;
+const dblpFocusSolidCount = view.entries.filter((e) => e.objects.some((o) => o.visible && o.userData.isFocus && !o.userData.isGhost)).length;
+assert.ok(dblpGhostCount > 0, `DBLP V68 zghost=1 must ghost out-of-band layers (got ${dblpGhostCount})`);
+assert.equal(dblpFocusSolidCount, 7, `DBLP V68 zghost=1 must emphasize all 7 focus edges (got ${dblpFocusSolidCount})`);
+assertAllRenderablesHaveValidRole(view, "DBLP V68 zghost=1");
+
+elements.get("zghost-toggle").checked = false;
+elements.get("zghost-toggle").dispatchEvent(new Event("change"));
+elements.get("all-layers").dispatchEvent(new Event("click"));
+elements.get("clear-node").dispatchEvent(new Event("click"));
+elements.get("style-a").value = "fill";
+elements.get("style-a").dispatchEvent(new Event("change"));
+
+// =========================================================================
 // NEW REGRESSION AUDIT (6): Zero external network access + Item 7 & 14 recovery
 // =========================================================================
 await loadURL(view, "https://cdn.example.com/evil.json");
@@ -1070,6 +1168,8 @@ const summary = {
         anonymize_zero_vocab_leak: { pass: true, tokens_checked: secretTokens.length, leaks: 0 },
         offline_zero_external_network: { pass: true, fetches_recorded: fetchedUrls.length, external_fetches: 0 },
         framing_core_5_95_verified: { pass: true, full_zoom: fullFramingZoom, core_zoom: coreFramingZoom, full_step: fullFramingStep, core_step: coreFramingStep },
+        pierce_ring_highlight_verified: { pass: true, fixture_rings: fixturePiercePrimary.length, dblp_ff_rings: dblpPierceFF, dblp_prop_rings: dblpPierceProp },
+        zghost_slice_mode_verified: { pass: true, ghost_fill_opacity: ghostFill.material.opacity, active_fill_opacity: activeFill.material.opacity, dblp_ghost_edges: dblpGhostCount },
     },
 };
 await writeFile(join(here, "logic_verification_report.json"), JSON.stringify(summary, null, 2) + "\n", "utf8");

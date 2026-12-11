@@ -1,0 +1,57 @@
+\section{2.5D XY--Z Co-Optimization Framework}
+\label{sec:coopt_method}
+
+To resolve planar overlap bottlenecks without inducing the XY--Z conflict, \texttt{Co-Opt v2} alternates continuous 2.5D-aware XY optimization with discrete $Z$-layer simulated annealing across $T_{\mathrm{outer}} = 4$ outer cycles, controlled by a single mental-map anchor parameter $\mu \ge 0$. When $\mu > 0$ (\textbf{Mode~A}, bounded mental map), optimization initializes from the input 2D embedding $\mathbf{P}^{(0)}$ and anchors vertices near their original positions; when $\mu = 0$ (\textbf{Mode~B}, free-XY 2.5D synthesis), optimization starts from a structure-aware multilevel embedding that globally untangles $0$-shared overlaps before joint refinement.
+
+\subsection{Structure-Aware Multilevel XY Initialization}
+Dense hypergraphs with high overlap cliques cannot be untangled reliably by local gradient steps alone, while naive $O(m^2)$ pairwise force untangling scales poorly. Our multilevel initializer (\texttt{multilevel\_init.py}) constructs a clean starting embedding in $O(m \log m)$ time per level:
+\begin{enumerate}
+  \item \textbf{Component Decomposition:} Connected components are extracted so isolated or tiny components are solved exactly without global interference, then packed via deterministic shelf packing.
+  \item \textbf{Twin/Pendant Contraction \& Heavy-Edge Jaccard Coarsening:} Vertices with identical incident hyperedge signatures (structural twins) are contracted into weighted supernodes, and degree-1 pendant vertices are attached to deterministic non-pendant hosts in their incident edge. Subsequent coarsening levels match pairs by normalized heavy-edge hyperedge affinity $s(u,v) = \frac{\sum_{e \ni u,v} w_e / (|e|-1)}{\sqrt{d_u d_v}} \cdot (1 + 0.15|m_u - m_v|)^{-1}$ (using bounded strided sampling for $|e| > 24$ to preserve linear cost) and merge duplicate coarse hyperedges while recording reversible maps.
+  \item \textbf{Coarsest Spectral Embedding \& $0$-Shared Separation:} The coarsest graph is embedded via normalized weighted Laplacian eigenvectors (\texttt{eigh} for $n_c \le 140$, Lanczos \texttt{eigsh} otherwise), refined with $0$-shared face repulsion and bounded-span cohesion.
+  \item \textbf{Hierarchical Uncoarsening \& Safe Starrization:} Twins split directionally, pendants are placed into vacant angular sectors, and a \texttt{cKDTree}-accelerated $O(m \log m)$ local refinement separates close vertices while preserving minimum vertex distance. Every polygon face is ordered via non-crossing angular starrization (\texttt{safe\_starrize}) with 2-opt uncrossing fallback.
+\end{enumerate}
+For Mode~B, an $O(m \log m)$ bounding-box pre-filter compares the multilevel candidate against input coordinates (and optional warm-starts), selecting the lowest-conflict valid start before Cycle~0.
+
+\subsection{2.5D-Aware Scale-Invariant XY Objective}
+Given current integer layer assignments $\mathbf{z}^{(t)}$ at outer cycle $t$, the XY step minimizes a smooth composite energy over normalized vertex coordinates $\mathbf{P} \in \mathbb{R}^{n \times 2}$:
+\begin{align}
+  \mathcal{E}_{\mathrm{XY}}(\mathbf{P}; \mathbf{z}^{(t)}) ={}&
+    \mathcal{E}_{\mathrm{shape}} + \mathcal{E}_{\mathrm{sep}} + \mathcal{E}_{\mathrm{FI+P}} + \mathcal{E}_{\mathrm{coh}} \nonumber \\
+    &+ \mathcal{E}_{\mathrm{proj,4dir}} + \mathcal{E}_{\mathrm{scale}} + \mathcal{E}_{\mathrm{edge2}} + \mu \mathcal{E}_{\mathrm{anchor}}.
+  \label{eq:xy_energy}
+\end{align}
+Every geometric term is explicitly normalized by intrinsic face scale (median edge length $\ell_{\mathrm{med}}$ or per-face perimeter/area) to eliminate late-stage circular template inflation and weight inversion:
+
+\textbf{Scale-Invariant Polygon Shape ($\mathcal{E}_{\mathrm{shape}}$).}
+For each polygon face $i$ ($k_i = |e_i| \ge 3$) with perimeter $L_i$, smooth area $|A_i| = \sqrt{A_i^2 + \epsilon}$, edge lengths $\ell_{i,r}$, and convex hull area $A_i^{\mathrm{hull}}$, we combine:
+\begin{align}
+  \mathcal{E}_{\mathrm{PR}} &= w_{\mathrm{pr}} \sum_i \frac{u_i + 0.25\,u_i^2 / (1 + 0.12 u_i)}{\sqrt{k_i}}, \\
+  u_i &= \max\!\left(0,\; \frac{L_i^2}{4k_i\tan(\pi/k_i)|A_i|} - 1\right), \\
+  \mathcal{E}_{\mathrm{PA}} &= w_{\mathrm{pa}} \sum_i \max\!\left(0,\; \frac{k_i \sum_r \ell_{i,r}^2}{L_i^2} - 1\right), \\
+  \mathcal{E}_{\mathrm{conv}} &= w_{\mathrm{conv}} \sum_{i:\,k_i \ge 4} \left(d_i + 0.5\,d_i^2\right), \quad d_i = \max\!\left(0,\; 1 - \frac{|A_i|}{A_i^{\mathrm{hull}}}\right),
+\end{align}
+plus a quadratic minimum-area floor guard preventing faces from collapsing into dust in Mode~B.
+
+\textbf{Selective 8-Axis LSE Convex-Hull Separation ($\mathcal{E}_{\mathrm{sep}}$).}
+We project polygon vertices onto $8$ evenly spaced unit axes $\mathbf{u}_a = (\cos(a\pi/8), \sin(a\pi/8))$ ($a=0,\dots,7$), yielding $16$ directed half-spaces. For each face $i$ and axis $a$, smooth log-sum-exp support bounds $s_{i,a}^{\min} = \min_{v \in e_i}(\mathbf{p}_v{\cdot}\mathbf{u}_a) - \tau \log \sum_{v \in e_i} e^{(\min - \mathbf{p}_v{\cdot}\mathbf{u}_a)/\tau}$ and $s_{i,a}^{\max}$ softly bound its convex hull. Crucially, separation is \emph{selective}:
+\begin{itemize}
+  \item \textbf{$0$-shared pairs ($W_{ij}{=}0$, all layers):} penalized with positive margin $m_{\mathrm{sep}}$ using outward LSE bounds so unrelated polygons separate cleanly in XY, eliminating planar cliques and oblique clutter.
+  \item \textbf{Same-layer shared pairs ($W_{ij}{\ge}1, z_i{=}z_j$):} penalized with exact min/max bounds and margin $0$, allowing polygons to touch at shared vertices without overlapping interiors.
+  \item \textbf{Different-layer shared pairs ($W_{ij}{\ge}1, z_i{\neq}z_j$):} \emph{released} from $\mathcal{E}_{\mathrm{sep}}$ and instead pulled together by $\mathcal{E}_{\mathrm{coh}}$.
+\end{itemize}
+For each active pair $(i,j)$, let $g_{ij} = \max_a \max(s_{j,a}^{\min}-s_{i,a}^{\max}, s_{i,a}^{\min}-s_{j,a}^{\max})$; whenever $g_{ij} < m_{ij}$, we accumulate $w_{\mathrm{sep}} \ell_{\mathrm{med}}^{-2} w_{ij} (m_{ij} - g_{ij})^2$ along the winning axis.
+
+\textbf{Uncapped Pillar-Boosted Pre-Intrusion Barrier ($\mathcal{E}_{\mathrm{FI+P}}$).}
+Rather than truncating candidate pairs or suppressing false inclusions post-hoc, a spatial index extracts \emph{all} non-member vertices $v \notin e_f$ inside or within margin $m_{\mathrm{pen}}$ of polygon $P_f$. Let $\delta_{v,f}$ be the signed clearance to the nearest boundary edge of $P_f$ ($\delta_{v,f} < 0$ inside). Each active pair contributes $\frac{1}{2} w_{\mathrm{fi}} m_{\mathrm{pen}}^{-2} w_{v,f}^{\mathrm{3D}} \eta_v \max(0, m_{\mathrm{pen}} - \delta_{v,f})^2$, where $\eta_v = (\deg_{\mathrm{act}}(v))^{-1/2}$ provides fan-in damping and $w_{v,f}^{\mathrm{3D}} = 2.5$ (default \texttt{fi\_pillar\_boost}) whenever layer $z_f$ lies inside vertex $v$'s vertical pillar interval $[m_v, M_v]$ (otherwise $1.0$). Thus vertices whose pillars would pierce $P_f$ receive $2.5{\times}$ stronger outward clearance forces.
+
+\textbf{Inter-Layer Cohesion ($\mathcal{E}_{\mathrm{coh}}$) and 4-Azimuth Projection ($\mathcal{E}_{\mathrm{proj,4dir}}$).}
+Shared-vertex pairs separated across layers receive centroid attraction $\mathcal{E}_{\mathrm{coh}} = \frac{1}{2} w_{\mathrm{coh}} \ell_{\mathrm{med}}^{-2} \sum_{W_{ij}\ge 1} \tilde{w}_{ij} \|\mathbf{c}_i - \mathbf{c}_j\|^2$ to keep pillars compact. Simultaneously, $\mathcal{E}_{\mathrm{proj,4dir}}$ applies the same 8-axis LSE separation directly in the four $35^\circ$-elevation orthographic spaces ($\theta \in \{45^\circ, 225^\circ, 135^\circ, 315^\circ\}$) with vertical layer offsets $\pm z_i \cos(35^\circ)/100$ for nearby $0$-shared pairs, directly guiding XY coordinates away from oblique false crossings. Finally, $\mathcal{E}_{\mathrm{scale}}$ damps RMS coordinate runaway, $\mathcal{E}_{\mathrm{edge2}}$ regulates binary edges, and $\mu \mathcal{E}_{\mathrm{anchor}} = \mu \sum_v \|\mathbf{p}_v - \mathbf{p}_v^{(0)}\|^2$ (plus optional per-vertex displacement cap in high/mid Mode~A) enforces mental-map fidelity.
+
+\subsection{C++17 Native Kernel, Strict Geometry Guards, and \texorpdfstring{$Z$}{Z} Warm-Start}
+To achieve near-interactive ($1$--$3\text{s}$) pure solve runtimes up to $E \approx 1{,}000$, we moved both inner XY optimization and all inter-cycle geometric/coloring hot paths into native C++17 (\texttt{native/coopt\_25d\_kernel.cpp} + \texttt{compact\_search.dll}):
+\begin{itemize}
+  \item \textbf{$O(m)$ Spatial-Hash Pruning \& Guarded Jacobi L-BFGS:} Every $6$ steps, a uniform spatial hash refreshes active separation, pre-intrusion, and 4-Dir pairs. Two-loop Jacobi-preconditioned L-BFGS steps are vetted by a strict geometry guard checking orientation, area floor, vertex pinching, and segment non-intersection; backtracking halves non-simple steps and rejects non-decreasing updates.
+  \item \textbf{Native C++17 Overlap, 4-Dir Projection, FI, \& DSatur:} Between XY and $Z$ stages, \texttt{coopt\_25d\_kernel} executes exact overlap extraction (sweep-and-prune, triangulation, Sutherland--Hodgman), 4-azimuth projection tables with CSR adjacency, non-member FI point containment, and exact DSatur coloring in C++17 (routing only boundary-ambiguous pairs to exact Shapely fallback).
+  \item \textbf{Warm-Started $Z$-SA, Monotonic Acceptance, \& Independent \texttt{STRtree} Audit:} Native C++17 CSR SA (\texttt{compact\_search.dll}) minimizes $J(z) = B + 0.25 F_{\mathrm{scaled}} + 0.25 P(z) + 1.0 \bar{C}_{\mathrm{fp,4dir}}$ from fresh DSatur and a warm-started repair of $\mathbf{z}^{(t-1)}$, retaining the better valid coloring. Outer cycles accept strictly improving unified 2.5D scores. Post-solve, an independent Shapely \texttt{STRtree} audit (timed separately as \texttt{eval\_s}) verifies zero same-layer overlaps and zero invalid, degenerate, or pinched polygons.
+\end{itemize}

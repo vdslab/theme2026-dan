@@ -1,0 +1,2713 @@
+{
+  "mode": "scalable",
+  "method": "Hu initialization + raw PR/PA/PS/PI + area centroids + L-BFGS + exhaustive pair swaps",
+  "paper": "https://arxiv.org/html/2108.00671v1",
+  "context_paper": "https://arxiv.org/html/2407.19621v1",
+  "initializer": {
+    "algorithm": "Hu multilevel force-directed (Graphviz sfdp)",
+    "representation": "bipartite",
+    "seed": 0,
+    "graph_vertices": 46,
+    "graph_edges": 122,
+    "executable": "C:\\Program Files (x86)\\Graphviz\\bin\\sfdp.exe",
+    "version": "sfdp - graphviz version 14.0.2 (20251019.1705)"
+  },
+  "dual": false,
+  "seed": 0,
+  "nodes": 22,
+  "hyperedges": 24,
+  "incidence_preserved": true,
+  "paper_weights": [
+    0.3,
+    0.16,
+    0.36,
+    0.18,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "final_weights": [
+    0.3,
+    0.16,
+    0.36,
+    0.18,
+    1.0,
+    0.05,
+    10.0
+  ],
+  "energy_terms": [
+    "regularity",
+    "length",
+    "separation",
+    "intersection",
+    "regular_fit",
+    "collision",
+    "convexity"
+  ],
+  "energy_comparison_note": "Initial and paper_baseline use paper_weights; final uses final_weights. Compare energies within the same weight set.",
+  "source_energy_normalized_by_input_side_length": 617.1591077344092,
+  "initial_energy": 314.13761463131056,
+  "initial_terms": {
+    "regularity": 150.0307244009556,
+    "length": 46.245982630854705,
+    "separation": 50.29075702370161,
+    "intersection": 1353.468708675303,
+    "regular_fit": 0.0,
+    "collision": 0.0,
+    "convexity": 0.0
+  },
+  "paper_baseline_energy": 161.69889683501663,
+  "paper_baseline_terms": {
+    "regularity": 120.03732790114422,
+    "length": 16.318969259910293,
+    "separation": 60.15028455196134,
+    "intersection": 563.4586719132312,
+    "regular_fit": 0.0,
+    "collision": 0.0,
+    "convexity": 0.0
+  },
+  "final_energy": 208.25736622475554,
+  "final_terms": {
+    "regularity": 87.66136204046153,
+    "length": 16.492780267404388,
+    "separation": 73.56831779629522,
+    "intersection": 586.5879899640196,
+    "regular_fit": 39.866870832446445,
+    "collision": 0.0,
+    "convexity": 0.7382809337196146
+  },
+  "final_paper_energy": 161.00768605511297,
+  "before": {
+    "faces": 24,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 13,
+    "mean_regularity_ratio": 2.4432255182946836,
+    "median_regularity_ratio": 2.1385369159383094,
+    "mean_hull_deficit": 0.09554422532477223,
+    "minimum_node_distance": 0.03943032526107469
+  },
+  "initializer_metrics": {
+    "faces": 24,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 10,
+    "mean_regularity_ratio": 2.706519898035776,
+    "median_regularity_ratio": 1.9201520307871602,
+    "mean_hull_deficit": 0.037384387970052876,
+    "minimum_node_distance": 0.1524130521061352
+  },
+  "paper_baseline_metrics": {
+    "faces": 24,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 8,
+    "mean_regularity_ratio": 1.3549873242689972,
+    "median_regularity_ratio": 1.1298789070351876,
+    "mean_hull_deficit": 0.030500500393965475,
+    "minimum_node_distance": 0.08068702198345012
+  },
+  "after": {
+    "faces": 24,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 3,
+    "mean_regularity_ratio": 1.2279169910544236,
+    "median_regularity_ratio": 1.0799165180306658,
+    "mean_hull_deficit": 0.010251731105146647,
+    "minimum_node_distance": 0.15472712494298194
+  },
+  "face_metrics_before": [
+    {
+      "id": 3,
+      "label": "CD20",
+      "vertices": 14,
+      "area": 1.1625647239076753,
+      "perimeter": 6.0049692420462595,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.4267108782703875,
+      "hull_deficit": 0.24086294416243648,
+      "side_length_cv": 0.756998422812783
+    },
+    {
+      "id": 5,
+      "label": "CD10",
+      "vertices": 10,
+      "area": 0.7151852530893087,
+      "perimeter": 4.656324825665571,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.332555347100092,
+      "hull_deficit": 0.34426229508196715,
+      "side_length_cv": 0.5209626444120341
+    },
+    {
+      "id": 2,
+      "label": "BCL2",
+      "vertices": 8,
+      "area": 0.25886596660732586,
+      "perimeter": 2.6564656346775046,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.0566441476680515,
+      "hull_deficit": 0.1798029556650247,
+      "side_length_cv": 0.5611282314964479
+    },
+    {
+      "id": 7,
+      "label": "CD43",
+      "vertices": 8,
+      "area": 0.8073042231883122,
+      "perimeter": 4.464090765870262,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.8623208915218556,
+      "hull_deficit": 0.07318161535028977,
+      "side_length_cv": 1.0872013563613767
+    },
+    {
+      "id": 10,
+      "label": "CD3",
+      "vertices": 8,
+      "area": 0.7555471194589463,
+      "perimeter": 4.856342713458252,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.3549560571506474,
+      "hull_deficit": 0.3531854044550038,
+      "side_length_cv": 0.5680707379223383
+    },
+    {
+      "id": 6,
+      "label": "BCL6",
+      "vertices": 7,
+      "area": 0.2161103264769867,
+      "perimeter": 2.644069599516848,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.399101517151318,
+      "hull_deficit": 0.2079772079772081,
+      "side_length_cv": 0.832899192418055
+    },
+    {
+      "id": 0,
+      "label": "EBV",
+      "vertices": 6,
+      "area": 0.7745255598526756,
+      "perimeter": 4.351826587153548,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.7646427395164976,
+      "hull_deficit": 0.17463957283894838,
+      "side_length_cv": 0.5310295858774372
+    },
+    {
+      "id": 12,
+      "label": "CD5",
+      "vertices": 5,
+      "area": 0.24367736614277555,
+      "perimeter": 2.958941077546929,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.4726714008636432,
+      "hull_deficit": 0.11794179077935874,
+      "side_length_cv": 0.7757509693017451
+    },
+    {
+      "id": 1,
+      "label": "CD34",
+      "vertices": 4,
+      "area": 0.043921703042984594,
+      "perimeter": 1.4313199529287246,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.9152398838663545,
+      "hull_deficit": 0.05833333333333224,
+      "side_length_cv": 0.7566046732174556
+    },
+    {
+      "id": 8,
+      "label": "CD30",
+      "vertices": 4,
+      "area": 0.12243660582778915,
+      "perimeter": 1.965974030356032,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.9729872971316775,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.4652198670036347
+    },
+    {
+      "id": 11,
+      "label": "CD8",
+      "vertices": 4,
+      "area": 0.37858175897227553,
+      "perimeter": 3.5341191930222298,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.0619717825936594,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.5178789457877395
+    },
+    {
+      "id": 17,
+      "label": "Cyclin D1",
+      "vertices": 4,
+      "area": 0.09250765773655188,
+      "perimeter": 2.3582639696949386,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 3.757397689307652,
+      "hull_deficit": 0.16491228070175457,
+      "side_length_cv": 0.6280509756492514
+    },
+    {
+      "id": 19,
+      "label": "Myeloperoxidase(MPO)",
+      "vertices": 4,
+      "area": 0.05091808051885838,
+      "perimeter": 1.9752942318288966,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 4.789294959836783,
+      "hull_deficit": 0.05072463768115831,
+      "side_length_cv": 0.82459403090319
+    },
+    {
+      "id": 20,
+      "label": "Monotypic slg",
+      "vertices": 4,
+      "area": 0.22777095560344277,
+      "perimeter": 2.532780472205742,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.7602598033711334,
+      "hull_deficit": 1.1102230246251565e-16,
+      "side_length_cv": 0.472701233142743
+    },
+    {
+      "id": 21,
+      "label": "CD19",
+      "vertices": 4,
+      "area": 0.2545904025942921,
+      "perimeter": 4.071944918412838,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 4.070443948797118,
+      "hull_deficit": 0.08263305322128811,
+      "side_length_cv": 0.3744660974382213
+    },
+    {
+      "id": 22,
+      "label": "TdT",
+      "vertices": 4,
+      "area": 0.2856854135981749,
+      "perimeter": 2.8814002313402542,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.8163482667436213,
+      "hull_deficit": 0.24460431654676262,
+      "side_length_cv": 0.2750319225239619
+    },
+    {
+      "id": 4,
+      "label": "CD79a",
+      "vertices": 3,
+      "area": 0.052861518706601024,
+      "perimeter": 1.7179081159557312,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.686076351263156,
+      "hull_deficit": 5.551115123125783e-16,
+      "side_length_cv": 0.45894276744769985
+    },
+    {
+      "id": 9,
+      "label": "CD15",
+      "vertices": 3,
+      "area": 0.12127054291514394,
+      "perimeter": 3.006636766875306,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 3.5864496043707206,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.5526218044701064
+    },
+    {
+      "id": 13,
+      "label": "Lysozyme",
+      "vertices": 3,
+      "area": 0.0027208134628396996,
+      "perimeter": 0.32898378248294013,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.9138519452311762,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.45461739459085554
+    },
+    {
+      "id": 14,
+      "label": "CD68",
+      "vertices": 3,
+      "area": 0.0027208134628396996,
+      "perimeter": 0.32898378248294013,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.9138519452311762,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.45461739459085554
+    },
+    {
+      "id": 15,
+      "label": "CD4",
+      "vertices": 3,
+      "area": 0.2627528429828111,
+      "perimeter": 3.3670197483951716,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.075878974044099,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.31516268978621204
+    },
+    {
+      "id": 16,
+      "label": "CD117",
+      "vertices": 3,
+      "area": 0.0027208134628396996,
+      "perimeter": 0.32898378248294013,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.9138519452311762,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.45461739459085554
+    },
+    {
+      "id": 18,
+      "label": "MUM1",
+      "vertices": 3,
+      "area": 0.14575786408070138,
+      "perimeter": 2.5823563924263686,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 2.2011948578325202,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.3491411806993785
+    },
+    {
+      "id": 23,
+      "label": "IGH rearrangement",
+      "vertices": 3,
+      "area": 0.02681944699084908,
+      "perimeter": 0.9243274923686255,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.5327102049778922,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.30305624336265397
+    }
+  ],
+  "face_metrics_after": [
+    {
+      "id": 3,
+      "label": "CD20",
+      "vertices": 14,
+      "area": 1.9860920294199504,
+      "perimeter": 6.562300988015387,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.6963932149583407,
+      "hull_deficit": 0.099955566186125,
+      "side_length_cv": 0.5427561483799745
+    },
+    {
+      "id": 5,
+      "label": "CD10",
+      "vertices": 10,
+      "area": 1.6323750714648377,
+      "perimeter": 4.886823046520051,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.1256341046805711,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.29973683777826166
+    },
+    {
+      "id": 2,
+      "label": "BCL2",
+      "vertices": 8,
+      "area": 1.3903212274628602,
+      "perimeter": 4.4194623173545695,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.059862250104193,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.3777385216609287
+    },
+    {
+      "id": 7,
+      "label": "CD43",
+      "vertices": 8,
+      "area": 1.716410230616725,
+      "perimeter": 5.385939393049636,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.2750509427116623,
+      "hull_deficit": 0.05947864632939148,
+      "side_length_cv": 0.30048406681876083
+    },
+    {
+      "id": 10,
+      "label": "CD3",
+      "vertices": 8,
+      "area": 0.8689701457492851,
+      "perimeter": 4.189594835135971,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.5239295903601315,
+      "hull_deficit": 0.08660733400800269,
+      "side_length_cv": 0.5223201250783719
+    },
+    {
+      "id": 6,
+      "label": "BCL6",
+      "vertices": 7,
+      "area": 1.3514954971026076,
+      "perimeter": 4.341512720261339,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.034298587700198,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.2656021383063038
+    },
+    {
+      "id": 0,
+      "label": "EBV",
+      "vertices": 6,
+      "area": 0.7717119378376052,
+      "perimeter": 3.602499822210847,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.213674153371406,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.3758304135671679
+    },
+    {
+      "id": 12,
+      "label": "CD5",
+      "vertices": 5,
+      "area": 0.9784563535168173,
+      "perimeter": 3.92324961221309,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0825784731193109,
+      "hull_deficit": 1.1102230246251565e-16,
+      "side_length_cv": 0.21979285484882463
+    },
+    {
+      "id": 1,
+      "label": "CD34",
+      "vertices": 4,
+      "area": 0.3997316008360816,
+      "perimeter": 2.7865257794246503,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.2140530519662127,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.43505302261060835
+    },
+    {
+      "id": 8,
+      "label": "CD30",
+      "vertices": 4,
+      "area": 0.6051066103602368,
+      "perimeter": 3.1438501648806367,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0208731909795108,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.06007344322839841
+    },
+    {
+      "id": 11,
+      "label": "CD8",
+      "vertices": 4,
+      "area": 0.5147689289430877,
+      "perimeter": 2.931758502846379,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0435759905735202,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.2118940860395086
+    },
+    {
+      "id": 17,
+      "label": "Cyclin D1",
+      "vertices": 4,
+      "area": 0.9947349747160377,
+      "perimeter": 4.012092155694185,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0113801587187778,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.07533612223348335
+    },
+    {
+      "id": 19,
+      "label": "Myeloperoxidase(MPO)",
+      "vertices": 4,
+      "area": 0.48326773893341524,
+      "perimeter": 3.0318300733471815,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.1887811937772,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.3112768216244831
+    },
+    {
+      "id": 20,
+      "label": "Monotypic slg",
+      "vertices": 4,
+      "area": 0.9216549749295218,
+      "perimeter": 3.9300316627409826,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.047378716160007,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.20144006809448708
+    },
+    {
+      "id": 21,
+      "label": "CD19",
+      "vertices": 4,
+      "area": 0.5013587538098639,
+      "perimeter": 2.9370203183020216,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.075338802375619,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.24100926871904105
+    },
+    {
+      "id": 22,
+      "label": "TdT",
+      "vertices": 4,
+      "area": 0.24053481336472193,
+      "perimeter": 2.3504110219226617,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.4354554063029898,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.45242090441352817
+    },
+    {
+      "id": 4,
+      "label": "CD79a",
+      "vertices": 3,
+      "area": 0.033162153605396094,
+      "perimeter": 1.4442706966183683,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 3.0263043320213097,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.4249348717852618
+    },
+    {
+      "id": 9,
+      "label": "CD15",
+      "vertices": 3,
+      "area": 0.3663775955589439,
+      "perimeter": 2.9163373106620893,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.1168754032178054,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.169118959918658
+    },
+    {
+      "id": 13,
+      "label": "Lysozyme",
+      "vertices": 3,
+      "area": 0.32146466115098915,
+      "perimeter": 2.5881881300693124,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0025743081845075,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.02885901298318105
+    },
+    {
+      "id": 14,
+      "label": "CD68",
+      "vertices": 3,
+      "area": 0.32146466115098915,
+      "perimeter": 2.5881881300693124,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0025743081845075,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.02885901298318105
+    },
+    {
+      "id": 15,
+      "label": "CD4",
+      "vertices": 3,
+      "area": 0.31017612947163836,
+      "perimeter": 2.625407512113167,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0691612285843761,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.14546841062705018
+    },
+    {
+      "id": 16,
+      "label": "CD117",
+      "vertices": 3,
+      "area": 0.32146466115098915,
+      "perimeter": 2.5881881300693124,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0025743081845075,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.02885901298318105
+    },
+    {
+      "id": 18,
+      "label": "MUM1",
+      "vertices": 3,
+      "area": 0.3382119061982991,
+      "perimeter": 2.811459849452917,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.1244315061274825,
+      "hull_deficit": 0.0,
+      "side_length_cv": 0.1833670967402505
+    },
+    {
+      "id": 23,
+      "label": "IGH rearrangement",
+      "vertices": 3,
+      "area": 0.5167296027164606,
+      "perimeter": 3.401431889567303,
+      "is_valid": true,
+      "is_degenerate": false,
+      "regularity_ratio": 1.0772545629420207,
+      "hull_deficit": 2.220446049250313e-16,
+      "side_length_cv": 0.15105979259330746
+    }
+  ],
+  "before_overlaps": {
+    "area_threshold": 1e-09,
+    "overlapping_pairs": 107,
+    "pairs_without_shared_nodes": 8,
+    "pairs_with_at_most_two_shared_nodes": 55
+  },
+  "after_overlaps": {
+    "area_threshold": 1e-09,
+    "overlapping_pairs": 170,
+    "pairs_without_shared_nodes": 40,
+    "pairs_with_at_most_two_shared_nodes": 106
+  },
+  "target_side_length_world": 0.7465843609929389,
+  "pair_sweeps": [
+    {
+      "tested": 154,
+      "equivalent_zero_gain": 0,
+      "accepted": 5,
+      "gain": 10.73702925057048,
+      "stage": "paper",
+      "cycle": 1,
+      "before": 184.34589129006784,
+      "after": 173.60886203949732
+    },
+    {
+      "tested": 154,
+      "equivalent_zero_gain": 0,
+      "accepted": 2,
+      "gain": 2.5558658839473596,
+      "stage": "paper",
+      "cycle": 2,
+      "before": 164.25476271896412,
+      "after": 161.69889683501663
+    },
+    {
+      "tested": 154,
+      "equivalent_zero_gain": 0,
+      "accepted": 2,
+      "gain": 1.5175905350880061,
+      "stage": "regular_polygon_fit",
+      "cycle": 1,
+      "before": 213.66348351786064,
+      "after": 212.14589298277284
+    },
+    {
+      "tested": 154,
+      "equivalent_zero_gain": 0,
+      "accepted": 0,
+      "gain": 0.0,
+      "stage": "regular_polygon_fit",
+      "cycle": 2,
+      "before": 208.25736622475554,
+      "after": 208.25736622475554
+    }
+  ],
+  "stages": [
+    {
+      "stage": "paper_1",
+      "iterations": 24,
+      "restarts": 2,
+      "start_energy": 314.13761463131056,
+      "final_energy": 184.34589129006784,
+      "stationary": true,
+      "solver_messages": [
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+      ]
+    },
+    {
+      "stage": "paper_2",
+      "iterations": 15,
+      "restarts": 3,
+      "start_energy": 173.60886203949732,
+      "final_energy": 164.25476271896412,
+      "stationary": true,
+      "solver_messages": [
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+      ]
+    },
+    {
+      "stage": "paper_final_refine",
+      "iterations": 1,
+      "restarts": 1,
+      "start_energy": 161.69889683501663,
+      "final_energy": 161.69889683501663,
+      "stationary": false,
+      "solver_messages": [
+        "ABNORMAL: "
+      ]
+    },
+    {
+      "stage": "consensus_initial_refine",
+      "iterations": 160,
+      "restarts": 2,
+      "start_energy": 501.68342007241534,
+      "final_energy": 255.65956281561424,
+      "stationary": false,
+      "solver_messages": [
+        "STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT",
+        "STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT"
+      ]
+    },
+    {
+      "stage": "regular_polygon_fit_1",
+      "iterations": 156,
+      "restarts": 3,
+      "start_energy": 230.0623126348205,
+      "final_energy": 213.66348351786064,
+      "stationary": true,
+      "solver_messages": [
+        "STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT",
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+      ]
+    },
+    {
+      "stage": "regular_polygon_fit_2",
+      "iterations": 151,
+      "restarts": 3,
+      "start_energy": 212.14589298277284,
+      "final_energy": 208.25736622475554,
+      "stationary": true,
+      "solver_messages": [
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+        "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH"
+      ]
+    }
+  ],
+  "paper_pair_search_converged": false,
+  "extension_pair_search_converged": true,
+  "max_cycles": 2,
+  "iterations_per_cycle": 160,
+  "fixed_coordinate_indices_during_line_search": [
+    0,
+    1,
+    42,
+    43
+  ],
+  "extension_fixed_coordinates": [],
+  "consensus_initializer": {
+    "iterations": 300,
+    "tether": 0.002,
+    "maximum_last_displacement": 1.272675960100438e-05,
+    "refined_energy": 255.65956281561424,
+    "paper_solution_extended_energy": 230.0623126348205,
+    "accepted": false
+  },
+  "monogons": {
+    "glyphs": [],
+    "energy": 0.0,
+    "distance": 0.5,
+    "radius": 0.15,
+    "distance_world": 0.37329218049646945,
+    "radius_world": 0.11198765414894084
+  },
+  "extensions": [
+    "regular n-gon consensus initialization",
+    "regular n-gon least-squares fit",
+    "short-range vertex repulsion",
+    "hull area deficit",
+    "free scale during extended line searches"
+  ],
+  "elapsed_seconds": 1.5,
+  "reproduction_limits": [
+    "HGPolyVis source and original numerical defaults are not publicly provided",
+    "Unary glyph orientations are in the report; binary lens rendering is not part of XY layout",
+    "Empty input hyperedges are preserved and excluded from polygon energies",
+    "2023/2024 topology-changing hypergraph simplification is not applied"
+  ],
+  "all_face_judgment": {
+    "checked_faces": 24,
+    "quality_pass_count": 13,
+    "quality_fail_count": 11,
+    "all_faces_pass_quality": false,
+    "quality_failure_counts": {
+      "regularity_ratio": 7,
+      "hull_deficit": 3,
+      "side_length_cv": 11
+    },
+    "quality_status": "incomplete",
+    "all_faces_non_regressing": false,
+    "regression_count": 1,
+    "regressed_face_ids": [
+      4
+    ],
+    "failed_quality_face_ids": [
+      3,
+      5,
+      2,
+      7,
+      10,
+      6,
+      0,
+      1,
+      19,
+      22,
+      4
+    ],
+    "changes": {
+      "improved": 23,
+      "unchanged": 0,
+      "worsened": 1,
+      "repaired": 0,
+      "invalid": 0
+    },
+    "worst_regularity_ratio": 3.0263043320213097,
+    "p95_regularity_ratio": 1.670523671268609,
+    "relative_regularity_tolerance": 0.0,
+    "limits": {
+      "regularity_ratio": 1.2,
+      "hull_deficit": 0.02,
+      "side_length_cv": 0.25
+    },
+    "limit_origin": "Repository review policy; not paper constants",
+    "replacement_policy": "Every polygon must be valid and within its own regularity regression limit",
+    "quality_policy": "Every polygon must meet all three absolute review limits",
+    "faces": [
+      {
+        "id": 3,
+        "label": "CD20",
+        "vertices": 14,
+        "before": {
+          "id": 3,
+          "label": "CD20",
+          "vertices": 14,
+          "area": 1.1625647239076753,
+          "perimeter": 6.0049692420462595,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.4267108782703875,
+          "hull_deficit": 0.24086294416243648,
+          "side_length_cv": 0.756998422812783
+        },
+        "after": {
+          "id": 3,
+          "label": "CD20",
+          "vertices": 14,
+          "area": 1.9860920294199504,
+          "perimeter": 6.562300988015387,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.6963932149583407,
+          "hull_deficit": 0.099955566186125,
+          "side_length_cv": 0.5427561483799745
+        },
+        "change": "improved",
+        "regularity_delta": -0.7303176633120467,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "regularity_ratio",
+          "hull_deficit",
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 5,
+        "label": "CD10",
+        "vertices": 10,
+        "before": {
+          "id": 5,
+          "label": "CD10",
+          "vertices": 10,
+          "area": 0.7151852530893087,
+          "perimeter": 4.656324825665571,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.332555347100092,
+          "hull_deficit": 0.34426229508196715,
+          "side_length_cv": 0.5209626444120341
+        },
+        "after": {
+          "id": 5,
+          "label": "CD10",
+          "vertices": 10,
+          "area": 1.6323750714648377,
+          "perimeter": 4.886823046520051,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.1256341046805711,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.29973683777826166
+        },
+        "change": "improved",
+        "regularity_delta": -1.2069212424195208,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 2,
+        "label": "BCL2",
+        "vertices": 8,
+        "before": {
+          "id": 2,
+          "label": "BCL2",
+          "vertices": 8,
+          "area": 0.25886596660732586,
+          "perimeter": 2.6564656346775046,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.0566441476680515,
+          "hull_deficit": 0.1798029556650247,
+          "side_length_cv": 0.5611282314964479
+        },
+        "after": {
+          "id": 2,
+          "label": "BCL2",
+          "vertices": 8,
+          "area": 1.3903212274628602,
+          "perimeter": 4.4194623173545695,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.059862250104193,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.3777385216609287
+        },
+        "change": "improved",
+        "regularity_delta": -0.9967818975638585,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 7,
+        "label": "CD43",
+        "vertices": 8,
+        "before": {
+          "id": 7,
+          "label": "CD43",
+          "vertices": 8,
+          "area": 0.8073042231883122,
+          "perimeter": 4.464090765870262,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.8623208915218556,
+          "hull_deficit": 0.07318161535028977,
+          "side_length_cv": 1.0872013563613767
+        },
+        "after": {
+          "id": 7,
+          "label": "CD43",
+          "vertices": 8,
+          "area": 1.716410230616725,
+          "perimeter": 5.385939393049636,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.2750509427116623,
+          "hull_deficit": 0.05947864632939148,
+          "side_length_cv": 0.30048406681876083
+        },
+        "change": "improved",
+        "regularity_delta": -0.5872699488101933,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "regularity_ratio",
+          "hull_deficit",
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 10,
+        "label": "CD3",
+        "vertices": 8,
+        "before": {
+          "id": 10,
+          "label": "CD3",
+          "vertices": 8,
+          "area": 0.7555471194589463,
+          "perimeter": 4.856342713458252,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.3549560571506474,
+          "hull_deficit": 0.3531854044550038,
+          "side_length_cv": 0.5680707379223383
+        },
+        "after": {
+          "id": 10,
+          "label": "CD3",
+          "vertices": 8,
+          "area": 0.8689701457492851,
+          "perimeter": 4.189594835135971,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.5239295903601315,
+          "hull_deficit": 0.08660733400800269,
+          "side_length_cv": 0.5223201250783719
+        },
+        "change": "improved",
+        "regularity_delta": -0.8310264667905158,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "regularity_ratio",
+          "hull_deficit",
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 6,
+        "label": "BCL6",
+        "vertices": 7,
+        "before": {
+          "id": 6,
+          "label": "BCL6",
+          "vertices": 7,
+          "area": 0.2161103264769867,
+          "perimeter": 2.644069599516848,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.399101517151318,
+          "hull_deficit": 0.2079772079772081,
+          "side_length_cv": 0.832899192418055
+        },
+        "after": {
+          "id": 6,
+          "label": "BCL6",
+          "vertices": 7,
+          "area": 1.3514954971026076,
+          "perimeter": 4.341512720261339,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.034298587700198,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.2656021383063038
+        },
+        "change": "improved",
+        "regularity_delta": -1.3648029294511201,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 0,
+        "label": "EBV",
+        "vertices": 6,
+        "before": {
+          "id": 0,
+          "label": "EBV",
+          "vertices": 6,
+          "area": 0.7745255598526756,
+          "perimeter": 4.351826587153548,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.7646427395164976,
+          "hull_deficit": 0.17463957283894838,
+          "side_length_cv": 0.5310295858774372
+        },
+        "after": {
+          "id": 0,
+          "label": "EBV",
+          "vertices": 6,
+          "area": 0.7717119378376052,
+          "perimeter": 3.602499822210847,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.213674153371406,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.3758304135671679
+        },
+        "change": "improved",
+        "regularity_delta": -0.5509685861450917,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "regularity_ratio",
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 12,
+        "label": "CD5",
+        "vertices": 5,
+        "before": {
+          "id": 12,
+          "label": "CD5",
+          "vertices": 5,
+          "area": 0.24367736614277555,
+          "perimeter": 2.958941077546929,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.4726714008636432,
+          "hull_deficit": 0.11794179077935874,
+          "side_length_cv": 0.7757509693017451
+        },
+        "after": {
+          "id": 12,
+          "label": "CD5",
+          "vertices": 5,
+          "area": 0.9784563535168173,
+          "perimeter": 3.92324961221309,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0825784731193109,
+          "hull_deficit": 1.1102230246251565e-16,
+          "side_length_cv": 0.21979285484882463
+        },
+        "change": "improved",
+        "regularity_delta": -1.3900929277443324,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 1,
+        "label": "CD34",
+        "vertices": 4,
+        "before": {
+          "id": 1,
+          "label": "CD34",
+          "vertices": 4,
+          "area": 0.043921703042984594,
+          "perimeter": 1.4313199529287246,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.9152398838663545,
+          "hull_deficit": 0.05833333333333224,
+          "side_length_cv": 0.7566046732174556
+        },
+        "after": {
+          "id": 1,
+          "label": "CD34",
+          "vertices": 4,
+          "area": 0.3997316008360816,
+          "perimeter": 2.7865257794246503,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.2140530519662127,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.43505302261060835
+        },
+        "change": "improved",
+        "regularity_delta": -1.7011868319001417,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "regularity_ratio",
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 8,
+        "label": "CD30",
+        "vertices": 4,
+        "before": {
+          "id": 8,
+          "label": "CD30",
+          "vertices": 4,
+          "area": 0.12243660582778915,
+          "perimeter": 1.965974030356032,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.9729872971316775,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.4652198670036347
+        },
+        "after": {
+          "id": 8,
+          "label": "CD30",
+          "vertices": 4,
+          "area": 0.6051066103602368,
+          "perimeter": 3.1438501648806367,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0208731909795108,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.06007344322839841
+        },
+        "change": "improved",
+        "regularity_delta": -0.9521141061521667,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 11,
+        "label": "CD8",
+        "vertices": 4,
+        "before": {
+          "id": 11,
+          "label": "CD8",
+          "vertices": 4,
+          "area": 0.37858175897227553,
+          "perimeter": 3.5341191930222298,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.0619717825936594,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.5178789457877395
+        },
+        "after": {
+          "id": 11,
+          "label": "CD8",
+          "vertices": 4,
+          "area": 0.5147689289430877,
+          "perimeter": 2.931758502846379,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0435759905735202,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.2118940860395086
+        },
+        "change": "improved",
+        "regularity_delta": -1.0183957920201392,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 17,
+        "label": "Cyclin D1",
+        "vertices": 4,
+        "before": {
+          "id": 17,
+          "label": "Cyclin D1",
+          "vertices": 4,
+          "area": 0.09250765773655188,
+          "perimeter": 2.3582639696949386,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 3.757397689307652,
+          "hull_deficit": 0.16491228070175457,
+          "side_length_cv": 0.6280509756492514
+        },
+        "after": {
+          "id": 17,
+          "label": "Cyclin D1",
+          "vertices": 4,
+          "area": 0.9947349747160377,
+          "perimeter": 4.012092155694185,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0113801587187778,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.07533612223348335
+        },
+        "change": "improved",
+        "regularity_delta": -2.7460175305888743,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 19,
+        "label": "Myeloperoxidase(MPO)",
+        "vertices": 4,
+        "before": {
+          "id": 19,
+          "label": "Myeloperoxidase(MPO)",
+          "vertices": 4,
+          "area": 0.05091808051885838,
+          "perimeter": 1.9752942318288966,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 4.789294959836783,
+          "hull_deficit": 0.05072463768115831,
+          "side_length_cv": 0.82459403090319
+        },
+        "after": {
+          "id": 19,
+          "label": "Myeloperoxidase(MPO)",
+          "vertices": 4,
+          "area": 0.48326773893341524,
+          "perimeter": 3.0318300733471815,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.1887811937772,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.3112768216244831
+        },
+        "change": "improved",
+        "regularity_delta": -3.600513766059583,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 20,
+        "label": "Monotypic slg",
+        "vertices": 4,
+        "before": {
+          "id": 20,
+          "label": "Monotypic slg",
+          "vertices": 4,
+          "area": 0.22777095560344277,
+          "perimeter": 2.532780472205742,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.7602598033711334,
+          "hull_deficit": 1.1102230246251565e-16,
+          "side_length_cv": 0.472701233142743
+        },
+        "after": {
+          "id": 20,
+          "label": "Monotypic slg",
+          "vertices": 4,
+          "area": 0.9216549749295218,
+          "perimeter": 3.9300316627409826,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.047378716160007,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.20144006809448708
+        },
+        "change": "improved",
+        "regularity_delta": -0.7128810872111264,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 21,
+        "label": "CD19",
+        "vertices": 4,
+        "before": {
+          "id": 21,
+          "label": "CD19",
+          "vertices": 4,
+          "area": 0.2545904025942921,
+          "perimeter": 4.071944918412838,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 4.070443948797118,
+          "hull_deficit": 0.08263305322128811,
+          "side_length_cv": 0.3744660974382213
+        },
+        "after": {
+          "id": 21,
+          "label": "CD19",
+          "vertices": 4,
+          "area": 0.5013587538098639,
+          "perimeter": 2.9370203183020216,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.075338802375619,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.24100926871904105
+        },
+        "change": "improved",
+        "regularity_delta": -2.9951051464214995,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 22,
+        "label": "TdT",
+        "vertices": 4,
+        "before": {
+          "id": 22,
+          "label": "TdT",
+          "vertices": 4,
+          "area": 0.2856854135981749,
+          "perimeter": 2.8814002313402542,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.8163482667436213,
+          "hull_deficit": 0.24460431654676262,
+          "side_length_cv": 0.2750319225239619
+        },
+        "after": {
+          "id": 22,
+          "label": "TdT",
+          "vertices": 4,
+          "area": 0.24053481336472193,
+          "perimeter": 2.3504110219226617,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.4354554063029898,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.45242090441352817
+        },
+        "change": "improved",
+        "regularity_delta": -0.3808928604406314,
+        "regression": false,
+        "quality_pass": false,
+        "quality_failures": [
+          "regularity_ratio",
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 4,
+        "label": "CD79a",
+        "vertices": 3,
+        "before": {
+          "id": 4,
+          "label": "CD79a",
+          "vertices": 3,
+          "area": 0.052861518706601024,
+          "perimeter": 1.7179081159557312,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.686076351263156,
+          "hull_deficit": 5.551115123125783e-16,
+          "side_length_cv": 0.45894276744769985
+        },
+        "after": {
+          "id": 4,
+          "label": "CD79a",
+          "vertices": 3,
+          "area": 0.033162153605396094,
+          "perimeter": 1.4442706966183683,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 3.0263043320213097,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.4249348717852618
+        },
+        "change": "worsened",
+        "regularity_delta": 0.34022798075815386,
+        "regression": true,
+        "quality_pass": false,
+        "quality_failures": [
+          "regularity_ratio",
+          "side_length_cv"
+        ]
+      },
+      {
+        "id": 9,
+        "label": "CD15",
+        "vertices": 3,
+        "before": {
+          "id": 9,
+          "label": "CD15",
+          "vertices": 3,
+          "area": 0.12127054291514394,
+          "perimeter": 3.006636766875306,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 3.5864496043707206,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.5526218044701064
+        },
+        "after": {
+          "id": 9,
+          "label": "CD15",
+          "vertices": 3,
+          "area": 0.3663775955589439,
+          "perimeter": 2.9163373106620893,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.1168754032178054,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.169118959918658
+        },
+        "change": "improved",
+        "regularity_delta": -2.4695742011529154,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 13,
+        "label": "Lysozyme",
+        "vertices": 3,
+        "before": {
+          "id": 13,
+          "label": "Lysozyme",
+          "vertices": 3,
+          "area": 0.0027208134628396996,
+          "perimeter": 0.32898378248294013,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.9138519452311762,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.45461739459085554
+        },
+        "after": {
+          "id": 13,
+          "label": "Lysozyme",
+          "vertices": 3,
+          "area": 0.32146466115098915,
+          "perimeter": 2.5881881300693124,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0025743081845075,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.02885901298318105
+        },
+        "change": "improved",
+        "regularity_delta": -0.9112776370466686,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 14,
+        "label": "CD68",
+        "vertices": 3,
+        "before": {
+          "id": 14,
+          "label": "CD68",
+          "vertices": 3,
+          "area": 0.0027208134628396996,
+          "perimeter": 0.32898378248294013,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.9138519452311762,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.45461739459085554
+        },
+        "after": {
+          "id": 14,
+          "label": "CD68",
+          "vertices": 3,
+          "area": 0.32146466115098915,
+          "perimeter": 2.5881881300693124,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0025743081845075,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.02885901298318105
+        },
+        "change": "improved",
+        "regularity_delta": -0.9112776370466686,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 15,
+        "label": "CD4",
+        "vertices": 3,
+        "before": {
+          "id": 15,
+          "label": "CD4",
+          "vertices": 3,
+          "area": 0.2627528429828111,
+          "perimeter": 3.3670197483951716,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.075878974044099,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.31516268978621204
+        },
+        "after": {
+          "id": 15,
+          "label": "CD4",
+          "vertices": 3,
+          "area": 0.31017612947163836,
+          "perimeter": 2.625407512113167,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0691612285843761,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.14546841062705018
+        },
+        "change": "improved",
+        "regularity_delta": -1.006717745459723,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 16,
+        "label": "CD117",
+        "vertices": 3,
+        "before": {
+          "id": 16,
+          "label": "CD117",
+          "vertices": 3,
+          "area": 0.0027208134628396996,
+          "perimeter": 0.32898378248294013,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.9138519452311762,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.45461739459085554
+        },
+        "after": {
+          "id": 16,
+          "label": "CD117",
+          "vertices": 3,
+          "area": 0.32146466115098915,
+          "perimeter": 2.5881881300693124,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0025743081845075,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.02885901298318105
+        },
+        "change": "improved",
+        "regularity_delta": -0.9112776370466686,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 18,
+        "label": "MUM1",
+        "vertices": 3,
+        "before": {
+          "id": 18,
+          "label": "MUM1",
+          "vertices": 3,
+          "area": 0.14575786408070138,
+          "perimeter": 2.5823563924263686,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 2.2011948578325202,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.3491411806993785
+        },
+        "after": {
+          "id": 18,
+          "label": "MUM1",
+          "vertices": 3,
+          "area": 0.3382119061982991,
+          "perimeter": 2.811459849452917,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.1244315061274825,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.1833670967402505
+        },
+        "change": "improved",
+        "regularity_delta": -1.0767633517050377,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      },
+      {
+        "id": 23,
+        "label": "IGH rearrangement",
+        "vertices": 3,
+        "before": {
+          "id": 23,
+          "label": "IGH rearrangement",
+          "vertices": 3,
+          "area": 0.02681944699084908,
+          "perimeter": 0.9243274923686255,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.5327102049778922,
+          "hull_deficit": 0.0,
+          "side_length_cv": 0.30305624336265397
+        },
+        "after": {
+          "id": 23,
+          "label": "IGH rearrangement",
+          "vertices": 3,
+          "area": 0.5167296027164606,
+          "perimeter": 3.401431889567303,
+          "is_valid": true,
+          "is_degenerate": false,
+          "regularity_ratio": 1.0772545629420207,
+          "hull_deficit": 2.220446049250313e-16,
+          "side_length_cv": 0.15105979259330746
+        },
+        "change": "improved",
+        "regularity_delta": -0.4554556420358715,
+        "regression": false,
+        "quality_pass": true,
+        "quality_failures": []
+      }
+    ],
+    "total_hyperedges": 24,
+    "non_polygon_hyperedges": [],
+    "all_hyperedges_accounted_for": true
+  },
+  "all_faces_quality_passed": false,
+  "initial_layout": null,
+  "quality_review": "C:\\Users\\shink\\.gemini\\antigravity\\worktrees\\866fccc4-6b97-4ee0-a86c-5f1724a40b86\\swarm-bench-runner-ea8bdc4b\\results\\experiments\\free_xy_coopt_01\\benchmark\\organ_hematolymphoid\\B2_scratch_scalable\\seed-0\\xy_all_faces.html",
+  "input": "C:\\Users\\shink\\.gemini\\antigravity\\worktrees\\866fccc4-6b97-4ee0-a86c-5f1724a40b86\\swarm-bench-runner-ea8bdc4b\\results\\experiments\\free_xy_coopt_01\\benchmark\\organ_hematolymphoid\\B2_scratch_scalable\\seed-0\\input_clean.json",
+  "output": "C:\\Users\\shink\\.gemini\\antigravity\\worktrees\\866fccc4-6b97-4ee0-a86c-5f1724a40b86\\swarm-bench-runner-ea8bdc4b\\results\\experiments\\free_xy_coopt_01\\benchmark\\organ_hematolymphoid\\B2_scratch_scalable\\seed-0\\xy_layout.json",
+  "input_sha256": "b8637b0df9d3bd398f5ddb48679c2cf81b9e6a0b24a34bd075207dccb93fb359",
+  "wrote_layout": true,
+  "shape_replacement_check": {
+    "before": {
+      "faces": 24,
+      "invalid_faces": 0,
+      "degenerate_faces": 0,
+      "concave_faces": 13,
+      "mean_regularity_ratio": 2.4432255182946836,
+      "median_regularity_ratio": 2.1385369159383094,
+      "mean_hull_deficit": 0.09554422532477223,
+      "minimum_node_distance": 0.03943032526107469
+    },
+    "candidate": {
+      "faces": 24,
+      "invalid_faces": 0,
+      "degenerate_faces": 0,
+      "concave_faces": 3,
+      "mean_regularity_ratio": 1.2279169910544236,
+      "median_regularity_ratio": 1.0799165180306658,
+      "mean_hull_deficit": 0.010251731105146647,
+      "minimum_node_distance": 0.15472712494298194
+    },
+    "reasons": [
+      "individual_face_regularity_worsened"
+    ],
+    "per_face_relative_tolerance": 0.0,
+    "large_face_min_vertices": 30,
+    "all_face_judgment": {
+      "checked_faces": 24,
+      "quality_pass_count": 13,
+      "quality_fail_count": 11,
+      "all_faces_pass_quality": false,
+      "quality_failure_counts": {
+        "regularity_ratio": 7,
+        "hull_deficit": 3,
+        "side_length_cv": 11
+      },
+      "quality_status": "incomplete",
+      "all_faces_non_regressing": false,
+      "regression_count": 1,
+      "regressed_face_ids": [
+        4
+      ],
+      "failed_quality_face_ids": [
+        3,
+        5,
+        2,
+        7,
+        10,
+        6,
+        0,
+        1,
+        19,
+        22,
+        4
+      ],
+      "changes": {
+        "improved": 23,
+        "unchanged": 0,
+        "worsened": 1,
+        "repaired": 0,
+        "invalid": 0
+      },
+      "worst_regularity_ratio": 3.0263043320213097,
+      "p95_regularity_ratio": 1.670523671268609,
+      "relative_regularity_tolerance": 0.0,
+      "limits": {
+        "regularity_ratio": 1.2,
+        "hull_deficit": 0.02,
+        "side_length_cv": 0.25
+      },
+      "limit_origin": "Repository review policy; not paper constants",
+      "replacement_policy": "Every polygon must be valid and within its own regularity regression limit",
+      "quality_policy": "Every polygon must meet all three absolute review limits",
+      "faces": [
+        {
+          "id": 3,
+          "label": "CD20",
+          "vertices": 14,
+          "before": {
+            "id": 3,
+            "label": "CD20",
+            "vertices": 14,
+            "area": 1.1625647239076753,
+            "perimeter": 6.0049692420462595,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.4267108782703875,
+            "hull_deficit": 0.24086294416243648,
+            "side_length_cv": 0.756998422812783
+          },
+          "after": {
+            "id": 3,
+            "label": "CD20",
+            "vertices": 14,
+            "area": 1.9860920294199504,
+            "perimeter": 6.562300988015387,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.6963932149583407,
+            "hull_deficit": 0.099955566186125,
+            "side_length_cv": 0.5427561483799745
+          },
+          "change": "improved",
+          "regularity_delta": -0.7303176633120467,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "regularity_ratio",
+            "hull_deficit",
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 5,
+          "label": "CD10",
+          "vertices": 10,
+          "before": {
+            "id": 5,
+            "label": "CD10",
+            "vertices": 10,
+            "area": 0.7151852530893087,
+            "perimeter": 4.656324825665571,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.332555347100092,
+            "hull_deficit": 0.34426229508196715,
+            "side_length_cv": 0.5209626444120341
+          },
+          "after": {
+            "id": 5,
+            "label": "CD10",
+            "vertices": 10,
+            "area": 1.6323750714648377,
+            "perimeter": 4.886823046520051,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.1256341046805711,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.29973683777826166
+          },
+          "change": "improved",
+          "regularity_delta": -1.2069212424195208,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 2,
+          "label": "BCL2",
+          "vertices": 8,
+          "before": {
+            "id": 2,
+            "label": "BCL2",
+            "vertices": 8,
+            "area": 0.25886596660732586,
+            "perimeter": 2.6564656346775046,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.0566441476680515,
+            "hull_deficit": 0.1798029556650247,
+            "side_length_cv": 0.5611282314964479
+          },
+          "after": {
+            "id": 2,
+            "label": "BCL2",
+            "vertices": 8,
+            "area": 1.3903212274628602,
+            "perimeter": 4.4194623173545695,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.059862250104193,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.3777385216609287
+          },
+          "change": "improved",
+          "regularity_delta": -0.9967818975638585,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 7,
+          "label": "CD43",
+          "vertices": 8,
+          "before": {
+            "id": 7,
+            "label": "CD43",
+            "vertices": 8,
+            "area": 0.8073042231883122,
+            "perimeter": 4.464090765870262,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.8623208915218556,
+            "hull_deficit": 0.07318161535028977,
+            "side_length_cv": 1.0872013563613767
+          },
+          "after": {
+            "id": 7,
+            "label": "CD43",
+            "vertices": 8,
+            "area": 1.716410230616725,
+            "perimeter": 5.385939393049636,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.2750509427116623,
+            "hull_deficit": 0.05947864632939148,
+            "side_length_cv": 0.30048406681876083
+          },
+          "change": "improved",
+          "regularity_delta": -0.5872699488101933,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "regularity_ratio",
+            "hull_deficit",
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 10,
+          "label": "CD3",
+          "vertices": 8,
+          "before": {
+            "id": 10,
+            "label": "CD3",
+            "vertices": 8,
+            "area": 0.7555471194589463,
+            "perimeter": 4.856342713458252,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.3549560571506474,
+            "hull_deficit": 0.3531854044550038,
+            "side_length_cv": 0.5680707379223383
+          },
+          "after": {
+            "id": 10,
+            "label": "CD3",
+            "vertices": 8,
+            "area": 0.8689701457492851,
+            "perimeter": 4.189594835135971,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.5239295903601315,
+            "hull_deficit": 0.08660733400800269,
+            "side_length_cv": 0.5223201250783719
+          },
+          "change": "improved",
+          "regularity_delta": -0.8310264667905158,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "regularity_ratio",
+            "hull_deficit",
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 6,
+          "label": "BCL6",
+          "vertices": 7,
+          "before": {
+            "id": 6,
+            "label": "BCL6",
+            "vertices": 7,
+            "area": 0.2161103264769867,
+            "perimeter": 2.644069599516848,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.399101517151318,
+            "hull_deficit": 0.2079772079772081,
+            "side_length_cv": 0.832899192418055
+          },
+          "after": {
+            "id": 6,
+            "label": "BCL6",
+            "vertices": 7,
+            "area": 1.3514954971026076,
+            "perimeter": 4.341512720261339,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.034298587700198,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.2656021383063038
+          },
+          "change": "improved",
+          "regularity_delta": -1.3648029294511201,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 0,
+          "label": "EBV",
+          "vertices": 6,
+          "before": {
+            "id": 0,
+            "label": "EBV",
+            "vertices": 6,
+            "area": 0.7745255598526756,
+            "perimeter": 4.351826587153548,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.7646427395164976,
+            "hull_deficit": 0.17463957283894838,
+            "side_length_cv": 0.5310295858774372
+          },
+          "after": {
+            "id": 0,
+            "label": "EBV",
+            "vertices": 6,
+            "area": 0.7717119378376052,
+            "perimeter": 3.602499822210847,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.213674153371406,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.3758304135671679
+          },
+          "change": "improved",
+          "regularity_delta": -0.5509685861450917,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "regularity_ratio",
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 12,
+          "label": "CD5",
+          "vertices": 5,
+          "before": {
+            "id": 12,
+            "label": "CD5",
+            "vertices": 5,
+            "area": 0.24367736614277555,
+            "perimeter": 2.958941077546929,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.4726714008636432,
+            "hull_deficit": 0.11794179077935874,
+            "side_length_cv": 0.7757509693017451
+          },
+          "after": {
+            "id": 12,
+            "label": "CD5",
+            "vertices": 5,
+            "area": 0.9784563535168173,
+            "perimeter": 3.92324961221309,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0825784731193109,
+            "hull_deficit": 1.1102230246251565e-16,
+            "side_length_cv": 0.21979285484882463
+          },
+          "change": "improved",
+          "regularity_delta": -1.3900929277443324,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 1,
+          "label": "CD34",
+          "vertices": 4,
+          "before": {
+            "id": 1,
+            "label": "CD34",
+            "vertices": 4,
+            "area": 0.043921703042984594,
+            "perimeter": 1.4313199529287246,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.9152398838663545,
+            "hull_deficit": 0.05833333333333224,
+            "side_length_cv": 0.7566046732174556
+          },
+          "after": {
+            "id": 1,
+            "label": "CD34",
+            "vertices": 4,
+            "area": 0.3997316008360816,
+            "perimeter": 2.7865257794246503,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.2140530519662127,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.43505302261060835
+          },
+          "change": "improved",
+          "regularity_delta": -1.7011868319001417,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "regularity_ratio",
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 8,
+          "label": "CD30",
+          "vertices": 4,
+          "before": {
+            "id": 8,
+            "label": "CD30",
+            "vertices": 4,
+            "area": 0.12243660582778915,
+            "perimeter": 1.965974030356032,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.9729872971316775,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.4652198670036347
+          },
+          "after": {
+            "id": 8,
+            "label": "CD30",
+            "vertices": 4,
+            "area": 0.6051066103602368,
+            "perimeter": 3.1438501648806367,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0208731909795108,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.06007344322839841
+          },
+          "change": "improved",
+          "regularity_delta": -0.9521141061521667,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 11,
+          "label": "CD8",
+          "vertices": 4,
+          "before": {
+            "id": 11,
+            "label": "CD8",
+            "vertices": 4,
+            "area": 0.37858175897227553,
+            "perimeter": 3.5341191930222298,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.0619717825936594,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.5178789457877395
+          },
+          "after": {
+            "id": 11,
+            "label": "CD8",
+            "vertices": 4,
+            "area": 0.5147689289430877,
+            "perimeter": 2.931758502846379,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0435759905735202,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.2118940860395086
+          },
+          "change": "improved",
+          "regularity_delta": -1.0183957920201392,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 17,
+          "label": "Cyclin D1",
+          "vertices": 4,
+          "before": {
+            "id": 17,
+            "label": "Cyclin D1",
+            "vertices": 4,
+            "area": 0.09250765773655188,
+            "perimeter": 2.3582639696949386,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 3.757397689307652,
+            "hull_deficit": 0.16491228070175457,
+            "side_length_cv": 0.6280509756492514
+          },
+          "after": {
+            "id": 17,
+            "label": "Cyclin D1",
+            "vertices": 4,
+            "area": 0.9947349747160377,
+            "perimeter": 4.012092155694185,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0113801587187778,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.07533612223348335
+          },
+          "change": "improved",
+          "regularity_delta": -2.7460175305888743,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 19,
+          "label": "Myeloperoxidase(MPO)",
+          "vertices": 4,
+          "before": {
+            "id": 19,
+            "label": "Myeloperoxidase(MPO)",
+            "vertices": 4,
+            "area": 0.05091808051885838,
+            "perimeter": 1.9752942318288966,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 4.789294959836783,
+            "hull_deficit": 0.05072463768115831,
+            "side_length_cv": 0.82459403090319
+          },
+          "after": {
+            "id": 19,
+            "label": "Myeloperoxidase(MPO)",
+            "vertices": 4,
+            "area": 0.48326773893341524,
+            "perimeter": 3.0318300733471815,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.1887811937772,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.3112768216244831
+          },
+          "change": "improved",
+          "regularity_delta": -3.600513766059583,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 20,
+          "label": "Monotypic slg",
+          "vertices": 4,
+          "before": {
+            "id": 20,
+            "label": "Monotypic slg",
+            "vertices": 4,
+            "area": 0.22777095560344277,
+            "perimeter": 2.532780472205742,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.7602598033711334,
+            "hull_deficit": 1.1102230246251565e-16,
+            "side_length_cv": 0.472701233142743
+          },
+          "after": {
+            "id": 20,
+            "label": "Monotypic slg",
+            "vertices": 4,
+            "area": 0.9216549749295218,
+            "perimeter": 3.9300316627409826,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.047378716160007,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.20144006809448708
+          },
+          "change": "improved",
+          "regularity_delta": -0.7128810872111264,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 21,
+          "label": "CD19",
+          "vertices": 4,
+          "before": {
+            "id": 21,
+            "label": "CD19",
+            "vertices": 4,
+            "area": 0.2545904025942921,
+            "perimeter": 4.071944918412838,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 4.070443948797118,
+            "hull_deficit": 0.08263305322128811,
+            "side_length_cv": 0.3744660974382213
+          },
+          "after": {
+            "id": 21,
+            "label": "CD19",
+            "vertices": 4,
+            "area": 0.5013587538098639,
+            "perimeter": 2.9370203183020216,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.075338802375619,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.24100926871904105
+          },
+          "change": "improved",
+          "regularity_delta": -2.9951051464214995,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 22,
+          "label": "TdT",
+          "vertices": 4,
+          "before": {
+            "id": 22,
+            "label": "TdT",
+            "vertices": 4,
+            "area": 0.2856854135981749,
+            "perimeter": 2.8814002313402542,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.8163482667436213,
+            "hull_deficit": 0.24460431654676262,
+            "side_length_cv": 0.2750319225239619
+          },
+          "after": {
+            "id": 22,
+            "label": "TdT",
+            "vertices": 4,
+            "area": 0.24053481336472193,
+            "perimeter": 2.3504110219226617,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.4354554063029898,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.45242090441352817
+          },
+          "change": "improved",
+          "regularity_delta": -0.3808928604406314,
+          "regression": false,
+          "quality_pass": false,
+          "quality_failures": [
+            "regularity_ratio",
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 4,
+          "label": "CD79a",
+          "vertices": 3,
+          "before": {
+            "id": 4,
+            "label": "CD79a",
+            "vertices": 3,
+            "area": 0.052861518706601024,
+            "perimeter": 1.7179081159557312,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.686076351263156,
+            "hull_deficit": 5.551115123125783e-16,
+            "side_length_cv": 0.45894276744769985
+          },
+          "after": {
+            "id": 4,
+            "label": "CD79a",
+            "vertices": 3,
+            "area": 0.033162153605396094,
+            "perimeter": 1.4442706966183683,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 3.0263043320213097,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.4249348717852618
+          },
+          "change": "worsened",
+          "regularity_delta": 0.34022798075815386,
+          "regression": true,
+          "quality_pass": false,
+          "quality_failures": [
+            "regularity_ratio",
+            "side_length_cv"
+          ]
+        },
+        {
+          "id": 9,
+          "label": "CD15",
+          "vertices": 3,
+          "before": {
+            "id": 9,
+            "label": "CD15",
+            "vertices": 3,
+            "area": 0.12127054291514394,
+            "perimeter": 3.006636766875306,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 3.5864496043707206,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.5526218044701064
+          },
+          "after": {
+            "id": 9,
+            "label": "CD15",
+            "vertices": 3,
+            "area": 0.3663775955589439,
+            "perimeter": 2.9163373106620893,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.1168754032178054,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.169118959918658
+          },
+          "change": "improved",
+          "regularity_delta": -2.4695742011529154,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 13,
+          "label": "Lysozyme",
+          "vertices": 3,
+          "before": {
+            "id": 13,
+            "label": "Lysozyme",
+            "vertices": 3,
+            "area": 0.0027208134628396996,
+            "perimeter": 0.32898378248294013,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.9138519452311762,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.45461739459085554
+          },
+          "after": {
+            "id": 13,
+            "label": "Lysozyme",
+            "vertices": 3,
+            "area": 0.32146466115098915,
+            "perimeter": 2.5881881300693124,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0025743081845075,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.02885901298318105
+          },
+          "change": "improved",
+          "regularity_delta": -0.9112776370466686,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 14,
+          "label": "CD68",
+          "vertices": 3,
+          "before": {
+            "id": 14,
+            "label": "CD68",
+            "vertices": 3,
+            "area": 0.0027208134628396996,
+            "perimeter": 0.32898378248294013,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.9138519452311762,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.45461739459085554
+          },
+          "after": {
+            "id": 14,
+            "label": "CD68",
+            "vertices": 3,
+            "area": 0.32146466115098915,
+            "perimeter": 2.5881881300693124,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0025743081845075,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.02885901298318105
+          },
+          "change": "improved",
+          "regularity_delta": -0.9112776370466686,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 15,
+          "label": "CD4",
+          "vertices": 3,
+          "before": {
+            "id": 15,
+            "label": "CD4",
+            "vertices": 3,
+            "area": 0.2627528429828111,
+            "perimeter": 3.3670197483951716,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.075878974044099,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.31516268978621204
+          },
+          "after": {
+            "id": 15,
+            "label": "CD4",
+            "vertices": 3,
+            "area": 0.31017612947163836,
+            "perimeter": 2.625407512113167,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0691612285843761,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.14546841062705018
+          },
+          "change": "improved",
+          "regularity_delta": -1.006717745459723,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 16,
+          "label": "CD117",
+          "vertices": 3,
+          "before": {
+            "id": 16,
+            "label": "CD117",
+            "vertices": 3,
+            "area": 0.0027208134628396996,
+            "perimeter": 0.32898378248294013,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.9138519452311762,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.45461739459085554
+          },
+          "after": {
+            "id": 16,
+            "label": "CD117",
+            "vertices": 3,
+            "area": 0.32146466115098915,
+            "perimeter": 2.5881881300693124,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0025743081845075,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.02885901298318105
+          },
+          "change": "improved",
+          "regularity_delta": -0.9112776370466686,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 18,
+          "label": "MUM1",
+          "vertices": 3,
+          "before": {
+            "id": 18,
+            "label": "MUM1",
+            "vertices": 3,
+            "area": 0.14575786408070138,
+            "perimeter": 2.5823563924263686,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 2.2011948578325202,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.3491411806993785
+          },
+          "after": {
+            "id": 18,
+            "label": "MUM1",
+            "vertices": 3,
+            "area": 0.3382119061982991,
+            "perimeter": 2.811459849452917,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.1244315061274825,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.1833670967402505
+          },
+          "change": "improved",
+          "regularity_delta": -1.0767633517050377,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        },
+        {
+          "id": 23,
+          "label": "IGH rearrangement",
+          "vertices": 3,
+          "before": {
+            "id": 23,
+            "label": "IGH rearrangement",
+            "vertices": 3,
+            "area": 0.02681944699084908,
+            "perimeter": 0.9243274923686255,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.5327102049778922,
+            "hull_deficit": 0.0,
+            "side_length_cv": 0.30305624336265397
+          },
+          "after": {
+            "id": 23,
+            "label": "IGH rearrangement",
+            "vertices": 3,
+            "area": 0.5167296027164606,
+            "perimeter": 3.401431889567303,
+            "is_valid": true,
+            "is_degenerate": false,
+            "regularity_ratio": 1.0772545629420207,
+            "hull_deficit": 2.220446049250313e-16,
+            "side_length_cv": 0.15105979259330746
+          },
+          "change": "improved",
+          "regularity_delta": -0.4554556420358715,
+          "regression": false,
+          "quality_pass": true,
+          "quality_failures": []
+        }
+      ],
+      "total_hyperedges": 24,
+      "non_polygon_hyperedges": [],
+      "all_hyperedges_accounted_for": true
+    },
+    "comparable_valid_faces": 24,
+    "degraded_face_ids": [
+      4
+    ]
+  },
+  "inplace_replacement_allowed": false
+}

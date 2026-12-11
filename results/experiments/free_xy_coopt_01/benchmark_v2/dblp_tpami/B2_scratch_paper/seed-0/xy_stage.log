@@ -1,0 +1,49 @@
+$ .venv/Scripts/python.exe -B solve_polygon_layout.py results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\input_clean.json results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\xy_layout.json --mode paper --initialization hu-clique --iterations 160 --max-cycles 2 --seed 0 --report results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\xy_report.json --preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\xy_preview.svg --quality-preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\xy_all_faces.html --sfdp sfdp.exe
+# exit=0 elapsed_s=11.052
+
+--- STDOUT ---
+Optimizing 314 nodes, 126 hyperedges, 106 polygon faces.
+  paper_1 150: E=21.559, regularity=1.01, concave=2
+  paper_1 160: E=21.4141, regularity=1.01, concave=2
+  paper exhaustive swap sweep 1: accepted=3, E=20.815
+  paper_2 150: E=15.9737, regularity=1.008, concave=0
+  paper_2 160: E=15.9621, regularity=1.008, concave=0
+  paper exhaustive swap sweep 2: accepted=3, E=15.922
+  paper_final_refine 150: E=15.104, regularity=1.007, concave=0
+  paper_final_refine 160: E=15.0996, regularity=1.007, concave=0
+{
+  "before": {
+    "faces": 106,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 26,
+    "mean_regularity_ratio": 1.8485320631866111,
+    "median_regularity_ratio": 1.382028081160605,
+    "mean_hull_deficit": 0.04567627210251569,
+    "minimum_node_distance": 0.3623059501087947
+  },
+  "after": {
+    "faces": 106,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 0,
+    "mean_regularity_ratio": 1.0073770454340665,
+    "median_regularity_ratio": 1.0002648814352384,
+    "mean_hull_deficit": 2.8279265721584176e-17,
+    "minimum_node_distance": 0.010101815330313506
+  },
+  "all_face_judgment": {
+    "checked_faces": 106,
+    "quality_pass_count": 100,
+    "quality_fail_count": 6,
+    "regression_count": 2,
+    "quality_status": "incomplete"
+  },
+  "paper_initial_energy": 281.333737619864,
+  "paper_phase_final_energy": 15.099561643611354,
+  "final_objective_energy": 15.099561643611354
+}
+Saved results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\xy_layout.json; comparison: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\xy_preview.svg; metrics: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_paper\seed-0\xy_report.json
+
+--- STDERR ---
+

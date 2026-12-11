@@ -48,7 +48,8 @@ class ViewerOfflineAndConsistencyTests(unittest.TestCase):
 
     def test_viewer_js_padding_and_offline_message(self):
         js = (ROOT / "viewer_visnotes.js").read_text(encoding="utf-8")
-        self.assertIn("const pad = 0.02;", js)
+        self.assertIn("const ONE_HOP_PAD = 0.02;", js)
+        self.assertIn("const pad = ONE_HOP_PAD;", js)
         self.assertNotIn("CDN", js)
         self.assertIn('import("three")', js)
         self.assertIn('import("three/addons/controls/OrbitControls.js")', js)

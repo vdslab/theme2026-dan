@@ -170,8 +170,8 @@
             background: var(--panel);
             box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
         }
-        aside { padding: .76rem; display: grid; gap: .66rem; }
-        .controls { display: grid; gap: .38rem; }
+        aside { padding: .76rem; display: grid; gap: .66rem; min-width: 0; }
+        .controls { display: grid; gap: .38rem; min-width: 0; }
         .controls + .controls { padding-top: .64rem; border-top: 1px solid var(--border-soft); }
         .controls .muted { font-size: .71rem; line-height: 1.38; }
         .muted { color: var(--muted); }
@@ -209,6 +209,137 @@
             border-color: var(--accent);
             color: var(--accent-fg);
             font-weight: 600;
+        }
+        .preset-load-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: .32rem;
+            align-items: center;
+        }
+        .pane-mode-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: .1rem .42rem;
+            border-radius: 999px;
+            font-size: .68rem;
+            font-weight: 600;
+            letter-spacing: .01em;
+            border: 1px solid var(--border);
+            background: var(--btn-bg);
+            color: var(--fg);
+            white-space: nowrap;
+        }
+        .pane-mode-badge[data-mode="mode_a"] {
+            border-color: #0284c7;
+            background: #e0f2fe;
+            color: #075985;
+        }
+        .pane-mode-badge[data-mode="mode_b"] {
+            border-color: #d97706;
+            background: #fef3c7;
+            color: #92400e;
+        }
+        :root[data-theme="dark"] .pane-mode-badge[data-mode="mode_a"] {
+            border-color: #38bdf8;
+            background: #0c4a6e;
+            color: #e0f2fe;
+        }
+        :root[data-theme="dark"] .pane-mode-badge[data-mode="mode_b"] {
+            border-color: #f59e0b;
+            background: #78350f;
+            color: #fef3c7;
+        }
+        .diff-panel {
+            border: 1px solid var(--border-soft);
+            border-radius: .42rem;
+            background: var(--surface);
+            padding: .46rem .52rem;
+            display: grid;
+            gap: .32rem;
+            min-width: 0;
+            overflow: hidden;
+        }
+        .diff-panel h3 {
+            font-size: .74rem;
+            font-weight: 700;
+            color: var(--fg);
+        }
+        .diff-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: .24rem .42rem;
+            font-size: .71rem;
+        }
+        .diff-metric {
+            display: grid;
+            gap: .06rem;
+        }
+        .diff-metric .muted { font-size: .66rem; }
+        .diff-metric strong { font-size: .73rem; font-weight: 600; }
+        #focus-align-panel {
+            display: grid;
+            gap: .24rem;
+            min-width: 0;
+        }
+        #focus-align-panel p {
+            overflow-wrap: anywhere;
+        }
+        .align-list {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: .2rem;
+            max-height: 7.4rem;
+            min-width: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+        .align-btn {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .36rem;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            overflow: hidden;
+            padding: .24rem .38rem;
+            font-size: .7rem;
+            text-align: left;
+            border-radius: .32rem;
+        }
+        .align-btn.is-active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            font-weight: 600;
+        }
+        .align-label {
+            display: flex;
+            align-items: center;
+            gap: .3rem;
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .align-label-text {
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .align-swatch {
+            width: .55rem;
+            height: .55rem;
+            border-radius: 2px;
+            flex: 0 0 auto;
+        }
+        .align-layers {
+            font-size: .68rem;
+            color: var(--muted);
+            white-space: nowrap;
+            flex: 0 0 auto;
         }
         .preset-row {
             display: grid;
@@ -344,6 +475,14 @@
             display: inline-block;
             background: #94a3b8;
         }
+        .swatch-pierce {
+            width: .62rem;
+            height: .62rem;
+            border-radius: 50%;
+            display: inline-block;
+            border: 2px solid #dc2626;
+            background: #f59e0b;
+        }
 
         @media (max-width: 960px) {
             .panes.compare { grid-template-columns: minmax(0, 1fr); }
@@ -403,6 +542,31 @@
     <noscript>JavaScript is required to run this viewer.</noscript>
     <main class="workspace">
         <aside id="sidebar" aria-label="表示と選択">
+            <section class="controls" id="coopt-mode-section" aria-labelledby="coopt-mode-title">
+                <h2 id="coopt-mode-title">2.5D 最適化モード</h2>
+                <div id="coopt-mode-group" class="mode-group" role="group" aria-label="2.5D 最適化モードの切替">
+                    <button type="button" id="mode-btn-a" class="mode-btn coopt-mode-btn" data-coopt-mode="mode_a" aria-pressed="false">Mode A · XY 保持 (μ&gt;0)</button>
+                    <button type="button" id="mode-btn-b" class="mode-btn coopt-mode-btn" data-coopt-mode="mode_b" aria-pressed="false">Mode B · 自由 XY (μ=0)</button>
+                    <button type="button" id="mode-btn-compare" class="mode-btn coopt-mode-btn" data-coopt-mode="compare_ab" aria-pressed="false">Mode A vs B 比較</button>
+                </div>
+                <p id="coopt-mode-hint" class="muted">Mode A（XY 保持）と Mode B（自由 XY 共最適化）の切替・2 画面比較を行います。</p>
+                <div class="field">
+                    <label for="ab-preset-dataset"><span id="label-ab-preset" class="sub-label">比較プリセット</span></label>
+                    <div class="preset-load-row">
+                        <select id="ab-preset-dataset" aria-label="Mode A/B 比較プリセット">
+                            <option value="dblp_tvcg" selected>dblp_tvcg (Mode A / B)</option>
+                            <option value="marseille_fixed">marseille_fixed (Mode A / B)</option>
+                        </select>
+                        <button id="load-ab-preset" type="button">読込</button>
+                    </div>
+                </div>
+                <label class="toggle-chip" id="chip-mental-hints" title="2 画面比較時に選択頂点の変位ベクトルと焦点エッジ整合を表示"><input id="mental-hints-toggle" type="checkbox" checked><span id="label-mental-hints">変位・整合ヒント</span></label>
+                <div id="mode-diff-panel" class="diff-panel" hidden>
+                    <h3 id="mode-diff-title">A/B 差分・メンタルマップ</h3>
+                    <div id="mode-diff-body" class="diff-grid"></div>
+                    <div id="focus-align-panel" hidden></div>
+                </div>
+            </section>
             <section class="controls" aria-labelledby="style-title">
                 <h2 id="style-title">描画モード</h2>
                 <div id="global-style" class="mode-group" role="group" aria-label="全ペインの描画モード">
@@ -418,6 +582,8 @@
                     <label class="toggle-chip" id="chip-fillet" title="多角形の角を控えめ（10%）に視覚角丸め"><input id="fillet-toggle" type="checkbox"><span id="label-fillet">角丸め (10%)</span></label>
                     <label class="toggle-chip" id="chip-hubpillars" title="全体俯瞰時に上位 8 ハブ頂点の淡い垂直柱を表示"><input id="hub-pillars-toggle" type="checkbox" checked><span id="label-hubpillars">上位ハブ柱</span></label>
                     <label class="toggle-chip" id="chip-anonymize" title="頂点・辺ラベルを V_id / E_id へ匿名化"><input id="anonymize-toggle" type="checkbox"><span id="label-anonymize">匿名化</span></label>
+                    <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox"><span id="label-pierce">貫通リング</span></label>
+                    <label class="toggle-chip" id="chip-zghost" title="Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z 帯ゴースト</span></label>
                 </div>
             </section>
             <section class="controls" aria-labelledby="camera-title">
@@ -473,7 +639,7 @@
             <section id="pane-a" class="pane" aria-label="配置 A">
                 <div class="pane-head">
                     <div class="pane-title">
-                        <h2><span class="pane-name">配置 A</span> <span class="dataset"></span></h2>
+                        <h2><span class="pane-name">配置 A</span> <span id="mode-badge-a" class="pane-mode-badge" hidden></span> <span class="dataset"></span></h2>
                         <p class="counts muted"></p>
                     </div>
                     <label class="pane-style"><span class="pane-style-label">描画</span>
@@ -493,6 +659,7 @@
                             <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（Okabe-Ito）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                         </div>
                     </div>
                 </div>
@@ -500,7 +667,7 @@
             <section id="pane-b" class="pane" aria-label="配置 B" hidden>
                 <div class="pane-head">
                     <div class="pane-title">
-                        <h2><span class="pane-name">配置 B</span> <span class="dataset"></span></h2>
+                        <h2><span class="pane-name">配置 B</span> <span id="mode-badge-b" class="pane-mode-badge" hidden></span> <span class="dataset"></span></h2>
                         <p class="counts muted"></p>
                     </div>
                     <label class="pane-style"><span class="pane-style-label">描画</span>
@@ -520,6 +687,7 @@
                             <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（Okabe-Ito）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                         </div>
                     </div>
                 </div>

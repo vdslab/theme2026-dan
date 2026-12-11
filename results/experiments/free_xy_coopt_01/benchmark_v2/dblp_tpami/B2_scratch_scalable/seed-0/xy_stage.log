@@ -1,0 +1,52 @@
+$ .venv/Scripts/python.exe -B solve_polygon_layout.py results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\input_clean.json results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\xy_layout.json --mode scalable --initialization hu-bipartite --iterations 160 --max-cycles 2 --seed 0 --report results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\xy_report.json --preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\xy_preview.svg --quality-preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\xy_all_faces.html --sfdp sfdp.exe
+# exit=0 elapsed_s=12.449
+
+--- STDOUT ---
+Optimizing 314 nodes, 126 hyperedges, 106 polygon faces.
+  paper_1 150: E=18.1705, regularity=1.008, concave=1
+  paper_1 160: E=18.1493, regularity=1.008, concave=1
+  paper exhaustive swap sweep 1: accepted=0, E=18.1493
+  consensus_initial_refine 150: E=30.6262, regularity=1.01, concave=1
+  consensus_initial_refine 160: E=30.5115, regularity=1.01, concave=1
+  regular_polygon_fit_1 150: E=29.4934, regularity=1.009, concave=1
+  regular_polygon_fit_1 155: E=29.4929, regularity=1.009, concave=0
+  regular_polygon_fit_1 156: E=29.4929, regularity=1.009, concave=0
+  regular_polygon_fit exhaustive swap sweep 1: accepted=1, E=29.4777
+  regular_polygon_fit_2 1: E=29.4777, regularity=1.009, concave=0
+  regular_polygon_fit exhaustive swap sweep 2: accepted=0, E=29.4777
+{
+  "before": {
+    "faces": 106,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 26,
+    "mean_regularity_ratio": 1.8485320631866111,
+    "median_regularity_ratio": 1.382028081160605,
+    "mean_hull_deficit": 0.04567627210251569,
+    "minimum_node_distance": 0.3623059501087947
+  },
+  "after": {
+    "faces": 106,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 0,
+    "mean_regularity_ratio": 1.0094942295129745,
+    "median_regularity_ratio": 1.0003355056747167,
+    "mean_hull_deficit": 2.4089744873942077e-17,
+    "minimum_node_distance": 0.21248604663630777
+  },
+  "all_face_judgment": {
+    "checked_faces": 106,
+    "quality_pass_count": 102,
+    "quality_fail_count": 4,
+    "regression_count": 2,
+    "quality_status": "incomplete"
+  },
+  "paper_initial_energy": 189.29319233607097,
+  "paper_phase_final_energy": 18.14928710336613,
+  "final_objective_energy": 29.477680354750465
+}
+Saved results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\xy_layout.json; comparison: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\xy_preview.svg; metrics: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tpami\B2_scratch_scalable\seed-0\xy_report.json
+
+--- STDERR ---
+

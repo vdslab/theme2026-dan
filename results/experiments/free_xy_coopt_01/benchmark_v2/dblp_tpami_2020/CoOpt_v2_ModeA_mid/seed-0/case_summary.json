@@ -1,0 +1,940 @@
+{
+  "dataset": "dblp_tpami_2020",
+  "method_id": "CoOpt_v2_ModeA_mid",
+  "seed": 0,
+  "group_tag": "main",
+  "status": "ok",
+  "stop_reason": "completed",
+  "git_commit": "89776add06baad45f6f831dddec499b9b6847374",
+  "input_path": "experiments/visnotes_revision_01/data/dblp_tpami_2020.json",
+  "input_sha256": "9b4a28bcd600b0619ba8b0d9d8a6e536863638e4ff7010c43641fb839fd7a360",
+  "output_layout_path": "results/experiments/free_xy_coopt_01/benchmark_v2/dblp_tpami_2020/CoOpt_v2_ModeA_mid/seed-0/layout.json",
+  "output_sha256": "478321fcc71f4cc58abfe82f15c8ded5e923323f9f4a805f1e3504f939095533",
+  "timing_s": {
+    "init_s": 0.0013,
+    "xy_stage_s": 0.913,
+    "z_stage_s": 3.6366,
+    "solve_s": 5.4006,
+    "eval_s": 34.0222,
+    "total_s": 44.0901
+  },
+  "solver_meta": {
+    "coopt_settings": {
+      "level_id": "CoOpt_v2_ModeA_mid",
+      "mu": 2.5,
+      "free_init": false,
+      "outer_cycles": 4,
+      "inner_steps": 110,
+      "w_pr": 2.2,
+      "w_pa": 0.8,
+      "w_conv": 2.8,
+      "w_sep": 40.0,
+      "w_fi": 14.0,
+      "fi_pillar_boost": 2.5,
+      "w_coh": 0.35,
+      "w_proj": 5.0,
+      "w_scale": 2.0,
+      "w_edge2": 0.3,
+      "sep_margin_frac": 0.14,
+      "pen_margin_frac": 0.06,
+      "proj_margin_frac": 0.03,
+      "lse_tau_frac": 0.24,
+      "step_scale": 0.65,
+      "max_step_frac": 0.05,
+      "max_disp_frac": 0.22,
+      "refresh_interval": 6,
+      "inter_z_budget": 1.4,
+      "inter_z_iters": 3500,
+      "final_z_budget": 2.0,
+      "final_z_iters": 5000,
+      "seed": 0,
+      "allow_starrize": true,
+      "strict_starrize_improve": true,
+      "backend": "native",
+      "optimizer_mode": "lbfgs"
+    },
+    "xy_backend_used": "native",
+    "final_z_source": "warm_start",
+    "init_selected": "input",
+    "outer_cycles_completed": 1,
+    "disable_z_warmstart": false,
+    "timing_s": {
+      "init_s": 0.0013,
+      "xy_stage_s": 0.913,
+      "z_stage_s": 3.6366,
+      "solve_s": 5.4006
+    },
+    "stop_reason": "completed"
+  },
+  "independent_verification": {
+    "passed": true,
+    "face_count": 815,
+    "invalid_faces": 0,
+    "pinched_faces": 0,
+    "overlap_violation_count": 0,
+    "sample_violations": [],
+    "area_tolerance": 4.791650270007748e-10,
+    "coord_tolerance": 2.1889838441632564e-11
+  },
+  "milp_reference": null,
+  "milp_gap": null,
+  "evaluation": {
+    "dataset": "dblp_tpami_2020",
+    "method_id": "CoOpt_v2_ModeA_mid",
+    "metrics_3d": {
+      "K": 40,
+      "B": 5434,
+      "P_inclusive": 1321,
+      "P_strict": 1320,
+      "overlaps_total": 17788,
+      "overlaps_0_shared": 16610,
+      "overlaps_ge1_shared": 1178,
+      "proj4_span_mean_fp": 11780.0,
+      "proj4_span_max_fp": 12547,
+      "proj4_span_mean_tp": 744.75,
+      "proj4_median_edge_mean_fp": 14602.5,
+      "proj4_median_edge_max_fp": 15083,
+      "proj4_median_edge_mean_tp": 1151.5,
+      "proj4_core_q5_95_mean_fp": 14003.75,
+      "proj4_core_q5_95_max_fp": 14578,
+      "proj4_core_q5_95_mean_tp": 1052.5,
+      "proj4_fixed_ref_mean_fp": null,
+      "proj4_fixed_ref_max_fp": null,
+      "proj4_fixed_ref_mean_tp": null
+    },
+    "proj4_detail": {
+      "elevation_degrees": 35.0,
+      "scales": {
+        "xy_span": 21.889838441632566,
+        "core_span_q5_95": 13.173885379528546,
+        "median_edge_length": 1.1111094231923189,
+        "edge_length_count": 3555,
+        "span_center": [
+          1.245840577750993,
+          -0.5893556365756343
+        ],
+        "core_center_q5_95": [
+          0.2661904287610257,
+          -0.12989688776650565
+        ],
+        "median_edge_center": [
+          0.14896096740122,
+          -0.39560342326017667
+        ],
+        "core_fallback_used": false,
+        "median_edge_fallback_used": false,
+        "z_step_world_span": 0.21889838441632567,
+        "z_step_world_core_q5_95": 0.13173885379528547,
+        "z_step_world_median_edge": 0.1111109423192319
+      },
+      "span": {
+        "mean_fp": 11780.0,
+        "max_fp": 12547,
+        "mean_tp": 744.75,
+        "z_step_world": 0.21889838441632567,
+        "norm_scale": 21.889838441632566,
+        "z_step_norm": 0.01,
+        "per_dir": {
+          "az45": {
+            "fp": 11862,
+            "tp": 749
+          },
+          "az135": {
+            "fp": 11293,
+            "tp": 715
+          },
+          "az225": {
+            "fp": 12547,
+            "tp": 767
+          },
+          "az315": {
+            "fp": 11418,
+            "tp": 748
+          }
+        }
+      },
+      "median_edge": {
+        "mean_fp": 14602.5,
+        "max_fp": 15083,
+        "mean_tp": 1151.5,
+        "z_step_world": 0.1111109423192319,
+        "norm_scale": 1.1111094231923189,
+        "z_step_norm": 0.1,
+        "per_dir": {
+          "az45": {
+            "fp": 14510,
+            "tp": 1167
+          },
+          "az135": {
+            "fp": 14255,
+            "tp": 1136
+          },
+          "az225": {
+            "fp": 15083,
+            "tp": 1164
+          },
+          "az315": {
+            "fp": 14562,
+            "tp": 1139
+          }
+        }
+      },
+      "core_q5_95": {
+        "mean_fp": 14003.75,
+        "max_fp": 14578,
+        "mean_tp": 1052.5,
+        "z_step_world": 0.13173885379528547,
+        "norm_scale": 13.173885379528546,
+        "z_step_norm": 0.01,
+        "per_dir": {
+          "az45": {
+            "fp": 13950,
+            "tp": 1051
+          },
+          "az135": {
+            "fp": 13596,
+            "tp": 1047
+          },
+          "az225": {
+            "fp": 14578,
+            "tp": 1067
+          },
+          "az315": {
+            "fp": 13891,
+            "tp": 1045
+          }
+        }
+      }
+    },
+    "bounds_diagnosis": {
+      "graph_counts": {
+        "node_count": 2054,
+        "hyperedge_count": 947,
+        "face_hyperedge_count": 815,
+        "valid_polygon_count": 815,
+        "invalid_or_self_crossing_count": 0,
+        "pinched_or_degenerate_count": 0,
+        "empty_input": false,
+        "area_tolerance_used": 4.791650270007748e-10
+      },
+      "xy_overlap_diagnosis": {
+        "overlaps_total": 17788,
+        "overlaps_0_shared": 16610,
+        "overlaps_1_shared": 722,
+        "overlaps_2_shared": 299,
+        "overlaps_ge3_shared": 157,
+        "overlaps_ge1_shared": 1178,
+        "C_all": {
+          "edge_count": 17788,
+          "omega": 39,
+          "omega_is_exact": true,
+          "clique_witness": [
+            6,
+            64,
+            100,
+            110,
+            111,
+            139,
+            169,
+            245,
+            246,
+            247,
+            254,
+            256,
+            264,
+            266,
+            271,
+            273,
+            274,
+            275,
+            276,
+            278,
+            371,
+            389,
+            401,
+            403,
+            416,
+            418,
+            428,
+            450,
+            474,
+            509,
+            510,
+            515,
+            524,
+            577,
+            649,
+            671,
+            681,
+            736,
+            811
+          ],
+          "dsatur_K": 40
+        },
+        "C_ge1": {
+          "edge_count": 1178,
+          "omega": 12,
+          "omega_is_exact": true,
+          "clique_witness": [
+            100,
+            254,
+            256,
+            264,
+            266,
+            271,
+            273,
+            274,
+            275,
+            276,
+            277,
+            278
+          ],
+          "dsatur_K": 12
+        },
+        "C_ge2": {
+          "edge_count": 456,
+          "omega": 6,
+          "omega_is_exact": true,
+          "clique_witness": [
+            254,
+            266,
+            273,
+            274,
+            276,
+            285
+          ],
+          "dsatur_K": 6
+        },
+        "C_0": {
+          "edge_count": 16610,
+          "omega": 19,
+          "omega_is_exact": true,
+          "clique_witness": [
+            11,
+            110,
+            139,
+            169,
+            246,
+            256,
+            401,
+            424,
+            450,
+            474,
+            478,
+            515,
+            524,
+            577,
+            614,
+            649,
+            671,
+            811,
+            819
+          ],
+          "dsatur_K": 22
+        },
+        "actual_K": 40,
+        "same_layer_violations": 0
+      },
+      "topo_ge3_diagnosis": {
+        "pair_count": 195,
+        "realized_in_xy_count": 157,
+        "unrealized_in_xy_count": 38,
+        "omega_topo_ge3": 5,
+        "omega_is_exact": true,
+        "dsatur_K_topo_ge3": 5,
+        "witness_edge_indices": [
+          254,
+          266,
+          273,
+          274,
+          276
+        ],
+        "witness_edge_ids": [
+          254,
+          266,
+          273,
+          274,
+          276
+        ]
+      },
+      "two_adjacent_bundle_diagnosis": {
+        "bundle_count_q_ge_3": 163,
+        "max_q_all": 10,
+        "max_q_ge_3": 10,
+        "bundle_lower_bound": 5,
+        "q_histogram": {
+          "3": 96,
+          "4": 39,
+          "5": 15,
+          "6": 9,
+          "7": 1,
+          "8": 1,
+          "9": 1,
+          "10": 1
+        },
+        "top_bundles": [
+          {
+            "u": 510,
+            "v": 511,
+            "q": 10,
+            "lower_bound": 5,
+            "edge_indices": [
+              194,
+              249,
+              368,
+              414,
+              415,
+              416,
+              418,
+              422,
+              423,
+              424
+            ],
+            "edge_ids": [
+              194,
+              249,
+              368,
+              414,
+              415,
+              416,
+              418,
+              422,
+              423,
+              424
+            ]
+          },
+          {
+            "u": 1028,
+            "v": 1321,
+            "q": 9,
+            "lower_bound": 5,
+            "edge_indices": [
+              684,
+              685,
+              686,
+              688,
+              689,
+              690,
+              691,
+              692,
+              694
+            ],
+            "edge_ids": [
+              684,
+              685,
+              686,
+              688,
+              689,
+              690,
+              691,
+              692,
+              694
+            ]
+          },
+          {
+            "u": 666,
+            "v": 671,
+            "q": 8,
+            "lower_bound": 4,
+            "edge_indices": [
+              263,
+              509,
+              510,
+              515,
+              516,
+              517,
+              519,
+              520
+            ],
+            "edge_ids": [
+              263,
+              509,
+              510,
+              515,
+              516,
+              517,
+              519,
+              520
+            ]
+          },
+          {
+            "u": 1320,
+            "v": 1321,
+            "q": 7,
+            "lower_bound": 4,
+            "edge_indices": [
+              570,
+              686,
+              688,
+              690,
+              775,
+              776,
+              777
+            ],
+            "edge_ids": [
+              570,
+              686,
+              688,
+              690,
+              775,
+              776,
+              777
+            ]
+          },
+          {
+            "u": 1363,
+            "v": 1370,
+            "q": 6,
+            "lower_bound": 3,
+            "edge_indices": [
+              600,
+              700,
+              792,
+              795,
+              797,
+              798
+            ],
+            "edge_ids": [
+              600,
+              700,
+              792,
+              795,
+              797,
+              798
+            ]
+          },
+          {
+            "u": 1553,
+            "v": 1554,
+            "q": 6,
+            "lower_bound": 3,
+            "edge_indices": [
+              699,
+              701,
+              735,
+              858,
+              859,
+              861
+            ],
+            "edge_ids": [
+              699,
+              701,
+              735,
+              858,
+              859,
+              861
+            ]
+          },
+          {
+            "u": 1554,
+            "v": 1644,
+            "q": 6,
+            "lower_bound": 3,
+            "edge_indices": [
+              735,
+              858,
+              859,
+              864,
+              866,
+              868
+            ],
+            "edge_ids": [
+              735,
+              858,
+              859,
+              864,
+              866,
+              868
+            ]
+          },
+          {
+            "u": 284,
+            "v": 285,
+            "q": 6,
+            "lower_bound": 3,
+            "edge_indices": [
+              100,
+              254,
+              255,
+              256,
+              258,
+              259
+            ],
+            "edge_ids": [
+              100,
+              254,
+              255,
+              256,
+              258,
+              259
+            ]
+          },
+          {
+            "u": 287,
+            "v": 288,
+            "q": 6,
+            "lower_bound": 3,
+            "edge_indices": [
+              101,
+              230,
+              280,
+              281,
+              282,
+              283
+            ],
+            "edge_ids": [
+              101,
+              230,
+              280,
+              281,
+              282,
+              283
+            ]
+          },
+          {
+            "u": 289,
+            "v": 644,
+            "q": 6,
+            "lower_bound": 3,
+            "edge_indices": [
+              254,
+              266,
+              273,
+              274,
+              276,
+              285
+            ],
+            "edge_ids": [
+              254,
+              266,
+              273,
+              274,
+              276,
+              285
+            ]
+          }
+        ]
+      },
+      "oliver_forbidden_diagnosis": {
+        "three_adjacent_2_bundle_pair_count": 195,
+        "two_adjacent_3_bundle_count": 163,
+        "strangled_vertex_candidate_count": 56,
+        "strangled_hyperedge_candidate_count": 78,
+        "has_forbidden_structure": true,
+        "convex_polygon_planar_necessary_ok": false,
+        "oliver_min_layers_lb": 2,
+        "strangled_vertex_samples": [
+          {
+            "vertex_id": 1012,
+            "incident_face_count": 5,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              428,
+              671,
+              681
+            ],
+            "cycle_edge_ids": [
+              428,
+              671,
+              681
+            ]
+          },
+          {
+            "vertex_id": 1028,
+            "incident_face_count": 13,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              684,
+              693,
+              685
+            ],
+            "cycle_edge_ids": [
+              684,
+              693,
+              685
+            ]
+          },
+          {
+            "vertex_id": 1124,
+            "incident_face_count": 6,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              477,
+              529,
+              531
+            ],
+            "cycle_edge_ids": [
+              477,
+              529,
+              531
+            ]
+          },
+          {
+            "vertex_id": 1125,
+            "incident_face_count": 9,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              477,
+              529,
+              479
+            ],
+            "cycle_edge_ids": [
+              477,
+              529,
+              479
+            ]
+          },
+          {
+            "vertex_id": 1320,
+            "incident_face_count": 7,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              686,
+              690,
+              688
+            ],
+            "cycle_edge_ids": [
+              686,
+              690,
+              688
+            ]
+          },
+          {
+            "vertex_id": 1321,
+            "incident_face_count": 13,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              684,
+              689,
+              685
+            ],
+            "cycle_edge_ids": [
+              684,
+              689,
+              685
+            ]
+          },
+          {
+            "vertex_id": 1363,
+            "incident_face_count": 12,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              791,
+              796,
+              794
+            ],
+            "cycle_edge_ids": [
+              791,
+              796,
+              794
+            ]
+          },
+          {
+            "vertex_id": 1510,
+            "incident_face_count": 6,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              841,
+              842,
+              846
+            ],
+            "cycle_edge_ids": [
+              841,
+              842,
+              846
+            ]
+          },
+          {
+            "vertex_id": 1522,
+            "incident_face_count": 7,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              791,
+              796,
+              794
+            ],
+            "cycle_edge_ids": [
+              791,
+              796,
+              794
+            ]
+          },
+          {
+            "vertex_id": 1553,
+            "incident_face_count": 8,
+            "cycle_face_count": 3,
+            "cycle_edge_indices": [
+              735,
+              858,
+              859
+            ],
+            "cycle_edge_ids": [
+              735,
+              858,
+              859
+            ]
+          }
+        ],
+        "strangled_hyperedge_samples": [
+          {
+            "edge_index": 33,
+            "edge_id": 33,
+            "vertex_count": 4,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              34,
+              93,
+              94
+            ]
+          },
+          {
+            "edge_index": 34,
+            "edge_id": 34,
+            "vertex_count": 5,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              34,
+              93,
+              94
+            ]
+          },
+          {
+            "edge_index": 82,
+            "edge_id": 82,
+            "vertex_count": 4,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              93,
+              94,
+              95
+            ]
+          },
+          {
+            "edge_index": 87,
+            "edge_id": 87,
+            "vertex_count": 4,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              94,
+              95,
+              96
+            ]
+          },
+          {
+            "edge_index": 104,
+            "edge_id": 104,
+            "vertex_count": 4,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              295,
+              296,
+              297
+            ]
+          },
+          {
+            "edge_index": 131,
+            "edge_id": 131,
+            "vertex_count": 4,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              137,
+              342,
+              351
+            ]
+          },
+          {
+            "edge_index": 194,
+            "edge_id": 194,
+            "vertex_count": 4,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              509,
+              510,
+              511
+            ]
+          },
+          {
+            "edge_index": 229,
+            "edge_id": 229,
+            "vertex_count": 4,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              244,
+              248,
+              574
+            ]
+          },
+          {
+            "edge_index": 230,
+            "edge_id": 230,
+            "vertex_count": 14,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              244,
+              248,
+              574
+            ]
+          },
+          {
+            "edge_index": 231,
+            "edge_id": 231,
+            "vertex_count": 5,
+            "cycle_vertex_count": 3,
+            "cycle_vertex_ids": [
+              244,
+              248,
+              574
+            ]
+          }
+        ]
+      },
+      "summary": {
+        "xy_omega_all": 39,
+        "xy_dsatur_K_all": 40,
+        "xy_omega_ge1": 12,
+        "xy_dsatur_K_ge1": 12,
+        "topo_omega_ge3": 5,
+        "bundle_lower_bound": 5,
+        "oliver_min_layers_lb": 2,
+        "strangled_vertex_count": 56,
+        "strangled_hyperedge_count": 78,
+        "combined_topo_lower_bound": 5,
+        "actual_K": 40
+      }
+    },
+    "metrics_2d_shape": {
+      "face_count": 815,
+      "regularity_mean": 3.6033,
+      "regularity_median": 2.5414,
+      "regularity_max": 79.6955,
+      "concave_faces": 400,
+      "acute_lt15_faces": 344,
+      "acute_lt15_corners": 409,
+      "min_angle_median_deg": 18.27,
+      "min_angle_min_deg": 0.31,
+      "false_inclusion_contains": 8446,
+      "false_inclusion_covers": 8446,
+      "min_vertex_distance": 0.064749,
+      "xy_span": 21.889838,
+      "core_span_q5_95": 13.173885,
+      "median_edge_length": 1.111109
+    },
+    "metrics_mental_map": {
+      "max_disp_norm": 0.0208,
+      "mean_disp_norm": 0.01148,
+      "p95_disp_norm": 0.01889,
+      "knn5_preservation": 0.5021,
+      "knn10_preservation": 0.6228,
+      "procrustes_residual": 0.00261
+    },
+    "verification": {
+      "same_layer_overlap_violations": 0,
+      "invalid_or_self_intersecting_faces": 0,
+      "pinched_or_degenerate_faces": 0,
+      "empty_input": false,
+      "node_ids_preserved": true,
+      "memberships_preserved": true,
+      "all_valid": true
+    }
+  }
+}

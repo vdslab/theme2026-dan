@@ -1,0 +1,181 @@
+\section{Evaluation, Interactive Viewer, and Study Protocol}
+\label{sec:eval}
+
+We evaluate \texttt{Co-Opt v2} on a unified $156$-case benchmark spanning $14$ real and synthetic hypergraphs, verify fixed-XY MILP barrier breakthroughs on dense organ subgraphs, isolate component contributions via 5-way ablations, and present our interactive Mode~A/B WebGL viewer and verified reader study protocol.
+
+\subsection{Unified Benchmark Setup and Verification}
+\textbf{Datasets ($14$ total).}
+We evaluate: (1)~five public DBLP co-authorship hypergraphs~\cite{Qu2022Polygon,Oliver2024Hypergraph} (\textsc{TPAMI} $V{=}314, E{=}126$; \textsc{ToR-20} $V{=}527, E{=}232$; \textsc{TVCG} $V{=}1{,}008, E{=}429$; \textsc{THMS-23} $V{=}1{,}754, E{=}635$; \textsc{TPAMI-20} $V{=}2{,}054, E{=}947$); (2)~two high-density real hypergraphs (\textsc{Marseille} $V{=}137, E{=}126$; \textsc{Masuta} $V{=}454, E{=}375$); (3)~three dense medical organ subgraphs with exact fixed-XY MILP references (\textsc{Hema} $V{=}22, E{=}24$; \textsc{Uro} $V{=}57, E{=}31$; \textsc{Gyn} $V{=}57, E{=}41$); and (4)~four deterministic clustered synthetic scaling hypergraphs (\texttt{synth\_e40} to \texttt{synth\_e320}, $E \in \{40, 80, 160, 320\}$, $\approx 85\%$ polygons and $15\%$ binary edges).
+
+\textbf{Baselines and Modes.}
+We compare: \texttt{B1\_sfdp\_greedy} (\texttt{sfdp} bipartite 2D + starrize $\to$ greedy first-fit $Z$); \texttt{B2\_published} (frozen input XY $\to$ 4-Dir C++17 $Z$-SA); \texttt{B2\_scratch\_paper} and \texttt{B2\_scratch\_scalable} (from-scratch 2D polygon optimization~\cite{Qu2022Polygon} $\to$ 4-Dir $Z$-SA, capped at $20$--$25\text{s}$ per scratch stage); \texttt{B3\_L0\_c2} (overlap-invariant local XY repair $\to$ 4-Dir $Z$-SA) and \texttt{B3\_L1\_mono} (monotone overlap-reducing local repair $\to$ 4-Dir $Z$-SA); and our \texttt{Co-Opt v2} in \texttt{ModeA\_mid} ($\mu{=}2.5$), \texttt{ModeA\_low} ($\mu{=}0.25$), and \texttt{ModeB} ($\mu{=}0$, multilevel init). On the three organ datasets, stochastic methods run across $3$ seeds ($0,1,2$) and medians are reported. All runs execute single-threaded (\texttt{OMP/OPENBLAS/MKL/BLIS/NUMEXPR\_NUM\_THREADS=1}) using compiled native libraries (\texttt{coopt\_25d\_kernel.dll}, \texttt{compact\_search.dll}).
+
+\textbf{Execution, Timing Separation, \& Independent Verification.}
+All $156$ cases ran in $1{,}254.9\text{s}$ wall time: \textbf{$149$ OK, $7$ timeouts, $0$ failures}. All $7$ timeouts occurred exclusively in sequential 2D scratch baselines (\texttt{B2\_scratch\_paper}: $2$ on \textsc{TPAMI-20}, \textsc{Masuta}; \texttt{B2\_scratch\_scalable}: $5$ on \textsc{TVCG}, \textsc{THMS-23}, \textsc{TPAMI-20}, \textsc{Masuta}, \texttt{synth\_e320}). All $78/78$ \texttt{Co-Opt v2} and ablation runs executed natively in C++17 with $0$ timeouts. We strictly separate \textbf{pure solver time (\texttt{solve\_s})} (init, XY, overlap/projection/FI, $Z$) from \textbf{post-hoc Shapely evaluation time (\texttt{eval\_s})}. Independent Shapely \texttt{STRtree} auditing confirmed \textbf{$0$ same-layer overlaps, $0$ invalid/degenerate/pinched faces, and $100\%$ membership preservation across all $149/149$ OK layouts}.
+
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=0.90\textwidth]{fig_main_comparison}
+  \caption{Main benchmark comparison across $7$ public and dense hypergraphs: (a)~$K$ with topological bounds $\mathrm{LB}_{\mathrm{topo}}$ (black bars), (b)~pillar length $B$ (log), (c)~4-azimuth FP ($\mathrm{core}_{5\text{--}95}$, log), and (d)~$\mathrm{FI}_{\mathrm{cov}}$ (symlog). \texttt{T/O} marks \texttt{B2\_scratch\_scalable} timeouts ($4/7$ datasets). \texttt{Co-Opt v2 Mode B} breaks fixed-XY bottlenecks on \textsc{Marseille} ($K{:}~34{\to}7$) and \textsc{TPAMI-20} ($K{:}~46{\to}14$, $B$ $-77.2\%$, 4-Dir FP $-84.9\%$ in $2.65\text{s}$ pure solve), while \texttt{Mode A} refines clean or anchored inputs.}
+  \label{fig:main_comparison}
+\end{figure*}
+
+\begin{table*}[tb]
+  \caption{Main benchmark results on the $7$ public DBLP and dense hypergraphs (seed~$0$). $\mathrm{LB}_{\mathrm{t}} = \max(\omega(C_{\ge 3}^{\mathrm{topo}}), \mathrm{Bnd}_{\mathrm{LB}})$; $\mathrm{FP}_{\mathrm{core}}$ is unified 4-azimuth $\mathrm{core}_{5\text{--}95}$ mean FP; $t_{\mathrm{solve}}$ is \textbf{pure solver time} (\texttt{solve\_s}), separated from post-hoc Shapely evaluation (\texttt{eval\_s}). All OK entries passed independent \texttt{STRtree} auditing with $0$ violations.}
+  \label{tab:main_benchmark}
+  \scriptsize
+  \centering
+  \renewcommand{\arraystretch}{0.97}
+  \setlength{\tabcolsep}{3.0pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{@{}l rrr | l rrrrrrrr r@{}}
+    \toprule
+    \textbf{Dataset} & $V$ & $E$ & $\mathrm{LB}_{\mathrm{t}}$ & \textbf{Method} & $K$ & $B$ & $P(z)$ & \textbf{0-Sh} & \textbf{FP}$_{\mathrm{core}}$ & \textbf{FI} & \textbf{Reg} & \textbf{kNN5} & $t_{\mathrm{solve}}$(s) \\
+    \midrule
+    \multirow{5}{*}{\textsc{TPAMI}} & \multirow{5}{*}{314} & \multirow{5}{*}{126} & \multirow{5}{*}{2}
+      & \texttt{B1\_sfdp\_greedy} & \textbf{3} & 30 & 0 & 1 & 1.00 & 3 & 1.875 & 0.740 & 0.62 \\
+    & & & & \texttt{B2\_published}    & \textbf{3} & 20 & 0 & 0 & \textbf{0.00} & 4 & 1.849 & 1.000 & \textbf{0.30} \\
+    & & & & \texttt{B3\_L1\_mono}     & \textbf{3} & 20 & 0 & 0 & 0.25 & 4 & 1.283 & 0.815 & 8.76 \\
+    & & & & \texttt{CoOpt\_ModeA\_mid}& \textbf{3} & \textbf{19} & 0 & 0 & 0.75 & \textbf{0} & \textbf{1.052} & 0.756 & 1.18 \\
+    & & & & \texttt{CoOpt\_ModeB}     & 4 & 57 & 0 & 1 & 6.00 & 1 & 1.089 & 0.467 & 0.94 \\
+    \midrule
+    \multirow{5}{*}{\textsc{ToR-20}} & \multirow{5}{*}{527} & \multirow{5}{*}{232} & \multirow{5}{*}{3}
+      & \texttt{B1\_sfdp\_greedy} & \textbf{3} & 104 & 1 & 2 & 3.75 & 13 & 2.533 & 0.687 & 0.95 \\
+    & & & & \texttt{B2\_published}    & \textbf{3} & \textbf{57} & 0 & 0 & \textbf{1.00} & 9 & 2.309 & 1.000 & \textbf{0.35} \\
+    & & & & \texttt{B3\_L1\_mono}     & \textbf{3} & \textbf{57} & 0 & 0 & 2.00 & 8 & 1.470 & 0.801 & 9.01 \\
+    & & & & \texttt{CoOpt\_ModeA\_mid}& \textbf{3} & 63 & 0 & 1 & 4.50 & 9 & 1.105 & 0.627 & 1.65 \\
+    & & & & \texttt{CoOpt\_ModeB}     & 5 & 114 & 0 & 4 & 12.00 & \textbf{6} & \textbf{1.103} & 0.419 & 1.42 \\
+    \midrule
+    \multirow{5}{*}{\textsc{TVCG}} & \multirow{5}{*}{1,008} & \multirow{5}{*}{429} & \multirow{5}{*}{3}
+      & \texttt{B1\_sfdp\_greedy} & 9 & 671 & 71 & 629 & \textbf{581.00} & 539 & 3.897 & 0.404 & 1.76 \\
+    & & & & \texttt{B2\_published}    & 10 & 420 & 19 & 634 & 622.00 & 663 & 3.413 & 1.000 & \textbf{1.10} \\
+    & & & & \texttt{B3\_L1\_mono}     & 9 & \textbf{367} & \textbf{5} & \textbf{483} & 590.25 & \textbf{162} & \textbf{1.929} & 0.616 & 45.53 \\
+    & & & & \texttt{CoOpt\_ModeA\_mid}& \textbf{8} & 430 & 13 & 598 & 606.00 & 313 & 2.681 & 0.579 & 1.11 \\
+    & & & & \texttt{CoOpt\_ModeB}     & \textbf{8} & 446 & 10 & 552 & 597.25 & 248 & 2.597 & 0.538 & 1.67 \\
+    \midrule
+    \multirow{5}{*}{\textsc{THMS-23}} & \multirow{5}{*}{1,754} & \multirow{5}{*}{635} & \multirow{5}{*}{11}
+      & \texttt{B1\_sfdp\_greedy} & 14 & \textbf{721} & 43 & \textbf{242} & \textbf{327.25} & \textbf{323} & 3.207 & 0.504 & 2.56 \\
+    & & & & \texttt{B2\_published}    & 17 & 766 & 19 & 382 & 451.00 & 612 & 7.645 & 1.000 & \textbf{1.24} \\
+    & & & & \texttt{B3\_L1\_mono}     & 17 & 740 & 26 & 382 & 452.25 & 602 & 5.822 & 0.975 & 21.65 \\
+    & & & & \texttt{CoOpt\_ModeA\_mid}& 17 & 871 & \textbf{18} & 351 & 501.75 & 376 & 3.033 & 0.683 & 1.31 \\
+    & & & & \texttt{CoOpt\_ModeB}     & \textbf{12} & 799 & 19 & 413 & 581.75 & 573 & \textbf{2.153} & 0.285 & 1.71 \\
+    \midrule
+    \multirow{5}{*}{\textsc{TPAMI-20}} & \multirow{5}{*}{2,054} & \multirow{5}{*}{947} & \multirow{5}{*}{5}
+      & \texttt{B1\_sfdp\_greedy} & 17 & 1,881 & 216 & \textbf{2,108} & \textbf{2,160.50} & 1,507 & 3.512 & 0.158 & 4.84 \\
+    & & & & \texttt{B2\_published}    & 46 & 7,646 & 2,546 & 19,859 & 16,882.25 & 12,511 & 3.050 & 1.000 & 10.71 \\
+    & & & & \texttt{B3\_L1\_mono}     & 44 & 6,944 & 1,859 & 17,957 & 16,373.25 & 8,506 & \textbf{2.578} & 0.607 & 115.55 \\
+    & & & & \texttt{CoOpt\_ModeA\_mid}& 40 & 5,434 & 1,321 & 16,610 & 14,003.75 & 8,446 & 3.603 & 0.502 & 5.40 \\
+    & & & & \texttt{CoOpt\_ModeB}     & \textbf{14} & \textbf{1,745} & \textbf{123} & 2,188 & 2,553.00 & \textbf{1,379} & 2.738 & 0.090 & \textbf{2.65} \\
+    \midrule
+    \multirow{5}{*}{\textsc{Marseille}} & \multirow{5}{*}{137} & \multirow{5}{*}{126} & \multirow{5}{*}{4}
+      & \texttt{B1\_sfdp\_greedy} & \textbf{6} & 111 & 1 & \textbf{19} & 24.00 & 14 & 3.071 & 0.175 & \textbf{0.84} \\
+    & & & & \texttt{B2\_published}    & 34 & 340 & \textbf{0} & 1,881 & 613.25 & \textbf{0} & 3.251 & 1.000 & 1.34 \\
+    & & & & \texttt{B3\_L1\_mono}     & 34 & 309 & \textbf{0} & 1,797 & 904.75 & \textbf{0} & 2.230 & 0.616 & 11.29 \\
+    & & & & \texttt{CoOpt\_ModeA\_mid}& 14 & 223 & 4 & 400 & 250.50 & 28 & 2.616 & 0.415 & 2.31 \\
+    & & & & \texttt{CoOpt\_ModeB}     & 7 & \textbf{106} & 1 & \textbf{19} & \textbf{22.00} & 24 & \textbf{1.319} & 0.226 & 1.97 \\
+    \midrule
+    \multirow{5}{*}{\textsc{Masuta}} & \multirow{5}{*}{454} & \multirow{5}{*}{375} & \multirow{5}{*}{10}
+      & \texttt{B1\_sfdp\_greedy} & 43 & 7,971 & 1,698 & 1,887 & \textbf{1,609.50} & \textbf{2,855} & 5.424 & 0.245 & 3.61 \\
+    & & & & \texttt{B2\_published}    & 40 & 9,142 & 2,439 & 2,384 & 2,090.25 & 3,797 & 5.476 & 1.000 & 4.28 \\
+    & & & & \texttt{B3\_L1\_mono}     & 40 & \textbf{5,137} & \textbf{1,106} & 2,275 & 2,012.50 & 3,118 & 4.597 & 0.764 & 55.00 \\
+    & & & & \texttt{CoOpt\_ModeA\_mid}& 39 & 5,626 & 1,464 & 2,338 & 1,993.00 & 3,783 & 4.726 & 0.806 & \textbf{2.64} \\
+    & & & & \texttt{CoOpt\_ModeB}     & \textbf{37} & 5,467 & 1,233 & \textbf{1,859} & 1,770.50 & 3,435 & \textbf{4.181} & 0.107 & 5.29 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\subsection{Main Benchmark Results: Breaking Planar Bottlenecks}
+\cref{fig:main_comparison} and \cref{tab:main_benchmark} highlight complementary strengths of Mode~A and Mode~B across hypergraph regimes:
+
+\textbf{Severe Planar Bottlenecks (\textsc{Marseille}, \textsc{TPAMI-20}).}
+On \textsc{Marseille}, fixed-XY \texttt{B2\_published} and local-repair \texttt{B3\_L1\_mono} stall at $K{=}34$ ($1{,}881$ / $1{,}797$ $0$-sh). \texttt{CoOpt\_ModeB} collapses this to $K{=}7$ ($-79.4\%$, near $\mathrm{LB}_{\mathrm{topo}}{=}4$), $B{=}106$ ($-68.8\%$), $19$ $0$-sh ($-99.0\%$), $\mathrm{FP}_{\mathrm{core}}{=}22.00$ ($-96.4\%$), and regularity $1.319$ ($-59.4\%$) in \textbf{$1.97\text{s}$ pure solve} ($0.60\text{s}$ init + $0.85\text{s}$ XY + $0.45\text{s}$ $Z$; $0.83\text{s}$ \texttt{eval\_s}, $3.07\text{s}$ total), beating \texttt{B1\_sfdp\_greedy} ($K{=}6$) on $B$ ($106$ vs.\ $111$), $\mathrm{FP}_{\mathrm{core}}$ ($22.00$ vs.\ $24.00$), and $2.33{\times}$ cleaner hulls ($1.319$ vs.\ $3.071$, $\mathrm{FI}{=}24$ vs.\ $14$).
+On \textsc{TPAMI-20} ($V{=}2{,}054, E{=}947$), where both scratch baselines time out, \texttt{CoOpt\_ModeB} cuts $K$ $46{\to}14$ ($-69.6\%$), $B$ $7{,}646{\to}1{,}745$ ($-77.2\%$), $P(z)$ $2{,}546{\to}123$ ($-95.2\%$), $0$-sh $19{,}859{\to}2{,}188$ ($-89.0\%$), $\mathrm{FP}_{\mathrm{core}}$ $16{,}882.25{\to}2{,}553.00$ ($-84.9\%$), and FI $12{,}511{\to}1{,}379$ ($-89.0\%$) in \textbf{$2.65\text{s}$ pure solve} ($0.65\text{s}$ init + $0.76\text{s}$ XY + $0.93\text{s}$ $Z$; $14.59\text{s}$ \texttt{eval\_s}, $19.77\text{s}$ total)---\textbf{$4.0{\times}$ faster than \texttt{B2\_published} ($10.71\text{s}$)}, \textbf{$43.6{\times}$ faster than \texttt{B3\_L1\_mono} ($115.55\text{s}$)}, and $1.8{\times}$ faster than \texttt{B1\_sfdp\_greedy} ($4.84\text{s}$) while outperforming \texttt{B1} on $K$ ($14$ vs.\ $17$), $B$ ($1{,}745$ vs.\ $1{,}881$), $P(z)$ ($123$ vs.\ $216$), FI ($1{,}379$ vs.\ $1{,}507$), and regularity ($2.738$ vs.\ $3.512$). Anchored \texttt{ModeA\_mid} lowers $K$ ($46{\to}40$, $-13.0\%$), $B$ ($-28.9\%$), $P(z)$ ($-48.1\%$), $\mathrm{FP}_{\mathrm{core}}$ ($-17.1\%$), and FI ($-32.5\%$) in $5.40\text{s}$ at $k\text{-NN}(5){=}0.502$ (\texttt{ModeA\_low} reaches $K{=}37$ in $6.39\text{s}$).
+
+\textbf{Moderate and Sparse Graphs (\textsc{TVCG}, \textsc{THMS-23}, \textsc{TPAMI}, \textsc{ToR-20}, \textsc{Masuta}).}
+On \textsc{TVCG}, \texttt{ModeB} ($1.67\text{s}$) and \texttt{ModeA\_mid} ($1.11\text{s}$) drop $K$ $10{\to}8$ ($-20.0\%$)---$27.2{\times}$--$41.1{\times}$ faster than \texttt{B3\_L1\_mono} ($45.53\text{s}$)---while cutting $P(z)$ ($19{\to}10$ / $13$), FI ($663{\to}248$ [$-62.6\%$]), $0$-sh ($634{\to}552$), and $\mathrm{FP}_{\mathrm{core}}$ ($622.00{\to}597.25$). On near-planar inputs (\textsc{TPAMI}, \textsc{ToR-20}, $0$-sh$=0$), \texttt{ModeA\_mid} retains $K{=}3$ in $1.18$--$1.65\text{s}$, improving \textsc{TPAMI} to $B{=}19, \mathrm{FI}{=}0, \mathrm{FP}_{\mathrm{medEdge}}{=}0.00, \mathrm{Reg}{=}1.052$ ($k\text{-NN}(5){=}0.756$, disp.\ $0.0081$); on \textsc{ToR-20}, \texttt{ModeA\_low} reaches $K{=}3, B{=}55, 0\text{-sh}{=}0, \mathrm{FP}_{\mathrm{core}}{=}0.25, \mathrm{FI}{=}0, \mathrm{Reg}{=}1.067$ ($k\text{-NN}(5){=}0.703$, $1.62\text{s}$), whereas \texttt{ModeB} raises $K$ ($3{\to}4$--$5$). On \textsc{THMS-23} ($\mathrm{Bnd}_{\mathrm{LB}}{=}11$), \texttt{ModeB} lowers $K$ $17{\to}12$ ($-29.4\%$, beating \texttt{B1}'s $14$) and regularity to $2.153$ in $1.71\text{s}$, while \texttt{ModeA\_mid} reaches $P(z){=}18$ and cuts FI by $38.6\%$ ($612{\to}376$) in $1.31\text{s}$ ($k\text{-NN}(5){=}0.683$). On \textsc{Masuta} ($\omega_{\mathrm{topo}}{=}10$), \texttt{ModeB} reaches $K{=}37$ ($-7.5\%$), $0$-sh$=1{,}859$ ($-22.0\%$), $\mathrm{Reg}{=}4.181$, $B$ $-40.2\%$ ($5{,}467$), and $P(z)$ $-49.4\%$ ($1{,}233$) in $5.29\text{s}$ (vs.\ $55.00\text{s}$ for \texttt{B3}); \texttt{ModeA\_mid} cuts $B$ by $38.5\%$ and $P(z)$ by $40.0\%$ in $2.64\text{s}$ at $k\text{-NN}(5){=}0.806$.
+
+\subsection{Breaking Fixed-XY Exact MILP Optima on Dense Organs}
+\cref{tab:organ_milp} evaluates the three dense medical organ subgraphs against exact fixed-XY MILP optima ($K_{\mathrm{MILP}}, B_{\mathrm{MILP}}$). Remarkably, \textbf{sequential 2D scratch baselines worsen $K$ above the fixed-XY MILP optimum on all three organs} (\textsc{Hema}: $16/13$ vs.\ $10$; \textsc{Uro}: $13/14$ vs.\ $10$; \textsc{Gyn}: $17/17$ vs.\ $14$), confirming that unguided XY freedom hurts. In contrast, \texttt{Co-Opt v2 Mode~B} (solving in $0.72$--$1.68\text{s}$) breaks the fixed-XY MILP barrier on \textsc{Urologic} (median $K{=}7$, $\Delta K{=}-3$, reaching $K{=}6, B{=}117$ on seed~$0$; $B{=}131$ vs.\ $183$, $-28.4\%$; $\mathrm{FP}_{\mathrm{core}}{=}11.00$ vs.\ $44.25$, $-75.1\%$) and hits the exact XY-independent topological lower bound on \textsc{Gynecologic} (median $K{=}10{=}\omega_{\mathrm{topo}}$, $\Delta K{=}-4$; $B{=}226$ vs.\ $340$, $-33.5\%$; $P(z){=}3$ vs.\ $17$; $\mathrm{FP}_{\mathrm{core}}{=}9.25$ vs.\ $41.00$, $-77.4\%$; $\mathrm{FI}{=}18$ vs.\ $74$). Even bounded \texttt{ModeA\_mid} beats fixed-XY MILP on \textsc{Urologic} ($K{=}9, B{=}157$) and \textsc{Gynecologic} ($K{=}12, B{=}235$) while retaining $k\text{-NN}(5){=}0.723$--$0.800$, and \texttt{ModeA\_low} reaches $K{=}8$ on seed~$2$ of \textsc{Urologic}. On \textsc{Hematolymphoid}, \texttt{ModeB} matches $K{=}10$ while driving $P(z)$ to $0$ and $\mathrm{FP}_{\mathrm{core}}$ to $2.50$ ($-66.7\%$), and \texttt{ModeA\_mid} cuts FI to $3$ at $k\text{-NN}(5){=}0.864$.
+
+\begin{table}[!htb]
+  \caption{Dense organ benchmark vs.\ fixed-XY exact MILP reference ($K_{\mathrm{MILP}}, B_{\mathrm{MILP}}$) and $\omega_{\mathrm{topo}}$ (3-seed medians for stochastic methods). \texttt{Co-Opt v2} breaks fixed-XY MILP layer optima down to $\omega_{\mathrm{topo}}$ in $0.72$--$1.68\text{s}$ pure solve time, whereas 2D scratch baselines inflate $K$.}
+  \label{tab:organ_milp}
+  \scriptsize
+  \centering
+  \setlength{\tabcolsep}{2.2pt}
+  \resizebox{\columnwidth}{!}{%
+  \begin{tabular}{@{}ll rrrrrrr@{}}
+    \toprule
+    \textbf{Organ} & \textbf{Method} & $K$ & $\Delta K_{\mathrm{M}}$ & $B$ & $P(z)$ & \textbf{FP}$_{\mathrm{core}}$ & \textbf{FI} & \textbf{kNN5} \\
+    \midrule
+    \multirow{5}{*}{\shortstack[l]{\textsc{Hema}\\$E{=}24, \omega_{\mathrm{t}}{=}7$\\MILP $10 / 84$}}
+      & \texttt{B2\_published}        & 10 & $0$ & \textbf{82} & 2 & 7.50 & 15 & 1.000 \\
+      & \texttt{B2\_scratch\_paper}   & 16 & $+6$ & 116 & 10 & 60.50 & 44 & 0.318 \\
+      & \texttt{B1\_sfdp\_greedy}     & \textbf{8} & $\mathbf{-2}$ & 102 & 3 & 5.50 & 5 & 0.591 \\
+      & \texttt{CoOpt\_ModeA\_mid}    & 10 & $0$ & 92 & 1 & 8.25 & \textbf{3} & 0.864 \\
+      & \texttt{CoOpt\_ModeB}         & 10 & $0$ & 86 & \textbf{0} & \textbf{2.50} & 6 & 0.545 \\
+    \midrule
+    \multirow{5}{*}{\shortstack[l]{\textsc{Uro}\\$E{=}31, \omega_{\mathrm{t}}{=}7$\\MILP $10 / 183$}}
+      & \texttt{B2\_published}        & 10 & $0$ & 167 & 13 & 44.25 & 59 & 1.000 \\
+      & \texttt{B2\_scratch\_paper}   & 13 & $+3$ & 169 & 13 & 44.50 & 76 & 0.291 \\
+      & \texttt{B1\_sfdp\_greedy}     & \textbf{7} & $\mathbf{-3}$ & 163 & 10 & 14.00 & \textbf{25} & 0.453 \\
+      & \texttt{CoOpt\_ModeA\_mid}    & 9 & $-1$ & 157 & 7 & 34.75 & 29 & 0.723 \\
+      & \texttt{CoOpt\_ModeB}         & \textbf{7} & $\mathbf{-3}^\dagger$ & \textbf{131} & \textbf{6} & \textbf{11.00} & 40 & 0.302 \\
+    \midrule
+    \multirow{5}{*}{\shortstack[l]{\textsc{Gyn}\\$E{=}41, \omega_{\mathrm{t}}{=}10$\\MILP $14 / 340$}}
+      & \texttt{B2\_published}        & 14 & $0$ & 252 & 17 & 41.00 & 74 & 1.000 \\
+      & \texttt{B2\_scratch\_paper}   & 17 & $+3$ & 348 & 38 & 98.50 & 124 & 0.232 \\
+      & \texttt{B1\_sfdp\_greedy}     & \textbf{10} & $\mathbf{-4}$ & 322 & 23 & 22.50 & 39 & 0.372 \\
+      & \texttt{CoOpt\_ModeA\_mid}    & 12 & $-2$ & 235 & 9 & 40.75 & 50 & 0.800 \\
+      & \texttt{CoOpt\_ModeB}         & \textbf{10} & $\mathbf{-4}$ & \textbf{226} & \textbf{3} & \textbf{9.25} & \textbf{18} & 0.316 \\
+    \bottomrule
+    \multicolumn{9}{@{}l@{}}{\tiny $^\dagger$ \texttt{ModeB} reaches $K{=}6, B{=}117$ on seed~0 of \textsc{Uro}; \texttt{ModeA\_low} reaches $K{=}8$ on seed~2 of \textsc{Uro}.}
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Pareto \texorpdfstring{$\mu$}{mu}-Sweep, 5-Component Ablation, and Scaling}
+\textbf{Mental-Map Pareto Frontier (\cref{fig:pareto_mu_sweep}).}
+Sweeping $\mu \in \{16, 6, 2.5, 1.0, 0.25, 0.05\}$ in Mode~A alongside Mode~B ($\mu{=}0$) maps a continuous trade-off between $k\text{-NN}(5)$ retention and 2.5D quality. On \textsc{Marseille}, lowering $\mu$ from $16$ to $0.05$ reduces $K$ ($17{\to}11$--$12$, hitting $K{=}11$ at $\mu \in \{6, 1.0, 0.25\}$), $0$-shared overlaps ($536{\to}233$), and $\mathrm{FP}_{\mathrm{core}}$ ($296.75{\to}175.50$) as $k\text{-NN}(5)$ moves from $0.445$ to $0.381$ (mean displacement $0.039{\to}0.058$), cleanly bridging \texttt{B2\_published} ($K{=}34, \mathrm{FP}{=}613.25$) and \texttt{ModeB} ($K{=}7, \mathrm{FP}{=}22.00$). On \textsc{TVCG}, all Mode~A settings achieve $K{=}8$ (reaching minimum $\mathrm{FP}_{\mathrm{core}}{=}547.50$ and $\mathrm{FI}{=}211$ at $\mu{=}1.0$, and $k\text{-NN}(5){=}0.579$ at $\mu{=}2.5$), dominating \texttt{B2\_published} ($K{=}10, 622.00$) and \texttt{B3\_L0\_c2} ($K{=}10, 675.25$). On \textsc{TPAMI}, all Mode~A settings retain $K{=}3$ and $k\text{-NN}(5) \in [0.659, 0.756]$ with $\mathrm{Reg} \approx 1.05$--$1.07$ and $\mathrm{FP}_{\mathrm{core}} \le 2.00$ ($0.25$ at $\mu \in \{6, 1.0\}$).
+
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=0.88\textwidth]{fig_pareto_mu_sweep}
+  \caption{Mode~A $\mu$-sweep ($\mu \in \{16, 6, 2.5, 1, 0.25, 0.05\}$) vs.\ Mode~B ($\mu{=}0$) Pareto frontiers on \textsc{Marseille}, \textsc{TVCG}, and \textsc{TPAMI}, plotting 4-Dir FP ($\mathrm{core}_{5\text{--}95}$, top) and $K$ (bottom) against $k\text{-NN}(5)$ preservation.}
+  \label{fig:pareto_mu_sweep}
+\end{figure*}
+
+\textbf{5-Component Ablation (\cref{fig:ablation_scaling}a--b).}
+Disabling each core mechanism of \texttt{CoOpt\_ModeB} on \textsc{Marseille} and \textsc{TVCG} confirms its distinct contribution:
+\begin{itemize}
+  \item \textbf{w/o Multilevel Init:} On \textsc{Marseille}, $K$ spikes from $7$ to $31$, $0$-shared overlaps explode $43.1{\times}$ ($19{\to}818$), $\mathrm{FP}_{\mathrm{core}}$ increases $9.9{\times}$ ($22.00{\to}218.00$), and FI increases $2.79{\times}$ ($24{\to}67$); on \textsc{TVCG}, $P(z)$ rises $1.60{\times}$ ($10{\to}16$) and $0$-shared increases ($552{\to}568$).
+  \item \textbf{w/o Selective $0$-sh ($\mathcal{E}_{\mathrm{sep}}{=}\mathcal{E}_{\mathrm{coh}}{=}0$):} On \textsc{TVCG}, $0$-shared overlaps rise $+25.9\%$ ($552{\to}695$), $\mathrm{FP}_{\mathrm{core}}$ surges $+21.5\%$ ($597.25{\to}725.75$), FI rises $+39.5\%$ ($248{\to}346$), and $B$ rises ($446{\to}483$); on \textsc{Marseille}, multilevel initialization alone already untangles most $0$-shared pairs.
+  \item \textbf{w/o 4-Dir XY ($\mathcal{E}_{\mathrm{proj,4dir}}{=}0$):} On \textsc{TVCG}, $\mathrm{FP}_{\mathrm{core}}$ increases $+11.1\%$ ($597.25{\to}663.75$), $0$-shared rises $+11.4\%$ ($552{\to}615$), and FI rises $+36.3\%$ ($248{\to}338$).
+  \item \textbf{w/o FI Barrier ($\mathcal{E}_{\mathrm{FI+P}}{=}0$):} On \textsc{TVCG}, false inclusions explode $2.93{\times}$ ($248{\to}726$) and pillar penetrations rise $2.20{\times}$ ($10{\to}22$); on \textsc{Marseille}, FI increases ($24{\to}28$) and $\mathrm{FP}_{\mathrm{core}}$ rises $+35.2\%$ ($22.00{\to}29.75$).
+  \item \textbf{w/o $Z$ Warm-Start:} On \textsc{TVCG}, degrades $P(z)$ ($10{\to}17$, $+70.0\%$), FI ($248{\to}288$, $+16.1\%$), $0$-sh ($552{\to}579$), and $\mathrm{FP}_{\mathrm{core}}$ ($597.25{\to}608.50$); on \textsc{Marseille}, $\mathrm{FP}_{\mathrm{core}}$ rises ($22.00{\to}22.75$). With sub-second C++17 DSatur/SA, warm-starting primarily improves cross-cycle quality.
+\end{itemize}
+
+\textbf{Synthetic Scaling (\cref{fig:ablation_scaling}c).}
+From \texttt{synth\_e40} to \texttt{synth\_e320}, \texttt{B2\_scratch\_scalable} slows steeply ($8.77, 11.90, 19.91\text{s}$ solve) and times out at $E{=}320$ ($25\text{s}$ cap). Our C++17 \texttt{CoOpt\_ModeB} solves $E{=}40, 80, 160, 320$ in \textbf{$0.85, 1.40, 2.66$, and $1.01\text{s}$ pure solve} (\texttt{ModeA\_mid}: $0.85$--$2.85\text{s}$, $1.13\text{s}$ at $E{=}320$), staying under $3\text{s}$ and beating both \texttt{B2\_published} ($2.75\text{s}$) and \texttt{B1} ($1.72\text{s}$) at $E{=}320$. At $E{=}320$, \texttt{ModeB} attains the best $K{=}19$ (vs.\ $23/26$), $B{=}1{,}221$ (vs.\ $1{,}630/1{,}585$), and regularity $2.295$ (vs.\ $2.553/3.732$), while cutting \texttt{B2\_published}'s $0$-sh by $63.9\%$ ($2{,}078{\to}751$), $\mathrm{FP}_{\mathrm{core}}$ by $55.8\%$ ($1{,}985.25{\to}877.75$), and FI by $26.7\%$ ($430{\to}315$).
+
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=0.90\textwidth]{fig_ablation_and_scaling}
+  \caption{Ablation and scaling analysis. (a)--(b)~Relative metrics vs.\ Full \texttt{Co-Opt v2 Mode B} ($1.0$): removing multilevel init spikes \textsc{Marseille} $0$-sh $43.1{\times}$; removing FI barrier spikes \textsc{TVCG} FI $2.93{\times}$. (c)~Pure solve time (\texttt{solve\_s}) on synthetic graphs ($E{=}40$--$320$): \texttt{B2\_scratch\_scalable} times out at $E{=}320$, whereas C++17 \texttt{Co-Opt v2} stays in $0.85$--$2.85\text{s}$ ($1.01\text{s}$ for Mode~B at $E{=}320$).}
+  \label{fig:ablation_scaling}
+\end{figure*}
+
+\subsection{Mode A/B WebGL Viewer and Reader Study Protocol}
+\label{sec:viewer_study}
+
+\textbf{Interactive Mode A/B WebGL Viewer (\texttt{viewer\_visnotes}).}
+To let analysts interactively navigate the mental-map vs.\ layer-compression trade-off, we extended an offline Three.js WebGL 2.5D viewer (\texttt{viewer\_visnotes.\{html,js\}}) with a unified \textbf{2.5D Optimization Mode} controller. Users can toggle single-pane \textbf{Mode~A (Bounded XY, $\mu{>}0$)}, \textbf{Mode~B (Free-XY, $\mu{=}0$)}, or synchronized \textbf{Mode~A vs.\ B Side-by-Side Compare}, with built-in comparison presets (\textsc{DBLP TVCG} and \textsc{Marseille}) and clear mode badges. In side-by-side comparison, a live \emph{A/B Diff \& Mental-Map} panel computes layer count $K$, pillar sum $B$, mean XY displacement, and $k\text{-NN}(5)$ preservation, while optional \emph{Mental-Map Hints} render per-vertex displacement vectors, focus $Z$-span comparisons, and clickable focus-edge alignment highlights synchronized across both 3D stages and linked 2D minimaps, alongside 1-hop Focus+Context, X-ray pillar transparency, and oblique camera presets.
+
+\textbf{4-Condition Reader Study Protocol (Implemented \& E2E Verified; Human Trials Future Work).}
+To rigorously test whether joint XY--Z co-optimization improves human comprehension over 2D, sequential 2D-then-$Z$, and fixed-XY 2.5D layouts, we designed, implemented, and end-to-end verified an offline browser-based reader study application (\texttt{experiments/free\_xy\_coopt\_01/study/}). \emph{No human-subject data have been collected yet; actual participant recruitment and IRB-compliant trials are planned as future work.} The verified protocol implements:
+\begin{itemize}
+  \item \textbf{Four Within-Subject Conditions (\textsc{DBLP TVCG}, anonymized):} \texttt{planar\_2d} (single plane $z{=}0$), \texttt{sequential\_2d\_z} (\texttt{B2\_scratch\_paper}), \texttt{fixed\_xy\_25d} (\texttt{B2\_published}), and \texttt{joint\_free\_xy\_25d} (\texttt{Co-Opt v2 Mode~B}), with blinded 2.5D UI labels, Okabe--Ito colorblind-safe palettes, and $4$ redundant stroke patterns.
+  \item \textbf{$4{\times}4$ Williams Latin Square ($24$ Main Trials):} Counterbalances condition order and first-order carry-over across $16$ \emph{Sharing} trials ($4$ conditions $\times$ $4$ items: $2$ positive, $2$ negative; recording binary judgment and clicked evidence coordinates within $\le 14.0\text{ px}$) and $8$ \emph{Tracing} trials ($4$ conditions $\times$ $2$ items: vertex degrees $2$ and $3$). All 2.5D Tracing items control near-pillar distractors within $\le 7.5\text{ SVG px}$ to eliminate proximity shortcuts.
+  \item \textbf{Workload, Persistence, \& Automated Verification:} Records post-task 6-scale NASA-TLX ($0$--$100$) plus 2D/2.5D workload comparisons, supports \texttt{localStorage} autosave/resume and JSON export, and pairs with an independent analysis pipeline (\texttt{analyze\_study.py}) performing SHA-256 manifest verification, geometric re-scoring, paired $t$-tests / Wilcoxon signed-rank tests, Cohen's $d_z$, and rank-biserial $r$. The complete pipeline passed unit tests (\texttt{test\_free\_xy\_study}) and headless Chrome end-to-end verification (\texttt{check\_browser.mjs}) covering 4-condition rendering, simulated responses, NASA-TLX entry, and log analysis.
+\end{itemize}

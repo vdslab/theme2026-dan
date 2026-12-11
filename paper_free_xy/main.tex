@@ -1,0 +1,63 @@
+\documentclass[review]{vgtc}
+
+\graphicspath{{figures/}{./}}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{times}
+\renewcommand*\ttdefault{txtt}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{mathptmx}
+
+\setlist{nosep, leftmargin=*}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\textfraction}{0.08}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+
+\onlineid{0}
+\vgtccategory{Research}
+\vgtcinsertpkg
+
+\title{Co-Designing Space and Layers: Resolving Planar Overlap Bottlenecks in Polygon Hypergraphs via 2.5D XY--Z Co-Optimization}
+
+\author{Anonymous Authors}
+\shortauthor{Anonymous Authors}
+
+\abstract{
+Polygon-based hypergraph visualizations depict $n$-ary set relations as closed 2D hulls, yet dense planar overlaps force severe clutter in 2D or excessive layer stacks in 2.5D parallel-plane layouts. Freezing input 2D coordinates caps layer compression at the input chromatic number $\chi(C)$, whereas running 2D polygon optimization before $Z$-layering triggers a severe \emph{XY--Z conflict}---on \textsc{DBLP TVCG}, sequential 2D-then-Z pipelines nearly triple zero-shared overlaps ($634{\to}1{,}767$--$1{,}790$) and quadruple false inclusions ($663{\to}2{,}929$). We present \texttt{Co-Opt v2}, a unified 2.5D \emph{XY--Z co-optimization} framework jointly designing planar geometry and integer $Z$-layers under a controllable mental-map anchor weight $\mu \ge 0$, spanning bounded mental-map refinement (Mode~A, $\mu{>}0$) and free-XY synthesis (Mode~B, $\mu{=}0$). We first introduce scale-decoupled 4-azimuth oblique false-crossing metrics (\texttt{span}, \texttt{median\_edge}, \texttt{core\_q5\_95}) invariant to rigid transforms and outliers, alongside XY-independent topological lower bounds combining 3-shared convex cliques $\omega(C_{\ge 3}^{\mathrm{topo}})$ and 2-adjacent bundles. We then formulate a smooth 2.5D-aware XY energy uniting scale-invariant polygon regularity, selective 8-axis log-sum-exp hull separation, an uncapped pillar-boosted pre-intrusion barrier, inter-layer cohesion, and 4-azimuth projection separation. All inner stages---L-BFGS with spatial-hash pruning, strict non-crossing Armijo line search, exact overlap extraction, 4-azimuth projection tables, false-inclusion containment, DSatur, and $Z$-warm-started CSR simulated annealing---run in native C++17 (\texttt{coopt\_25d\_kernel} and \texttt{compact\_search}), with every final layout independently audited by Shapely \texttt{STRtree}. Across $156$ benchmark runs on $14$ hypergraphs ($149$ OK, $7$ sequential-baseline timeouts, $0$ failures, $0$ \texttt{STRtree} violations, $78/78$ native C++17 runs), \texttt{Co-Opt v2} compresses \textsc{Marseille} $K{:}~34{\to}7$ ($-79.4\%$, 4-Dir FP $-96.4\%$, $1.97\text{s}$ pure solve) and \textsc{DBLP TPAMI-20} $K{:}~46{\to}14$ ($-69.6\%$, $B$ $-77.2\%$, $P(z)$ $-95.2\%$, $0$-sh $-89.0\%$, 4-Dir FP $-84.9\%$, FI $-89.0\%$) in $2.65\text{s}$ pure solve time ($4.0{\times}$ faster than \texttt{B2\_published}, $43.6{\times}$ faster than \texttt{B3\_L1\_mono}), and breaks fixed-XY MILP optima on dense organs down to $\omega_{\mathrm{topo}}$ ($K{:}~14{\to}10$ on \textsc{Gynecologic}). Finally, we integrate Mode~A/B side-by-side comparison into an offline WebGL viewer and deliver an end-to-end verified 4-condition Williams Latin-square reader study protocol.
+}
+
+\keywords{Hypergraph visualization, 2.5D layered layouts, XY--Z co-optimization, polygon layout, mental map preservation, topological lower bounds.}
+
+\begin{document}
+
+\firstsection{Introduction}
+\maketitle
+
+\input{sections/sec1_intro}
+\input{sections/sec2_related}
+\input{sections/sec3_formulation}
+\input{sections/sec4_coopt_method}
+\input{sections/sec5_eval}
+\input{sections/sec6_conclusion}
+
+\section*{Supplemental Materials}
+Source code for the C++17 co-optimization kernel, Python orchestration, unified benchmark suite, offline Mode~A/B WebGL viewer, and 4-condition reader study application (with headless browser end-to-end verification) is prepared for release upon acceptance.
+
+\acknowledgments{Omitted for double-blind review.}
+
+\bibliographystyle{abbrv-doi-hyperref-narrow}
+\bibliography{references}
+
+\end{document}

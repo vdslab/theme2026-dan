@@ -1,0 +1,44 @@
+$ .venv/Scripts/python.exe -B solve_polygon_layout.py results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\input_clean.json results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\xy_layout.json --mode paper --initialization hu-clique --iterations 60 --max-cycles 1 --seed 0 --report results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\xy_report.json --preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\xy_preview.svg --quality-preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\xy_all_faces.html --sfdp sfdp.exe
+# exit=0 elapsed_s=16.571
+
+--- STDOUT ---
+Optimizing 1754 nodes, 635 hyperedges, 571 polygon faces.
+  paper_1 60: E=1143, regularity=1.051, concave=29
+  paper exhaustive swap sweep 1: accepted=29, E=1138.22
+  paper_final_refine 60: E=1043.46, regularity=1.042, concave=22
+{
+  "before": {
+    "faces": 571,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 257,
+    "mean_regularity_ratio": 7.645339751254091,
+    "median_regularity_ratio": 3.302647049044411,
+    "mean_hull_deficit": 0.057963650598181454,
+    "minimum_node_distance": 0.026903781933333093
+  },
+  "after": {
+    "faces": 571,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 22,
+    "mean_regularity_ratio": 1.0415977581499738,
+    "median_regularity_ratio": 1.0103302607600053,
+    "mean_hull_deficit": 0.0008503567658500453,
+    "minimum_node_distance": 0.00012396932677485607
+  },
+  "all_face_judgment": {
+    "checked_faces": 571,
+    "quality_pass_count": 440,
+    "quality_fail_count": 131,
+    "regression_count": 3,
+    "quality_status": "incomplete"
+  },
+  "paper_initial_energy": 3657.0120413928494,
+  "paper_phase_final_energy": 1043.4556412900458,
+  "final_objective_energy": 1043.4556412900458
+}
+Saved results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\xy_layout.json; comparison: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\xy_preview.svg; metrics: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_thms_2023\B2_scratch_paper\seed-0\xy_report.json
+
+--- STDERR ---
+

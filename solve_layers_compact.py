@@ -48,6 +48,7 @@ BACKENDS = ("auto", "native", "python")
 WARM_START_BUDGET_MODES = ("even", "frontloaded", "per-stage")
 PENETRATION_MODES = ("inclusive", "strict")
 PROJ_MODES = ("4dir", "single")
+BUDGET_MODES = ("total", "search")
 DEFAULT_MOVE_WEIGHTS = {"move": 40, "kempe": 40, "swap": 10, "shift": 10}
 IMPROVEMENT_TOLERANCE = 1e-9
 SHIFT_CACHE_AFTER = 6
@@ -147,6 +148,7 @@ class Config:
     penetration_mode: str = "inclusive"
     proj_weight: float = 0.0
     proj_mode: str = "4dir"
+    budget_mode: str = "total"
 
     def __post_init__(self):
         if self.method not in METHODS or self.objective not in OBJECTIVES:
@@ -155,6 +157,8 @@ class Config:
             raise ValueError("Unknown penetration mode.")
         if self.proj_mode not in PROJ_MODES:
             raise ValueError("Unknown projection mode.")
+        if self.budget_mode not in BUDGET_MODES:
+            raise ValueError("Unknown budget mode.")
         if any(not math.isfinite(value) or value < 0
                for value in (self.alpha, self.beta, self.gamma, self.proj_weight, self.reg, self.time_budget)):
             raise ValueError("Coefficients and the time budget must be finite and nonnegative.")
@@ -1902,7 +1906,6 @@ def allocate_stage_budgets(config, caps):
 def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="auto", native_library=None):
     """Return viewer JSON and metrics for every cap that reached initialization."""
     started_at = time.perf_counter() if started_at is None else started_at
-    deadline = started_at + config.time_budget if config.time_budget else None
     if backend not in BACKENDS:
         raise ValueError(f"Unknown search backend: {backend}")
     library = Path(native_library) if native_library is not None else DEFAULT_LIBRARY
@@ -1967,7 +1970,14 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
     iterations, stages = 0, []
     rng = random.Random(config.seed)
     initial_metrics = objective.metrics(initial)
-    preprocessing_seconds = time.perf_counter() - started_at
+    search_started_at = time.perf_counter()
+    preprocessing_seconds = search_started_at - started_at
+    if config.budget_mode == "search":
+        deadline = search_started_at + config.time_budget if config.time_budget else None
+        stage_time_origin = search_started_at
+    else:
+        deadline = started_at + config.time_budget if config.time_budget else None
+        stage_time_origin = started_at
     layers = initial
     for stage_index, (cap, stage_budget) in enumerate(zip(caps, stage_budgets, strict=True)):
         if stage_index and past_deadline(deadline):
@@ -1975,12 +1985,12 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
         is_warm = stage_index > 0
         if native is None:
             layers, stage = search_stage(
-                objective, layers, cap, stage_budget, iterations, rng, started_at, deadline,
+                objective, layers, cap, stage_budget, iterations, rng, stage_time_origin, deadline,
                 is_warm_start=is_warm,
             )
         elif native_v2:
             best, stats, value, timed_out = native.run(
-                layers, cap, stage_budget, iterations, rng, started_at, deadline,
+                layers, cap, stage_budget, iterations, rng, stage_time_origin, deadline,
                 is_warm_start=is_warm,
             )
             layers, stage = finish_stage(
@@ -1988,13 +1998,15 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
             )
         else:
             best, stats, value, timed_out = native.run(
-                layers, cap, stage_budget, iterations, rng, started_at, deadline,
+                layers, cap, stage_budget, iterations, rng, stage_time_origin, deadline,
             )
             layers, stage = finish_stage(
                 objective, layers, best, value, cap, stage_budget, deadline, stats, timed_out,
             )
         stages.append(stage)
         iterations += stage["iterations"]
+    search_seconds = time.perf_counter() - search_started_at
+    search_past_deadline = past_deadline(deadline)
 
     z_inverted = False
     if config.should_z_align(iterations):
@@ -2036,10 +2048,12 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
         "planned_caps": caps,
         "stages": stages,
         "iterations": iterations,
+        "sa_iterations": iterations,
         "z_inverted": z_inverted,
         "preprocessing_seconds": preprocessing_seconds,
+        "search_seconds": search_seconds,
         "elapsed_seconds": time.perf_counter() - started_at,
-        "termination_reason": "time_budget" if past_deadline(deadline) else final["termination_reason"],
+        "termination_reason": "time_budget" if search_past_deadline else final["termination_reason"],
         "optimized_value": final["optimized_value"],
         "metrics": final["metrics"],
     }
@@ -2102,6 +2116,8 @@ def parse_args(argv=None):
                         help="Total proposals across all caps (or base stage when extra iterations/per-stage are used).")
     parser.add_argument("--time-budget", type=float, default=defaults.time_budget,
                         help="Cooperative wall-clock limit in seconds; 0 disables the deadline.")
+    parser.add_argument("--budget-mode", choices=BUDGET_MODES, default=defaults.budget_mode,
+                        help="Measure --time-budget from total start ('total') or after preprocessing ('search').")
     parser.add_argument("--layer-cap", type=int)
     parser.add_argument("--warm-start-extra-layers", choices=(0, 1, 2), type=int, default=0)
     parser.add_argument("--warm-start-budget-mode", choices=WARM_START_BUDGET_MODES,

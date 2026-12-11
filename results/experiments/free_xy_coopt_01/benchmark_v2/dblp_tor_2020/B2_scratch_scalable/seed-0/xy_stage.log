@@ -1,0 +1,52 @@
+$ .venv/Scripts/python.exe -B solve_polygon_layout.py results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\input_clean.json results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\xy_layout.json --mode scalable --initialization hu-bipartite --iterations 100 --max-cycles 2 --seed 0 --report results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\xy_report.json --preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\xy_preview.svg --quality-preview results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\xy_all_faces.html --sfdp sfdp.exe
+# exit=0 elapsed_s=18.403
+
+--- STDOUT ---
+Optimizing 527 nodes, 232 hyperedges, 174 polygon faces.
+  paper_1 100: E=33.8239, regularity=1.009, concave=1
+  paper exhaustive swap sweep 1: accepted=2, E=33.8139
+  paper_2 100: E=31.2483, regularity=1.009, concave=1
+  paper exhaustive swap sweep 2: accepted=1, E=31.2483
+  paper_final_refine 100: E=30.3968, regularity=1.009, concave=1
+  consensus_initial_refine 100: E=75.1598, regularity=1.011, concave=1
+  regular_polygon_fit_1 100: E=42.7976, regularity=1.009, concave=1
+  regular_polygon_fit exhaustive swap sweep 1: accepted=2, E=42.7489
+  regular_polygon_fit_2 100: E=41.1089, regularity=1.008, concave=1
+  regular_polygon_fit exhaustive swap sweep 2: accepted=1, E=41.1089
+  regular_polygon_fit_final_refine 100: E=40.396, regularity=1.008, concave=1
+{
+  "before": {
+    "faces": 174,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 54,
+    "mean_regularity_ratio": 2.309030855443059,
+    "median_regularity_ratio": 1.5399461121823066,
+    "mean_hull_deficit": 0.05260289588156191,
+    "minimum_node_distance": 0.391229472322461
+  },
+  "after": {
+    "faces": 174,
+    "invalid_faces": 0,
+    "degenerate_faces": 0,
+    "concave_faces": 1,
+    "mean_regularity_ratio": 1.0082528055077575,
+    "median_regularity_ratio": 1.0004238158206114,
+    "mean_hull_deficit": 5.757593668814851e-06,
+    "minimum_node_distance": 0.1437488634788625
+  },
+  "all_face_judgment": {
+    "checked_faces": 174,
+    "quality_pass_count": 170,
+    "quality_fail_count": 4,
+    "regression_count": 2,
+    "quality_status": "incomplete"
+  },
+  "paper_initial_energy": 330.12666343184077,
+  "paper_phase_final_energy": 30.396776041492267,
+  "final_objective_energy": 40.39598210118966
+}
+Saved results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\xy_layout.json; comparison: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\xy_preview.svg; metrics: results\experiments\free_xy_coopt_01\benchmark_v2\dblp_tor_2020\B2_scratch_scalable\seed-0\xy_report.json
+
+--- STDERR ---
+

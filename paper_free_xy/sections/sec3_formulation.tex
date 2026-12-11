@@ -1,0 +1,36 @@
+\section{Problem Formulation, Decoupled Metrics, and Topological Bounds}
+\label{sec:formulation}
+
+Let $H=(V,E)$ be a hypergraph with vertices $V$ ($|V|=n$) and hyperedges $E=\{e_1,\dots,e_m\}$ ($e_i \subseteq V$). A 2.5D polygon layout assigns each vertex $v \in V$ planar coordinates $\mathbf{p}_v = (x_v, y_v) \in \mathbb{R}^2$, each polygon hyperedge ($|e_i| \ge 3$) a cyclic non-self-crossing vertex order forming a simple polygon $P_i(\mathbf{P})$, and each hyperedge $e_i \in E$ an integer layer height $z_i \in \{0,\dots,K-1\}$. Binary hyperedges ($|e_i|=2$) are drawn as line segments.
+
+\textbf{Validity and Zero-Overlap Invariants.}
+Every output layout must preserve 100\% of vertex IDs, hyperedge IDs, and membership multisets, with zero self-intersecting or pinched/degenerate rings (rejecting duplicate or coincident vertices within span-normalized tolerance $\epsilon_{\mathrm{coord}} = \max(10^{-15}, \min(10^{-9}, 10^{-12} S_{\mathrm{span}}))$). Two polygons $(P_i, P_j)$ conflict if $\operatorname{area}(P_i \cap P_j) > \epsilon_{\mathrm{area}}$, where $\epsilon_{\mathrm{area}} = \max(10^{-18}, \min(10^{-9}, 10^{-12} S_{\mathrm{span}}^2))$ prevents scale-induced misses at small coordinate spans. Let $C(\mathbf{P})=(E, E(C))$ be the resulting overlap graph. Every valid 2.5D layout must satisfy proper layer coloring: $z_i \neq z_j$ for all $(i,j) \in E(C)$.
+
+\subsection{2.5D Structural, Planar, and Mental-Map Metrics}
+Given $(\mathbf{P}, \mathbf{z})$, we evaluate quality across four complementary dimensions:
+\begin{itemize}
+  \item \textbf{3D Layer Compactness \& Pillars:} Used layer count $K$; total vertical pillar length $B(\mathbf{z}) = \sum_{v \in V} (\max_{i \in I(v)} z_i - \min_{i \in I(v)} z_i)$ where $I(v)=\{i \mid v \in e_i\}$; and inclusive non-member pillar penetrations $P(\mathbf{z}) = \sum_{v \in V} |\{f \notin I(v) \mid \mathbf{p}_v \in \operatorname{int}(P_f),\; m_v \le z_f \le M_v,\; m_v < M_v\}|$.
+  \item \textbf{Overlap Decomposition:} Total planar overlaps $|E(C)|$, partitioned by shared-vertex count $W_{ij} = |e_i \cap e_j|$ into harmful \emph{zero-shared overlaps} ($W_{ij}{=}0$) and \emph{shared overlaps} ($W_{ij}{\ge}1$).
+  \item \textbf{2D Polygon Legibility:} Mean polygon regularity $\mathrm{Reg} = \frac{1}{|F|}\sum_{i\in F} \frac{\mathrm{Perim}(P_i)^2}{4k_i \tan(\pi/k_i)|A(P_i)|} \ge 1$ ($1$ for a regular $k_i$-gon) and \emph{false inclusions} $\mathrm{FI}_{\mathrm{cov}}$ counting pairs $(v, P_f)$ where non-member $v \notin e_f$ lies inside or on the boundary of $P_f$.
+  \item \textbf{Mental-Map Preservation (vs.\ input $\mathbf{P}^{(0)}$):} $k$-nearest-neighbor retention $k\text{-NN}(5)$ (fraction of each vertex's 5 nearest Euclidean neighbors preserved), span-normalized mean displacement $\bar{d}_{\mathrm{norm}}$, and Procrustes residual.
+\end{itemize}
+
+\subsection{Scale-Decoupled 4-Azimuth Oblique Projection Metrics}
+When viewed from oblique elevation $\phi = 35^\circ$ and azimuth $\theta \in \Theta = \{45^\circ, 135^\circ, 225^\circ, 315^\circ\}$, each plane at layer $z_i$ shifts orthogonally on screen by $\Delta v_i = (z_i - z_{\min})\cos(\phi)\Delta z_{\mathrm{norm}}$. A \emph{false crossing} (FP) occurs when two non-sharing polygons ($W_{ij}{=}0$) intersect in screen space with projected area $> 10^{-12}$. Because opposite azimuths satisfy $\chi_{\theta+180^\circ}(i,j,\Delta z) = \chi_\theta(i,j,-\Delta z)$, averaging over $\Theta$ ensures $Z$-inversion symmetry and prevents single-viewpoint bias.
+
+In fixed-XY studies, $\Delta z_{\mathrm{world}}$ is typically set as $0.01 \times S_{\mathrm{span}}$, where $S_{\mathrm{span}} = \max(\operatorname{ptp}(x), \operatorname{ptp}(y))$. Under free-XY optimization, however, relying solely on $S_{\mathrm{span}}$ creates a measurement loophole: pushing a single isolated vertex outward inflates $S_{\mathrm{span}}$ and artificially increases $\Delta z_{\mathrm{world}}$, reducing oblique FP without improving actual layout quality. To eliminate this gaming vector, we decouple the world $Z$-step across three complementary intrinsic scales:
+\begin{enumerate}
+  \item \textbf{Bounding-box span (\texttt{span}):} $\Delta z_{\mathrm{span}} = 0.01\,S_{\mathrm{span}}$ (backward-compatible reference).
+  \item \textbf{Median polygon edge length (\texttt{median\_edge}):} $\Delta z_{\mathrm{med}} = 0.10\,\ell_{\mathrm{med}}$, where $\ell_{\mathrm{med}}$ is the median side length of all polygon faces, completely invariant to isolated components or outlier vertices.
+  \item \textbf{Core 5--95\% density span (\texttt{core\_q5\_95}):} $\Delta z_{\mathrm{core}} = 0.01\,S_{5\text{--}95}$, using the inter-percentile span $\max(q_{95}(x)-q_5(x), q_{95}(y)-q_5(y))$.
+\end{enumerate}
+For each scale, coordinates are centered and normalized by that scale before affine projection, ensuring exact invariance to rigid translations, uniform scaling, and $90^\circ$ rotations (verified in our unit test suite). Unless noted otherwise, we report \texttt{core\_q5\_95} as our primary unified 4-Dir FP metric alongside \texttt{span} and \texttt{median\_edge}.
+
+\subsection{Separating Input Bounds from Topological Lower Bounds}
+To diagnose how much layer reduction is theoretically possible by moving vertices in XY, we separate \emph{layout-dependent} bounds from \emph{XY-independent topological lower bounds} for simple convex-polygon realizations:
+\begin{enumerate}
+  \item \textbf{Current-XY Chromatic Bounds:} Clique number $\omega(C_{\ge 1})$ and DSatur upper bound $K_{\mathrm{DS}}(C_{\ge 1})$ computed on the realized overlap graph $C(\mathbf{P})$.
+  \item \textbf{3-Shared Convex Clique Lower Bound $\omega(C_{\ge 3}^{\mathrm{topo}})$:} Any two hyperedges sharing $|e_i \cap e_j| \ge 3$ non-collinear vertices share a triangle of positive area in \emph{every} convex-polygon realization, forcing an unavoidable conflict edge $(i,j)$ regardless of XY coordinates. Its clique number $\omega(C_{\ge 3}^{\mathrm{topo}})$ is thus an XY-independent lower bound on $K$.
+  \item \textbf{2-Adjacent Bundle Bound $\mathrm{Bnd}_{\mathrm{LB}}$:} Following Oliver et al.'s forbidden-structure characterization~\cite{Oliver2024Hypergraph,Oliver2025Minimal}, when $q \ge 3$ convex polygons share the exact same vertex pair $\{u,v\}$, at most two can occupy opposite sides of segment $\overline{uv}$ without interior overlap; by the pigeonhole principle, at least $\lceil q/2 \rceil$ layers are required in any convex-polygon realization.
+\end{enumerate}
+Taking $\mathrm{LB}_{\mathrm{topo}} = \max(\omega(C_{\ge 3}^{\mathrm{topo}}), \mathrm{Bnd}_{\mathrm{LB}})$ immediately exposes massive headroom in fixed-XY benchmarks: \textsc{Marseille} has fixed-XY $K{=}34$ vs.\ $\mathrm{LB}_{\mathrm{topo}}{=}4$ ($\omega_{\mathrm{topo}}{=}3, \mathrm{Bnd}_{\mathrm{LB}}{=}4$), \textsc{DBLP TPAMI-20} has fixed-XY $K{=}46$ vs.\ $\mathrm{LB}_{\mathrm{topo}}{=}5$, and \textsc{Organ Gynecologic} has fixed-XY MILP optimum $K{=}14$ vs.\ $\mathrm{LB}_{\mathrm{topo}}{=}10$.
