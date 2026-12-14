@@ -16,31 +16,12 @@ const UI = {
     reset: byId("reset-view"),
     focusZoom: byId("focus-zoom"),
     all: byId("all-layers"),
-    theme: byId("theme-mode"),
     lang: byId("lang-mode"),
-    xray: byId("xray-toggle"),
-    cues: byId("cues-toggle"),
-    opaque: byId("opaque-toggle"),
-    fillet: byId("fillet-toggle"),
-    hubPillars: byId("hub-pillars-toggle"),
-    anonymize: byId("anonymize-toggle"),
     pierce: byId("pierce-toggle"),
     zghost: byId("zghost-toggle"),
     globalStyle: byId("global-style"),
     elevationPresets: byId("elevation-presets"),
     azimuthPresets: byId("azimuth-presets"),
-    framing: byId("framing-mode"),
-    cooptModeTitle: byId("coopt-mode-title"),
-    cooptModeGroup: byId("coopt-mode-group"),
-    cooptModeHint: byId("coopt-mode-hint"),
-    abPresetSelect: byId("ab-preset-dataset"),
-    loadAbPreset: byId("load-ab-preset"),
-    mentalHints: byId("mental-hints-toggle"),
-    modeDiffPanel: byId("mode-diff-panel"),
-    modeDiffBody: byId("mode-diff-body"),
-    focusAlignPanel: byId("focus-align-panel"),
-    modeBadgeA: byId("mode-badge-a"),
-    modeBadgeB: byId("mode-badge-b"),
 };
 
 const I18N = {
@@ -54,52 +35,30 @@ const I18N = {
         closeB: "配置 B を閉じる",
         resetView: "視点を戻す",
         focusZoom: "1-hop 拡大",
-        theme: "テーマ",
-        themeAria: "カラーテーマ",
-        themeLight: "ライト",
-        themeDark: "ダーク",
         lang: "言語",
         langAria: "表示言語",
         langJa: "日本語",
         langEn: "English",
         sidebarAria: "表示と選択",
-        styleTitle: "描画モード",
-        styleGroupAria: "全ペインの描画モード",
-        modeFill: "塗り＋輪郭",
+        styleTitle: "表示モード",
+        styleGroupAria: "表示モード",
+        modeFill: "2.5D 全体",
         modeOutline: "輪郭強調",
-        modeFocus: "1-hop Focus+Context",
-        styleHint: "Focus+Context では選択頂点の所属辺と 1-hop 近傍のみを抽出し、遠方を除きます。",
-        xray: "X-ray 透視",
-        xrayTitle: "非所属面の向こうの柱も最前面に透視表示",
-        cues: "2.5D 手掛かり",
-        cuesTitle: "台座・層枠・側面目盛・z=0 射影を表示",
-        opaque: "不透明スラブ",
-        opaqueTitle: "Focus スラブを不透明ソリッド表示に切替",
-        fillet: "角丸め (10%)",
-        filletTitle: "多角形の角を控えめ（10%）に視覚角丸め",
-        hubPillars: "上位ハブ柱",
-        hubPillarsTitle: "全体俯瞰時に上位 8 ハブ頂点の淡い垂直柱を表示",
-        anonymize: "匿名化",
-        anonymizeTitle: "頂点・辺ラベルを V_id / E_id へ匿名化",
+        modeFocus: "1-hop Focus",
         pierce: "貫通リング",
         pierceTitle: "選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示",
         zghost: "Z 帯ゴースト",
         zghostTitle: "Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調",
-        cameraTitle: "推奨視点プリセット",
-        elevation: "仰角",
+        cameraTitle: "視点",
         elevationAria: "仰角プリセット",
-        azimuth: "方位",
+        elOblique: "2.5D (35°)",
+        elTop: "Top (2D)",
+        azimuth: "4方位 (35° 斜投影)",
         azimuthAria: "方位プリセット",
-        topPreset: "Top 90°",
-        framing: "フレーミング",
-        framingAria: "フレーミング基準",
-        framingFull: "全体 (Full)",
-        framingCore: "主コア (5–95%)",
-        layersTitle: "表示するレイヤー",
-        layersHint: "各配置の最下層を 0 に揃えます。",
+        layersTitle: "レイヤー",
         low: "下限",
         high: "上限",
-        allLayers: "全範囲を表示",
+        allLayers: "全範囲",
         spacing: "層の間隔",
         expand: "Focus 帯 Z 展開",
         vertexTitle: "頂点を追跡",
@@ -109,8 +68,6 @@ const I18N = {
         resultsAria: "追跡する頂点",
         vertexHint: "3D ステージや XY マップからも選択できます。",
         layoutPrefix: "配置 ",
-        renderLabel: "描画",
-        renderAria: (slot) => "配置 " + slot + " の描画モード",
         stageAria: (slot) => "配置 " + slot + " の層配置図",
         xyMap: "XY マップ",
         xyMapAria: (slot) => "配置 " + slot + " の XY マップ",
@@ -138,43 +95,14 @@ const I18N = {
             + visE + " 辺 / " + totE + " 辺"
             + (outlines ? " · 輪郭のみ " + outlines + " 面" : "")
             + (focusMode ? " · 1-hop 抽出" : ""),
-        detailHeading: (slot, count, span) => "配置 " + slot + " · " + count + " 辺 · スパン " + span,
-        layerGroupSummary: (h, count) => h + " 層 · " + count + " 辺",
-        layerGroupJoin: "、",
+        detailHeading: (slot, count, span, rangeText) =>
+            "配置 " + slot + " · " + count + " 辺 · スパン " + span + (rangeText ? " (" + rangeText + ")" : ""),
+        detailEdgesToggle: (slot, count) => "配置 " + slot + " の所属辺 (" + count + ")",
         memberPosInt: (h) => h + " 層",
         memberPosFloat: (h) => "高さ " + h,
         spanLabel: (minL, maxL, span, expand) =>
             (minL === maxL ? "L" + minL + " (幅 0)" : "L" + minL + "–L" + maxL + " (幅 " + span + ")")
             + (expand > 1.001 ? " " + expand.toFixed(1) + "×" : ""),
-        cooptModeTitle: "2.5D 最適化モード",
-        cooptModeGroupAria: "2.5D 最適化モードの切替",
-        cooptBtnModeA: "Mode A · XY 保持 (μ>0)",
-        cooptBtnModeB: "Mode B · 自由 XY (μ=0)",
-        cooptBtnCompare: "Mode A vs B 比較",
-        cooptHintDefault: "Mode A（XY 保持）と Mode B（自由 XY 共最適化）の切替・2 画面比較を行います。",
-        cooptHintModeA: "Mode A（有界メンタルマップ）：入力 XY 近傍を保ちながら Z 層と微調整を共最適化します。",
-        cooptHintModeB: "Mode B（自由 XY 2.5D）：0-shared 重なりを XY で解消し、Z 層数を圧縮します。",
-        cooptHintCompare: "2 画面 A/B 比較：左右のレイヤー数・変位・k-NN 保存率・焦点エッジの整合を確認できます。",
-        abPresetLabel: "比較プリセット",
-        abPresetAria: "Mode A/B 比較プリセット",
-        abPresetOptDblp: "dblp_tvcg (Mode A / B)",
-        abPresetOptMarseille: "marseille_fixed (Mode A / B)",
-        loadPresetBtn: "読込",
-        mentalHintsLabel: "変位・整合ヒント",
-        mentalHintsTitle: "2 画面比較時に選択頂点の変位ベクトルと焦点エッジ整合を表示",
-        modeABadge: "Mode A · XY保持",
-        modeBBadge: "Mode B · 自由XY",
-        modeADesc: "Mode A：有界メンタルマップ・XY 保持型 2.5D",
-        modeBDesc: "Mode B：自由 XY 2.5D 共最適化",
-        modeDiffTitle: "A/B 差分・メンタルマップ",
-        diffLayersK: "使用層数 K",
-        diffPillarB: "柱の総長 B",
-        diffDispMean: "平均 XY 変位",
-        diffKnn5: "k-NN(5) 保存率",
-        diffFocusVertex: (label, disp, knn) => label + " · 変位 " + disp + " · kNN " + knn,
-        diffFocusSpan: (spanA, spanB) => "焦点 Z スパン: A=" + spanA + " / B=" + spanB,
-        alignHeading: "焦点エッジ整合（クリックで強調）",
-        alignMissing: "片側のみ",
     },
     en: {
         locale: "en-US",
@@ -186,52 +114,30 @@ const I18N = {
         closeB: "Close Layout B",
         resetView: "Reset View",
         focusZoom: "1-hop Zoom",
-        theme: "Theme",
-        themeAria: "Color theme",
-        themeLight: "Light",
-        themeDark: "Dark",
         lang: "Lang",
         langAria: "Interface language",
         langJa: "Japanese",
         langEn: "English",
         sidebarAria: "Display and selection",
-        styleTitle: "Render Mode",
-        styleGroupAria: "Render mode for all panes",
-        modeFill: "Fill + Outline",
-        modeOutline: "Outline Focus",
-        modeFocus: "1-hop Focus+Context",
-        styleHint: "Focus+Context extracts incident edges of the selected vertex and its 1-hop neighborhood.",
-        xray: "X-ray Pillar",
-        xrayTitle: "Render occluded pillar segments in foreground",
-        cues: "2.5D Cues",
-        cuesTitle: "Show base plinth, layer frames, Z-axis ticks, and z=0 footprints",
-        opaque: "Opaque Slabs",
-        opaqueTitle: "Switch focus polygons to opaque solid architectural slabs",
-        fillet: "Fillet (10%)",
-        filletTitle: "Apply subtle 10% visual corner rounding to polygon faces",
-        hubPillars: "Hub Pillars",
-        hubPillarsTitle: "Show faint vertical pillars for top-8 hub vertices in overview",
-        anonymize: "Anonymize",
-        anonymizeTitle: "Replace vertex and edge labels with V_id / E_id",
+        styleTitle: "View Mode",
+        styleGroupAria: "View mode",
+        modeFill: "2.5D Overview",
+        modeOutline: "Outline",
+        modeFocus: "1-hop Focus",
         pierce: "Pierce Rings",
         pierceTitle: "Highlight intersections where the selected vertex pillar pierces non-member polygons",
         zghost: "Z-Slice Ghost",
         zghostTitle: "Keep layers outside the active Z slice as faint ghosts while emphasizing the slice band",
-        cameraTitle: "View Presets",
-        elevation: "Elevation",
+        cameraTitle: "Viewpoint",
         elevationAria: "Elevation presets",
-        azimuth: "Azimuth",
+        elOblique: "2.5D (35°)",
+        elTop: "Top (2D)",
+        azimuth: "4-Azimuth (35° Oblique)",
         azimuthAria: "Azimuth presets",
-        topPreset: "Top 90°",
-        framing: "Framing",
-        framingAria: "Framing mode",
-        framingFull: "Full bounds",
-        framingCore: "Core (5–95%)",
         layersTitle: "Layers",
-        layersHint: "Aligns the lowest layer of each layout to 0.",
         low: "Min",
         high: "Max",
-        allLayers: "Show All Layers",
+        allLayers: "All",
         spacing: "Layer Spacing",
         expand: "Focus Z-Expand",
         vertexTitle: "Track Vertex",
@@ -241,8 +147,6 @@ const I18N = {
         resultsAria: "Vertex to track",
         vertexHint: "Click any vertex in the 3D stage or XY map to select.",
         layoutPrefix: "Layout ",
-        renderLabel: "Mode",
-        renderAria: (slot) => "Layout " + slot + " render mode",
         stageAria: (slot) => "Layout " + slot + " layered 3D view",
         xyMap: "XY Map",
         xyMapAria: (slot) => "Layout " + slot + " XY map",
@@ -270,43 +174,14 @@ const I18N = {
             + visE + " / " + totE + " edges"
             + (outlines ? " · " + outlines + " outline-only" : "")
             + (focusMode ? " · 1-hop" : ""),
-        detailHeading: (slot, count, span) => "Layout " + slot + " · " + count + " edges · Span " + span,
-        layerGroupSummary: (h, count) => "Layer " + h + " · " + count + " edges",
-        layerGroupJoin: ", ",
+        detailHeading: (slot, count, span, rangeText) =>
+            "Layout " + slot + " · " + count + " edges · Span " + span + (rangeText ? " (" + rangeText + ")" : ""),
+        detailEdgesToggle: (slot, count) => "Layout " + slot + " edges (" + count + ")",
         memberPosInt: (h) => "Layer " + h,
         memberPosFloat: (h) => "Height " + h,
         spanLabel: (minL, maxL, span, expand) =>
             (minL === maxL ? "L" + minL + " (span 0)" : "L" + minL + "–L" + maxL + " (span " + span + ")")
             + (expand > 1.001 ? " · " + expand.toFixed(1) + "×" : ""),
-        cooptModeTitle: "2.5D Optimization Mode",
-        cooptModeGroupAria: "Switch 2.5D optimization mode",
-        cooptBtnModeA: "Mode A · Bounded XY (μ>0)",
-        cooptBtnModeB: "Mode B · Free-XY (μ=0)",
-        cooptBtnCompare: "Mode A vs B Compare",
-        cooptHintDefault: "Switch between Mode A (XY-preserving) and Mode B (Free-XY co-opt) or compare side-by-side.",
-        cooptHintModeA: "Mode A (Bounded Mental Map): co-optimizes Z layers while anchoring near input XY.",
-        cooptHintModeB: "Mode B (Free-XY 2.5D): resolves 0-shared overlaps in XY and compresses Z layers.",
-        cooptHintCompare: "Side-by-Side A/B: compare layer counts, XY displacement, k-NN preservation, and focus edges.",
-        abPresetLabel: "Compare Preset",
-        abPresetAria: "Mode A/B comparison preset",
-        abPresetOptDblp: "dblp_tvcg (Mode A / B)",
-        abPresetOptMarseille: "marseille_fixed (Mode A / B)",
-        loadPresetBtn: "Load",
-        mentalHintsLabel: "Mental-Map Hints",
-        mentalHintsTitle: "Show vertex displacement vectors and focus-edge alignment in A/B compare mode",
-        modeABadge: "Mode A · Bounded XY",
-        modeBBadge: "Mode B · Free-XY",
-        modeADesc: "Mode A: Bounded Mental Map XY-preserving 2.5D",
-        modeBDesc: "Mode B: Free-XY 2.5D co-optimization",
-        modeDiffTitle: "A/B Diff & Mental Map",
-        diffLayersK: "Layers K",
-        diffPillarB: "Pillar Sum B",
-        diffDispMean: "Mean XY Disp",
-        diffKnn5: "k-NN(5) Pres.",
-        diffFocusVertex: (label, disp, knn) => label + " · Disp " + disp + " · kNN " + knn,
-        diffFocusSpan: (spanA, spanB) => "Focus Z Span: A=" + spanA + " / B=" + spanB,
-        alignHeading: "Focus Edge Alignment (click to highlight)",
-        alignMissing: "single-pane",
     },
 };
 
@@ -413,163 +288,6 @@ const FILLET_RATIO = 0.10;
 const FOCUS_SLAB_DEPTH = 0.0024;
 const ONE_HOP_PAD = 0.02;
 
-const MODE_AB_PRESETS = {
-    dblp_tvcg: {
-        mode_a: "results/experiments/free_xy_coopt_01/pilot_v2/dblp_tvcg/mode_a_mu_mid/layout.json",
-        mode_b: "results/experiments/free_xy_coopt_01/pilot_v2/dblp_tvcg/mode_b_free_25d/layout.json",
-    },
-    marseille_fixed: {
-        mode_a: "results/experiments/free_xy_coopt_01/pilot_v2/marseille_fixed/mode_a_mu_mid/layout.json",
-        mode_b: "results/experiments/free_xy_coopt_01/pilot_v2/marseille_fixed/mode_b_free_25d/layout.json",
-    },
-};
-
-function normalizeCooptMode(raw) {
-    if (typeof raw !== "string") return null;
-    const key = raw.trim().toLowerCase().replace(/-/g, "_");
-    if (key === "mode_a" || key === "a" || key === "bounded" || key === "bounded_xy") return "mode_a";
-    if (key === "mode_b" || key === "b" || key === "free" || key === "free_xy" || key === "free_25d") return "mode_b";
-    if (key === "compare_ab" || key === "compare" || key === "ab") return "compare_ab";
-    return null;
-}
-
-function inferModeFromText(text) {
-    if (typeof text !== "string" || !text) return null;
-    const s = text.toLowerCase();
-    if (/(mode[_-]?a|mu[_-]?(mid|low|high)|bounded[_-]?xy|xy[_-]?preserved|greedy-input)/.test(s)) return "mode_a";
-    if (/(mode[_-]?b|free[_-]?25d|free[_-]?xy|coopt[_-]?free)/.test(s)) return "mode_b";
-    return null;
-}
-
-function inferViewMode(view) {
-    if (!view || !view.data) return null;
-    if (view.assignedMode === "mode_a" || view.assignedMode === "mode_b") return view.assignedMode;
-    const payload = view.rawPayload;
-    if (payload && typeof payload === "object") {
-        const direct = inferModeFromText(payload.mode)
-            || inferModeFromText(payload.level_id)
-            || inferModeFromText(payload.metadata?.mode)
-            || inferModeFromText(payload.meta?.mode)
-            || inferModeFromText(payload.settings?.level_id);
-        if (direct) return direct;
-        const mu = payload.settings?.mu ?? payload.metadata?.mu ?? payload.mu;
-        if (Number.isFinite(mu)) return mu > 0 ? "mode_a" : "mode_b";
-    }
-    return inferModeFromText(view.rawFilename);
-}
-
-function computePillarLengthSum(data) {
-    if (!data) return 0;
-    let total = 0;
-    for (const node of data.nodes.values()) {
-        if (!node.edges.length) continue;
-        let lo = Infinity;
-        let hi = -Infinity;
-        for (const edge of node.edges) {
-            lo = Math.min(lo, edge.height);
-            hi = Math.max(hi, edge.height);
-        }
-        if (hi > lo) total += hi - lo;
-    }
-    return total;
-}
-
-function computeKnnPreservationForIndex(idx, normA, normB, k) {
-    if (k <= 0 || normA.length <= 1) return 1.0;
-    const topK = (coords) => {
-        const [cx, cy] = coords[idx];
-        const dists = [];
-        for (let j = 0; j < coords.length; j++) {
-            if (j === idx) continue;
-            const dx = coords[j][0] - cx;
-            const dy = coords[j][1] - cy;
-            dists.push([dx * dx + dy * dy, j]);
-        }
-        dists.sort((a, b) => a[0] - b[0]);
-        return new Set(dists.slice(0, k).map((item) => item[1]));
-    };
-    const setA = topK(normA);
-    const setB = topK(normB);
-    let hits = 0;
-    for (const j of setA) {
-        if (setB.has(j)) hits++;
-    }
-    return hits / k;
-}
-
-function computeABComparison(viewA, viewB) {
-    if (!viewA?.data || !viewB?.data) return null;
-    const dataA = viewA.data;
-    const dataB = viewB.data;
-    const kA = dataA.levels.size;
-    const kB = dataB.levels.size;
-    const bA = computePillarLengthSum(dataA);
-    const bB = computePillarLengthSum(dataB);
-    const boundsA = boundsOf([dataA]);
-    const boundsB = boundsOf([dataB]);
-    const common = [];
-    const indexById = new Map();
-    for (const nodeA of dataA.nodes.values()) {
-        const nodeB = dataB.nodes.get(nodeA.id);
-        if (!nodeB) continue;
-        const idx = common.length;
-        indexById.set(nodeA.id, idx);
-        common.push([nodeA, nodeB]);
-    }
-    const normA = common.map(([nA]) => [(nA.x - boundsA.midX) / boundsA.span, (nA.y - boundsA.midY) / boundsA.span]);
-    const normB = common.map(([, nB]) => [(nB.x - boundsB.midX) / boundsB.span, (nB.y - boundsB.midY) / boundsB.span]);
-    const dispById = new Map();
-    let dispSum = 0;
-    let dispMax = 0;
-    for (let i = 0; i < common.length; i++) {
-        const d = Math.hypot(normB[i][0] - normA[i][0], normB[i][1] - normA[i][1]);
-        dispById.set(common[i][0].id, d);
-        dispSum += d;
-        dispMax = Math.max(dispMax, d);
-    }
-    const dispMean = common.length ? dispSum / common.length : 0;
-    const k = Math.min(5, Math.max(0, common.length - 1));
-    let knnMean = 1.0;
-    const knnById = new Map();
-    if (k > 0) {
-        const maxExact = 600;
-        const step = common.length <= maxExact ? 1 : Math.ceil(common.length / 400);
-        let knnSum = 0;
-        let knnCount = 0;
-        for (let i = 0; i < common.length; i += step) {
-            const val = computeKnnPreservationForIndex(i, normA, normB, k);
-            knnById.set(common[i][0].id, val);
-            knnSum += val;
-            knnCount++;
-        }
-        knnMean = knnCount ? knnSum / knnCount : 1.0;
-    }
-    const knnForNodeId = (id) => {
-        if (k <= 0) return 1.0;
-        if (knnById.has(id)) return knnById.get(id);
-        const idx = indexById.get(id);
-        if (idx === undefined) return null;
-        const val = computeKnnPreservationForIndex(idx, normA, normB, k);
-        knnById.set(id, val);
-        return val;
-    };
-    return {
-        kA,
-        kB,
-        deltaK: kB - kA,
-        bA,
-        bB,
-        deltaB: bB - bA,
-        commonCount: common.length,
-        dispMean,
-        dispMax,
-        dispById,
-        knnK: k,
-        knnMean,
-        knnForNodeId,
-    };
-}
-
 function adaptiveLayerStep(maxHeight) {
     if (!Number.isFinite(maxHeight) || maxHeight <= 0) return 0.03;
     if (maxHeight <= 15) return Math.min(0.055, Math.max(0.024, 0.48 / maxHeight));
@@ -653,6 +371,7 @@ function dataset(payload, anonymize = false) {
 
 function notify(message, isError = false) {
     UI.status.textContent = message;
+    UI.status.hidden = !message;
     UI.status.classList.toggle("error", isError);
 }
 
@@ -1461,7 +1180,8 @@ class View {
         this.stage = this.element.querySelector(".stage");
         this.overview = this.element.querySelector(".overview");
         this.context = this.overview.getContext("2d");
-        this.styleSelect = byId("style-" + slot);
+        this.styleMode = "fill";
+        this.customLabel = "";
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
         this.renderer.setClearColor(THEMES.light.clear, 1);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1534,9 +1254,6 @@ class View {
         this.data = null;
         this.rawPayload = null;
         this.rawFilename = "";
-        this.assignedMode = null;
-        this.presetKey = null;
-        this.compareOtherNodeXY = null;
         this.loading = false;
         this.error = "";
         this.builtFillet = false;
@@ -1605,7 +1322,9 @@ class View {
     updateDatasetDisplay(anonymize) {
         const label = !this.data
             ? ""
-            : (anonymize ? t().anonymizedDataset(this.slot.toUpperCase()) : this.rawFilename);
+            : (anonymize
+                ? t().anonymizedDataset(this.slot.toUpperCase())
+                : (this.customLabel || this.rawFilename));
         this.element.querySelector(".dataset").textContent = label;
     }
 
@@ -2008,26 +1727,6 @@ class View {
                 this.cues.add(dropLine);
                 this.footprintObjects.push(dropLine);
             }
-            if (state.mentalHints && Array.isArray(this.compareOtherNodeXY)) {
-                const [ox, oy] = this.compareOtherNodeXY;
-                if (Math.hypot(ox - nx, oy - ny) > 1e-4) {
-                    const dispLine = makeLine(
-                        THREE,
-                        [new THREE.Vector3(nx, ny, -0.0007), new THREE.Vector3(ox, oy, -0.0007)],
-                        theme.mentalHint,
-                        0.62,
-                        false,
-                        true,
-                        "footprint",
-                    );
-                    this.cues.add(dispLine);
-                    this.footprintObjects.push(dispLine);
-                    const targetRing = makeMesh(THREE, new THREE.RingGeometry(0.0018, 0.0038, 16), theme.mentalHint, 0.65, false, "footprint");
-                    targetRing.position.set(ox, oy, -0.0007);
-                    this.cues.add(targetRing);
-                    this.footprintObjects.push(targetRing);
-                }
-            }
         }
     }
 
@@ -2111,7 +1810,11 @@ class View {
         this.updateLighting(theme);
 
         const node = this.data.selectable.get(state.selected);
-        const style = this.styleSelect ? this.styleSelect.value : "fill";
+        const degLegend = this.element.querySelector(".degree-legend");
+        const swatchRow = this.element.querySelector(".swatch-row");
+        if (degLegend) degLegend.hidden = Boolean(node);
+        if (swatchRow) swatchRow.hidden = !node;
+        const style = this.styleMode || "fill";
         const outlineMode = style === "outline";
         const focusMode = style === "focus";
 
@@ -2195,22 +1898,10 @@ class View {
                 }
                 const focusColor = focusColors.get(edge);
                 const focObjs = buildFocusGlyphs(this.THREE, entry, focusColor, state.opaque, outlineMode, Boolean(state.zghost));
-                const alignTarget = state.highlightedEdgeId !== null && state.highlightedEdgeId !== undefined;
-                const isAlignMatch = alignTarget && String(edge.id) === String(state.highlightedEdgeId);
                 for (const obj of focObjs) {
                     obj.visible = true;
                     obj.position.z = zPos;
                     obj.userData.isGhost = false;
-                    if (alignTarget && obj.material) {
-                        if (isAlignMatch) {
-                            if (obj.userData.facePart === "fill") obj.material.opacity = Math.max(obj.material.opacity, 0.56);
-                            else obj.material.opacity = 1.0;
-                            if ("emissiveIntensity" in obj.material) obj.material.emissiveIntensity = 0.28;
-                        } else {
-                            obj.material.transparent = true;
-                            obj.material.opacity = obj.userData.facePart === "fill" ? 0.08 : 0.34;
-                        }
-                    }
                     this.focusGroup.add(obj);
                 }
                 entry.focusObjects = focObjs;
@@ -2697,23 +2388,6 @@ class View {
         }
         if (node) {
             const [sx, sy] = position(node);
-            if (this.state.mentalHints && Array.isArray(this.compareOtherNodeXY)) {
-                const ox = width / 2 + this.compareOtherNodeXY[0] * scale;
-                const oy = height / 2 - this.compareOtherNodeXY[1] * scale;
-                if (Math.hypot(ox - sx, oy - sy) > 1.0) {
-                    ctx.beginPath();
-                    ctx.moveTo(sx, sy);
-                    ctx.lineTo(ox, oy);
-                    ctx.strokeStyle = theme.mentalHint;
-                    ctx.lineWidth = 1.25;
-                    ctx.stroke();
-                    ctx.beginPath();
-                    ctx.arc(ox, oy, 2.8, 0, 2 * Math.PI);
-                    ctx.strokeStyle = theme.mentalHint;
-                    ctx.lineWidth = 1.2;
-                    ctx.stroke();
-                }
-            }
             ctx.beginPath();
             ctx.arc(sx, sy, 4.0, 0, 2 * Math.PI);
             ctx.strokeStyle = theme.overviewFocus;
@@ -2780,17 +2454,21 @@ async function launch() {
     let selectable = new Map();
     let views;
     let anonymizeLabels = false;
-    let pierceEnabled = false;
+    let themeMode = "light";
+    let framingMode = "full";
+    let xrayEnabled = false;
+    let cuesEnabled = true;
+    let opaqueEnabled = false;
+    let filletEnabled = false;
+    let hubPillarsEnabled = true;
+    let pierceEnabled = true;
     let zghostEnabled = false;
-    let activeCooptMode = null;
-    let highlightedEdgeId = null;
-    let abComparisonCache = { key: "", data: null };
     let viewAngles = { azimuth: ANGLES.azimuth, elevation: ANGLES.elevation };
 
     function visibleViews() { return views.filter((view) => !view.element.hidden); }
     function activeViews() { return visibleViews().filter((view) => view.data); }
     function state() {
-        const framing = UI.framing?.value === "core" ? "core" : "full";
+        const framing = framingMode === "core" ? "core" : "full";
         const coreFactor = framing === "core" ? (bounds.core?.scale ?? 1) : 1;
         const baseStep = bounds.height > 0 ? adaptiveLayerStep(bounds.height) : LAYER_STEP;
         return {
@@ -2799,20 +2477,17 @@ async function launch() {
             high: UI.high.valueAsNumber || 0,
             step: baseStep * coreFactor * UI.spacing.valueAsNumber,
             expand: UI.expand ? (UI.expand.valueAsNumber || 1.0) : 1.0,
-            theme: UI.theme.value === "dark" ? "dark" : "light",
+            theme: themeMode === "dark" ? "dark" : "light",
             lang: currentLang,
             framing,
-            xray: UI.xray.checked,
-            cues: UI.cues.checked,
-            opaque: UI.opaque ? UI.opaque.checked : false,
-            fillet: UI.fillet ? UI.fillet.checked : false,
-            hubPillars: UI.hubPillars ? UI.hubPillars.checked : true,
+            xray: xrayEnabled,
+            cues: cuesEnabled,
+            opaque: opaqueEnabled,
+            fillet: filletEnabled,
+            hubPillars: hubPillarsEnabled,
             anonymize: anonymizeLabels,
             pierce: UI.pierce ? UI.pierce.checked : pierceEnabled,
             zghost: UI.zghost ? UI.zghost.checked : zghostEnabled,
-            cooptMode: activeCooptMode,
-            mentalHints: UI.mentalHints ? UI.mentalHints.checked : true,
-            highlightedEdgeId,
         };
     }
 
@@ -2829,12 +2504,6 @@ async function launch() {
         setText("remove-b", L.closeB);
         setText("reset-view", L.resetView);
         setText("focus-zoom", L.focusZoom);
-        setText("label-theme", L.theme);
-        setAttr("theme-mode", "aria-label", L.themeAria);
-        if (UI.theme && UI.theme.options?.length >= 2) {
-            UI.theme.options[0].textContent = L.themeLight;
-            UI.theme.options[1].textContent = L.themeDark;
-        }
         setText("label-lang", L.lang);
         setAttr("lang-mode", "aria-label", L.langAria);
         if (UI.lang && UI.lang.options?.length >= 2) {
@@ -2843,60 +2512,27 @@ async function launch() {
             UI.lang.value = currentLang;
         }
         setAttr("sidebar", "aria-label", L.sidebarAria);
-        setText("coopt-mode-title", L.cooptModeTitle);
-        setAttr("coopt-mode-group", "aria-label", L.cooptModeGroupAria);
-        if (UI.cooptModeGroup) {
-            const cooptLabels = { mode_a: L.cooptBtnModeA, mode_b: L.cooptBtnModeB, compare_ab: L.cooptBtnCompare };
-            for (const btn of UI.cooptModeGroup.querySelectorAll(".coopt-mode-btn")) {
-                if (cooptLabels[btn.dataset.cooptMode]) btn.textContent = cooptLabels[btn.dataset.cooptMode];
-            }
-        }
-        setText("label-ab-preset", L.abPresetLabel);
-        setAttr("ab-preset-dataset", "aria-label", L.abPresetAria);
-        if (UI.abPresetSelect && UI.abPresetSelect.options?.length >= 2) {
-            UI.abPresetSelect.options[0].textContent = L.abPresetOptDblp;
-            UI.abPresetSelect.options[1].textContent = L.abPresetOptMarseille;
-        }
-        setText("load-ab-preset", L.loadPresetBtn);
-        setText("label-mental-hints", L.mentalHintsLabel);
-        setAttr("chip-mental-hints", "title", L.mentalHintsTitle);
-        setText("mode-diff-title", L.modeDiffTitle);
         setText("style-title", L.styleTitle);
         setAttr("global-style", "aria-label", L.styleGroupAria);
         const modeMap = { fill: L.modeFill, outline: L.modeOutline, focus: L.modeFocus };
         for (const btn of UI.globalStyle.querySelectorAll(".mode-btn")) {
             if (modeMap[btn.dataset.style]) btn.textContent = modeMap[btn.dataset.style];
         }
-        setText("style-hint", L.styleHint);
-        setText("label-xray", L.xray);
-        setAttr("chip-xray", "title", L.xrayTitle);
-        setText("label-cues", L.cues);
-        setAttr("chip-cues", "title", L.cuesTitle);
-        setText("label-opaque", L.opaque);
-        setAttr("chip-opaque", "title", L.opaqueTitle);
-        setText("label-fillet", L.fillet);
-        setAttr("chip-fillet", "title", L.filletTitle);
-        setText("label-hubpillars", L.hubPillars);
-        setAttr("chip-hubpillars", "title", L.hubPillarsTitle);
-        setText("label-anonymize", L.anonymize);
-        setAttr("chip-anonymize", "title", L.anonymizeTitle);
         setText("label-pierce", L.pierce);
         setAttr("chip-pierce", "title", L.pierceTitle);
         setText("label-zghost", L.zghost);
         setAttr("chip-zghost", "title", L.zghostTitle);
         setText("camera-title", L.cameraTitle);
-        setText("label-elevation", L.elevation);
         setAttr("elevation-presets", "aria-label", L.elevationAria);
+        if (UI.elevationPresets) {
+            for (const btn of UI.elevationPresets.querySelectorAll(".preset-btn")) {
+                const deg = Number(btn.dataset.el);
+                btn.textContent = deg >= 90 ? L.elTop : L.elOblique;
+            }
+        }
         setText("label-azimuth", L.azimuth);
         setAttr("azimuth-presets", "aria-label", L.azimuthAria);
-        setText("label-framing", L.framing);
-        setAttr("framing-mode", "aria-label", L.framingAria);
-        if (UI.framing && UI.framing.options?.length >= 2) {
-            UI.framing.options[0].textContent = L.framingFull;
-            UI.framing.options[1].textContent = L.framingCore;
-        }
         setText("layers-title", L.layersTitle);
-        setText("layers-hint", L.layersHint);
         setText("label-low", L.low);
         setText("label-high", L.high);
         setText("all-layers", L.allLayers);
@@ -2916,17 +2552,6 @@ async function launch() {
             pane.setAttribute("aria-label", L.layoutPrefix + upper);
             const nameEl = pane.querySelector(".pane-name");
             if (nameEl) nameEl.textContent = L.layoutPrefix + upper;
-            const styleLbl = pane.querySelector(".pane-style-label");
-            if (styleLbl) styleLbl.textContent = L.renderLabel;
-            const styleSel = byId("style-" + slot);
-            if (styleSel) {
-                styleSel.setAttribute("aria-label", L.renderAria(upper));
-                if (styleSel.options?.length >= 3) {
-                    styleSel.options[0].textContent = L.modeFill;
-                    styleSel.options[1].textContent = L.modeOutline;
-                    styleSel.options[2].textContent = L.modeFocus;
-                }
-            }
             const cap = pane.querySelector(".overview-caption");
             if (cap) cap.textContent = L.xyMap;
             const ov = pane.querySelector(".overview");
@@ -2965,11 +2590,39 @@ async function launch() {
     }
     function syncGlobalStyleButtons() {
         const active = activeViews();
-        const modes = new Set(active.map((view) => view.styleSelect.value));
+        const modes = new Set(active.map((view) => view.styleMode || "fill"));
         const sharedMode = modes.size === 1 ? Array.from(modes)[0] : null;
         for (const btn of UI.globalStyle.querySelectorAll(".mode-btn")) {
             btn.setAttribute("aria-pressed", String(btn.dataset.style === sharedMode));
         }
+    }
+    function clearPresetButtons() {
+        if (UI.elevationPresets) {
+            for (const btn of UI.elevationPresets.querySelectorAll(".preset-btn")) {
+                btn.setAttribute("aria-pressed", "false");
+            }
+        }
+        if (UI.azimuthPresets) {
+            for (const btn of UI.azimuthPresets.querySelectorAll(".preset-btn")) {
+                btn.setAttribute("aria-pressed", "false");
+            }
+        }
+    }
+    function cameraMatchesViewAngles(view, toleranceRad = 1e-3) {
+        const dx = view.camera.position.x - view.controls.target.x;
+        const dy = view.camera.position.y - view.controls.target.y;
+        const dz = view.camera.position.z - view.controls.target.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist <= EPSILON) return true;
+        const el = Math.asin(Math.max(-1, Math.min(1, dz / dist)));
+        if (Math.abs(el - viewAngles.elevation) > toleranceRad) return false;
+        const horiz = Math.hypot(dx, dy);
+        if (horiz > EPSILON * dist) {
+            const az = Math.atan2(dy, dx);
+            const dAz = Math.atan2(Math.sin(az - viewAngles.azimuth), Math.cos(az - viewAngles.azimuth));
+            if (Math.abs(dAz) > toleranceRad) return false;
+        }
+        return true;
     }
     function syncPresetButtons() {
         const elDeg = Math.round(viewAngles.elevation * 180 / Math.PI);
@@ -2986,34 +2639,6 @@ async function launch() {
                 const target = ((Number(btn.dataset.az) % 360) + 360) % 360;
                 btn.setAttribute("aria-pressed", String(Math.abs(azDeg - target) <= 1));
             }
-        }
-    }
-    function applyTheme() {
-        const themeKey = UI.theme.value === "dark" ? "dark" : "light";
-        document.documentElement.setAttribute("data-theme", themeKey);
-        if (!views) return;
-        const useFillet = state().fillet;
-        for (const view of views) view.rebuild(bounds, themeKey, useFillet);
-        refresh();
-    }
-    function applyFillet() {
-        if (!views) return;
-        const st = state();
-        for (const view of views) view.rebuild(bounds, st.theme, st.fillet);
-        refresh();
-    }
-    function applyAnonymizeToggle() {
-        anonymizeLabels = Boolean(UI.anonymize?.checked);
-        const prevSelectedId = selected ? selectable.get(selected)?.id : null;
-        for (const view of views) {
-            if (!view.rawPayload) continue;
-            const reparsed = dataset(view.rawPayload, anonymizeLabels);
-            view.setDataset(reparsed, view.rawFilename, view.rawPayload, anonymizeLabels);
-        }
-        updateBounds(false);
-        if (prevSelectedId !== null && prevSelectedId !== undefined) {
-            const match = Array.from(selectable.values()).find((n) => n.id === prevSelectedId);
-            if (match) choose(match.key);
         }
     }
     function projectedSpan(hx, hy, totalZ, pad = 0.07) {
@@ -3047,6 +2672,7 @@ async function launch() {
     function syncCamera(source) {
         if (syncing || !views) return;
         syncing = true;
+        if (!cameraMatchesViewAngles(source)) clearPresetButtons();
         for (const target of views) {
             if (target === source) continue;
             target.camera.position.copy(source.camera.position);
@@ -3173,6 +2799,7 @@ async function launch() {
             view.controls.update();
         }
         syncing = false;
+        syncPresetButtons();
         refresh();
     }
     function updateResults() {
@@ -3199,242 +2826,56 @@ async function launch() {
         title.className = "selected";
         title.textContent = node.label + " · ID " + String(node.id);
         UI.details.append(title);
-        for (const view of activeViews()) {
+        const active = activeViews();
+        const perView = active.map((view) => {
             const candidate = view.data.selectable.get(selected);
             const edges = Array.from(candidate?.edges ?? []).sort((a, b) => a.height - b.height);
             const heights = edges.map((e) => e.height);
-            const span = heights.length > 1 ? Math.max(...heights) - Math.min(...heights) : 0;
-            const heading = document.createElement("p");
-            heading.className = "muted";
-            heading.textContent = L.detailHeading(view.slot.toUpperCase(), edges.length, fmt(span));
-            UI.details.append(heading);
-            if (edges.length) {
-                const groups = new Map();
-                for (const edge of edges) {
-                    if (!groups.has(edge.height)) groups.set(edge.height, []);
-                    groups.get(edge.height).push(edge.label);
-                }
-                for (const [height, labels] of groups) {
-                    if (labels.length < 2) continue;
-                    const group = document.createElement("details");
-                    group.className = "layer-group";
-                    const summary = document.createElement("summary");
-                    summary.textContent = L.layerGroupSummary(fmt(height), labels.length);
-                    const members = document.createElement("p");
-                    members.textContent = labels.join(L.layerGroupJoin);
-                    group.append(summary, members);
-                    UI.details.append(group);
-                }
-                const list = document.createElement("ul");
-                list.className = "memberships";
-                for (const edge of edges) {
-                    const item = document.createElement("li");
-                    const position = view.data.integerLevels
-                        ? L.memberPosInt(fmt(edge.height))
-                        : L.memberPosFloat(fmt(edge.height));
-                    item.textContent = position + " · " + edge.label;
-                    if (!view.visible(edge.height)) item.className = "muted";
-                    list.append(item);
-                }
-                UI.details.append(list);
-            }
-        }
-    }
-    function getABComparison() {
-        if (!views || !views[0]?.data || !views[1]?.data || views[1].element.hidden) return null;
-        const key = String(views[0].revision) + ":" + String(views[1].revision);
-        if (abComparisonCache.key !== key) {
-            abComparisonCache = { key, data: computeABComparison(views[0], views[1]) };
-        }
-        return abComparisonCache.data;
-    }
-    function syncCooptModeUI() {
-        const L = t();
-        if (UI.cooptModeGroup) {
-            for (const btn of UI.cooptModeGroup.querySelectorAll(".coopt-mode-btn")) {
-                btn.setAttribute("aria-pressed", String(btn.dataset.cooptMode === activeCooptMode));
-            }
-        }
-        if (UI.cooptModeHint) {
-            if (activeCooptMode === "mode_a") UI.cooptModeHint.textContent = L.cooptHintModeA;
-            else if (activeCooptMode === "mode_b") UI.cooptModeHint.textContent = L.cooptHintModeB;
-            else if (activeCooptMode === "compare_ab") UI.cooptModeHint.textContent = L.cooptHintCompare;
-            else UI.cooptModeHint.textContent = L.cooptHintDefault;
-        }
-        if (views) {
-            const badges = [UI.modeBadgeA, UI.modeBadgeB];
-            views.forEach((view, idx) => {
-                const badge = badges[idx];
-                if (!badge) return;
-                const mode = inferViewMode(view);
-                badge.hidden = !mode;
-                badge.dataset.mode = mode || "";
-                if (mode === "mode_a") {
-                    badge.textContent = L.modeABadge;
-                    badge.title = L.modeADesc;
-                } else if (mode === "mode_b") {
-                    badge.textContent = L.modeBBadge;
-                    badge.title = L.modeBDesc;
-                } else {
-                    badge.textContent = "";
-                    badge.title = "";
-                }
-            });
-        }
-    }
-    function updateComparisonHints() {
-        if (!views) return;
-        const ab = getABComparison();
-        const showHints = Boolean(ab && selected && (UI.mentalHints ? UI.mentalHints.checked : true));
-        for (const view of views) view.compareOtherNodeXY = null;
-        if (showHints) {
-            const nodeA = views[0].data.selectable.get(selected);
-            const nodeB = views[1].data.selectable.get(selected);
-            const matchA = nodeA || (nodeB ? views[0].data.nodes.get(nodeB.id) : null);
-            const matchB = nodeB || (nodeA ? views[1].data.nodes.get(nodeA.id) : null);
-            if (matchA && matchB) {
-                views[0].compareOtherNodeXY = views[1].xy(matchB);
-                views[1].compareOtherNodeXY = views[0].xy(matchA);
-            }
-        }
-        if (UI.modeDiffPanel && UI.modeDiffBody) {
-            if (!ab) {
-                UI.modeDiffPanel.hidden = true;
-                UI.modeDiffBody.replaceChildren();
-            } else {
-                const L = t();
-                UI.modeDiffPanel.hidden = false;
-                const dk = (ab.deltaK > 0 ? "+" : "") + fmt(ab.deltaK);
-                const db = (ab.deltaB > 0 ? "+" : "") + fmt(ab.deltaB);
-                const cells = [
-                    [L.diffLayersK, fmt(ab.kA) + " → " + fmt(ab.kB) + " (" + dk + ")"],
-                    [L.diffPillarB, fmt(ab.bA) + " → " + fmt(ab.bB) + " (" + db + ")"],
-                    [L.diffDispMean, fmt(ab.dispMean) + " (max " + fmt(ab.dispMax) + ")"],
-                    [L.diffKnn5, (ab.knnMean * 100).toFixed(1) + "%"],
-                ];
-                const frag = document.createDocumentFragment();
-                for (const [kLabel, val] of cells) {
-                    const box = document.createElement("div");
-                    box.className = "diff-metric";
-                    const lbl = document.createElement("span");
-                    lbl.className = "muted";
-                    lbl.textContent = kLabel;
-                    const strong = document.createElement("strong");
-                    strong.textContent = val;
-                    box.append(lbl, strong);
-                    frag.append(box);
-                }
-                UI.modeDiffBody.replaceChildren(frag);
-            }
-        }
-    }
-    function updateFocusAlignmentUI() {
-        if (!UI.focusAlignPanel) return;
-        const ab = getABComparison();
-        const node = selected ? selectable.get(selected) : null;
-        if (!ab || !node) {
-            UI.focusAlignPanel.hidden = true;
-            UI.focusAlignPanel.replaceChildren();
-            return;
-        }
-        const L = t();
-        UI.focusAlignPanel.hidden = false;
-        const frag = document.createDocumentFragment();
-        const disp = ab.dispById.get(node.id);
-        const knn = ab.knnForNodeId(node.id);
-        const dispStr = Number.isFinite(disp) ? fmt(disp) : "-";
-        const knnStr = Number.isFinite(knn) ? (knn * 100).toFixed(0) + "%" : "-";
-        const summary = document.createElement("p");
-        summary.className = "muted";
-        summary.textContent = L.diffFocusVertex(node.label, dispStr, knnStr);
-        frag.append(summary);
-
-        const nodeA = views[0].data.selectable.get(selected) || views[0].data.nodes.get(node.id);
-        const nodeB = views[1].data.selectable.get(selected) || views[1].data.nodes.get(node.id);
-        const spanOf = (n) => {
-            if (!n || n.edges.length < 2) return 0;
-            const hs = n.edges.map((e) => e.height);
-            return Math.max(...hs) - Math.min(...hs);
-        };
-        const spanLine = document.createElement("p");
-        spanLine.className = "muted";
-        spanLine.textContent = L.diffFocusSpan(fmt(spanOf(nodeA)), fmt(spanOf(nodeB)));
-        frag.append(spanLine);
-
-        const heading = document.createElement("h3");
-        heading.textContent = L.alignHeading;
-        frag.append(heading);
-
-        const mapA = new Map((nodeA?.edges ?? []).map((e) => [e.id, e]));
-        const mapB = new Map((nodeB?.edges ?? []).map((e) => [e.id, e]));
-        const allIds = Array.from(new Set([...mapA.keys(), ...mapB.keys()]));
-        allIds.sort((idA, idB) => {
-            const eA = mapA.get(idA) || mapB.get(idA);
-            const eB = mapA.get(idB) || mapB.get(idB);
-            return compareIncidentEdges(eA, eB);
+            const minH = heights.length ? Math.min(...heights) : 0;
+            const maxH = heights.length ? Math.max(...heights) : 0;
+            const span = heights.length > 1 ? maxH - minH : 0;
+            const rangeText = heights.length
+                ? (minH === maxH ? "L" + fmt(minH) : "L" + fmt(minH) + "–L" + fmt(maxH))
+                : "";
+            return { view, edges, span, rangeText };
         });
-        const list = document.createElement("div");
-        list.className = "align-list";
-        for (const edgeId of allIds) {
-            const eA = mapA.get(edgeId);
-            const eB = mapB.get(edgeId);
-            const refEdge = eA || eB;
-            const col = (eA && views[0].focusColors.get(eA)) || (eB && views[1].focusColors.get(eB));
-            const hex = col ? "#" + col.getHexString(THREE.SRGBColorSpace) : "#64748b";
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "align-btn";
-            if (highlightedEdgeId !== null && String(highlightedEdgeId) === String(edgeId)) {
-                btn.classList.add("is-active");
-            }
-            const lblWrap = document.createElement("span");
-            lblWrap.className = "align-label";
-            const swatch = document.createElement("span");
-            swatch.className = "align-swatch";
-            swatch.style.backgroundColor = hex;
-            const lblText = document.createElement("span");
-            lblText.className = "align-label-text";
-            lblText.textContent = refEdge.label;
-            lblText.title = refEdge.label;
-            lblText.setAttribute("title", refEdge.label);
-            lblWrap.append(swatch, lblText);
-            const layers = document.createElement("span");
-            layers.className = "align-layers";
-            let layerSummary;
-            if (eA && eB) {
-                const dl = eB.height - eA.height;
-                layerSummary = "L" + fmt(eA.height) + "→L" + fmt(eB.height) + (dl !== 0 ? " (" + (dl > 0 ? "+" : "") + fmt(dl) + ")" : "");
-            } else {
-                layerSummary = L.alignMissing;
-            }
-            layers.textContent = layerSummary;
-            const fullTooltip = refEdge.label + " (" + layerSummary + ")";
-            btn.title = fullTooltip;
-            btn.setAttribute("title", fullTooltip);
-            btn.append(lblWrap, layers);
-            btn.addEventListener("click", () => {
-                highlightedEdgeId = (highlightedEdgeId !== null && String(highlightedEdgeId) === String(edgeId)) ? null : edgeId;
-                refresh();
-            });
-            list.append(btn);
+        for (const { view, edges, span, rangeText } of perView) {
+            const heading = document.createElement("p");
+            heading.className = "detail-summary";
+            heading.textContent = L.detailHeading(view.slot.toUpperCase(), edges.length, fmt(span), rangeText);
+            UI.details.append(heading);
         }
-        frag.append(list);
-        UI.focusAlignPanel.replaceChildren(frag);
+        for (const { view, edges } of perView) {
+            if (!edges.length) continue;
+            const group = document.createElement("details");
+            group.className = "layer-group";
+            const summary = document.createElement("summary");
+            summary.textContent = L.detailEdgesToggle(view.slot.toUpperCase(), edges.length);
+            const list = document.createElement("ul");
+            list.className = "memberships";
+            for (const edge of edges) {
+                const item = document.createElement("li");
+                const position = view.data.integerLevels
+                    ? L.memberPosInt(fmt(edge.height))
+                    : L.memberPosFloat(fmt(edge.height));
+                item.textContent = position + " · " + edge.label;
+                if (!view.visible(edge.height)) item.className = "muted";
+                list.append(item);
+            }
+            group.append(summary, list);
+            UI.details.append(group);
+        }
     }
     function refresh() {
         if (!views) return;
-        syncCooptModeUI();
-        updateComparisonHints();
         const settings = state();
         syncGlobalStyleButtons();
         for (const view of activeViews()) view.prepare(settings);
         updateDetails();
-        updateFocusAlignmentUI();
         requestRender();
     }
     function choose(key) {
         selected = selectable.has(key) ? key : null;
-        highlightedEdgeId = null;
         if (!selected && views) {
             for (const view of views) view.focusZoomed = false;
         }
@@ -3480,8 +2921,7 @@ async function launch() {
             const parsed = dataset(payload, anonymizeLabels);
             if (revision !== view.revision) return;
             boundsOf([parsed, ...views.filter((other) => other !== view && other.data).map((other) => other.data)]);
-            view.assignedMode = meta.assignedMode ?? null;
-            view.presetKey = meta.presetKey ?? null;
+            view.customLabel = meta.customLabel ?? "";
             view.setDataset(parsed, filename, payload, anonymizeLabels);
             updateBounds(true);
         } catch (error) {
@@ -3504,32 +2944,10 @@ async function launch() {
             return response.json();
         }, meta);
     }
-    async function loadCooptPreset(presetKey, mode) {
-        const preset = MODE_AB_PRESETS[presetKey];
-        if (!preset) return;
-        const resolved = normalizeCooptMode(mode) || "compare_ab";
-        activeCooptMode = resolved;
-        if (resolved === "compare_ab") {
-            await Promise.all([
-                loadURL(views[0], preset.mode_a, { assignedMode: "mode_a", presetKey }),
-                loadURL(views[1], preset.mode_b, { assignedMode: "mode_b", presetKey }),
-            ]);
-        } else {
-            const targetUrl = resolved === "mode_b" ? preset.mode_b : preset.mode_a;
-            views[1].revision++;
-            views[1].loading = false;
-            views[1].error = "";
-            views[1].assignedMode = null;
-            views[1].presetKey = null;
-            views[1].setDataset(null, "", null, anonymizeLabels);
-            await loadURL(views[0], targetUrl, { assignedMode: resolved, presetKey });
-        }
-    }
 
     views = ["a", "b"].map((slot) => new View(THREE, OrbitControls, slot, syncCamera, choose));
     const observer = new ResizeObserver(fit);
     for (const view of views) {
-        view.styleSelect.addEventListener("change", refresh);
         observer.observe(view.stage);
         observer.observe(view.overview);
         const fileInput = byId("file-" + view.slot);
@@ -3543,46 +2961,10 @@ async function launch() {
     for (const btn of UI.globalStyle.querySelectorAll(".mode-btn")) {
         btn.addEventListener("click", () => {
             const mode = btn.dataset.style;
-            for (const view of views) view.styleSelect.value = mode;
+            for (const view of views) view.styleMode = mode;
             refresh();
         });
     }
-    if (UI.cooptModeGroup) {
-        for (const btn of UI.cooptModeGroup.querySelectorAll(".coopt-mode-btn")) {
-            btn.addEventListener("click", () => {
-                const mode = normalizeCooptMode(btn.dataset.cooptMode);
-                if (!mode) return;
-                activeCooptMode = mode;
-                const activePreset = views[0].presetKey || views[1].presetKey;
-                if (activePreset && MODE_AB_PRESETS[activePreset]) {
-                    loadCooptPreset(activePreset, mode);
-                    return;
-                }
-                if (mode === "mode_a" || mode === "mode_b") {
-                    views[0].assignedMode = mode;
-                } else if (mode === "compare_ab") {
-                    if (!views[1].data) {
-                        const chosenPreset = UI.abPresetSelect?.value;
-                        if (chosenPreset && MODE_AB_PRESETS[chosenPreset]) {
-                            loadCooptPreset(chosenPreset, "compare_ab");
-                            return;
-                        }
-                    }
-                    views[0].assignedMode = views[0].assignedMode || "mode_a";
-                    if (views[1].data) views[1].assignedMode = views[1].assignedMode || "mode_b";
-                }
-                refresh();
-            });
-        }
-    }
-    if (UI.loadAbPreset) {
-        UI.loadAbPreset.addEventListener("click", () => {
-            const presetKey = UI.abPresetSelect?.value || "dblp_tvcg";
-            const targetMode = activeCooptMode || "compare_ab";
-            loadCooptPreset(presetKey, targetMode);
-        });
-    }
-    if (UI.mentalHints) UI.mentalHints.addEventListener("change", refresh);
     if (UI.elevationPresets) {
         for (const btn of UI.elevationPresets.querySelectorAll(".preset-btn")) {
             btn.addEventListener("click", () => {
@@ -3601,15 +2983,7 @@ async function launch() {
             });
         }
     }
-    UI.theme.addEventListener("change", applyTheme);
     if (UI.lang) UI.lang.addEventListener("change", () => applyLanguage(UI.lang.value));
-    if (UI.framing) UI.framing.addEventListener("change", resetView);
-    UI.xray.addEventListener("change", refresh);
-    UI.cues.addEventListener("change", refresh);
-    if (UI.opaque) UI.opaque.addEventListener("change", refresh);
-    if (UI.fillet) UI.fillet.addEventListener("change", applyFillet);
-    if (UI.hubPillars) UI.hubPillars.addEventListener("change", refresh);
-    if (UI.anonymize) UI.anonymize.addEventListener("change", applyAnonymizeToggle);
     if (UI.pierce) UI.pierce.addEventListener("change", () => { pierceEnabled = UI.pierce.checked; refresh(); });
     if (UI.zghost) UI.zghost.addEventListener("change", () => { zghostEnabled = UI.zghost.checked; refresh(); });
     UI.focusZoom.addEventListener("click", focusZoomSelection);
@@ -3617,10 +2991,8 @@ async function launch() {
         views[1].revision++;
         views[1].loading = false;
         views[1].error = "";
-        views[1].assignedMode = null;
-        views[1].presetKey = null;
+        views[1].customLabel = "";
         views[1].setDataset(null, "", null, anonymizeLabels);
-        if (activeCooptMode === "compare_ab") activeCooptMode = views[0].assignedMode;
         updateBounds(true);
         updateStatus();
     });
@@ -3668,10 +3040,7 @@ async function launch() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("lang") === "en") applyLanguage("en");
     else applyLanguage("ja");
-    if (params.get("anonymize") === "1") {
-        anonymizeLabels = true;
-        if (UI.anonymize) UI.anonymize.checked = true;
-    }
+    if (params.get("anonymize") === "1") anonymizeLabels = true;
     if (params.get("chromeless") === "1") document.body.classList.add("chromeless");
     const azDeg = Number.parseFloat(params.get("az"));
     const elDeg = Number.parseFloat(params.get("el"));
@@ -3689,14 +3058,17 @@ async function launch() {
         UI.expand.value = String(clamped);
         if (UI.expandValue) UI.expandValue.value = clamped.toFixed(1) + "×";
     }
-    if (params.get("theme") === "dark") UI.theme.value = "dark";
+    if (params.get("theme") === "dark") themeMode = "dark";
     document.documentElement.setAttribute("data-theme", state().theme);
-    if (params.get("xray") === "1") UI.xray.checked = true;
-    if (params.get("cues") === "0") UI.cues.checked = false;
-    if (params.get("opaque") === "1" && UI.opaque) UI.opaque.checked = true;
-    if (params.get("fillet") === "1" && UI.fillet) UI.fillet.checked = true;
-    if (params.get("hubpillars") === "0" && UI.hubPillars) UI.hubPillars.checked = false;
-    if (params.get("pierce") === "1") {
+    if (params.get("xray") === "1") xrayEnabled = true;
+    if (params.get("cues") === "0") cuesEnabled = false;
+    if (params.get("opaque") === "1") opaqueEnabled = true;
+    if (params.get("fillet") === "1") filletEnabled = true;
+    if (params.get("hubpillars") === "0") hubPillarsEnabled = false;
+    if (params.get("pierce") === "0") {
+        pierceEnabled = false;
+        if (UI.pierce) UI.pierce.checked = false;
+    } else if (params.get("pierce") === "1") {
         pierceEnabled = true;
         if (UI.pierce) UI.pierce.checked = true;
     }
@@ -3704,44 +3076,20 @@ async function launch() {
         zghostEnabled = true;
         if (UI.zghost) UI.zghost.checked = true;
     }
-    if (params.get("framing") === "core" && UI.framing) UI.framing.value = "core";
+    if (params.get("framing") === "core") framingMode = "core";
     const styleParam = params.get("style");
     if (["fill", "outline", "focus"].includes(styleParam)) {
-        for (const view of views) view.styleSelect.value = styleParam;
+        for (const view of views) view.styleMode = styleParam;
     }
-    const modeParam = normalizeCooptMode(params.get("mode"));
-    const modeAParam = normalizeCooptMode(params.get("mode_a"));
-    const modeBParam = normalizeCooptMode(params.get("mode_b"));
-    const presetParam = params.get("preset");
-    const hasPreset = Boolean(presetParam && MODE_AB_PRESETS[presetParam]);
-    if (hasPreset && UI.abPresetSelect) UI.abPresetSelect.value = presetParam;
-    if (params.get("mentalhints") === "0" && UI.mentalHints) UI.mentalHints.checked = false;
-    if (modeParam) activeCooptMode = modeParam;
 
-    let urlA = params.get("a");
-    let urlB = params.get("b");
-    if (!urlA && hasPreset) {
-        urlA = MODE_AB_PRESETS[presetParam][modeParam === "mode_b" ? "mode_b" : "mode_a"];
-    }
-    if (!urlB && hasPreset && modeParam === "compare_ab") {
-        urlB = MODE_AB_PRESETS[presetParam].mode_b;
-    }
-    const assignedA = (modeAParam === "mode_a" || modeAParam === "mode_b")
-        ? modeAParam
-        : (modeParam === "compare_ab" ? "mode_a" : (modeParam === "mode_a" || modeParam === "mode_b" ? modeParam : null));
-    const assignedB = (modeBParam === "mode_a" || modeBParam === "mode_b")
-        ? modeBParam
-        : (modeParam === "compare_ab" ? "mode_b" : null);
+    const urlA = params.get("a");
+    const urlB = params.get("b");
+    const labelA = params.get("label_a") || "";
+    const labelB = params.get("label_b") || "";
 
-    const loads = [loadURL(views[0], urlA || "layered_hypergraph.json", { assignedMode: assignedA, presetKey: hasPreset ? presetParam : null })];
-    if (urlB) loads.push(loadURL(views[1], urlB, { assignedMode: assignedB, presetKey: hasPreset ? presetParam : null }));
+    const loads = [loadURL(views[0], urlA || "layered_hypergraph.json", { customLabel: labelA })];
+    if (urlB) loads.push(loadURL(views[1], urlB, { customLabel: labelB }));
     await Promise.all(loads);
-    if (!activeCooptMode && views[0].data && views[1].data) {
-        const mA = inferViewMode(views[0]);
-        const mB = inferViewMode(views[1]);
-        if (mA && mB && mA !== mB) activeCooptMode = "compare_ab";
-    }
-    syncCooptModeUI();
 
     const rawLow = params.get("low") ?? params.get("zlow");
     const rawHigh = params.get("high") ?? params.get("zhigh");

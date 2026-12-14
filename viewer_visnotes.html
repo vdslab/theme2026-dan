@@ -150,8 +150,7 @@
         }
 
         .status {
-            min-height: 1.15rem;
-            margin: .32rem clamp(.85rem, 2.2vw, 1.65rem) 0;
+            margin: .3rem clamp(.85rem, 2.2vw, 1.65rem) 0;
             font-size: .76rem;
             color: var(--muted);
         }
@@ -160,7 +159,7 @@
         .workspace {
             display: grid;
             grid-template-columns: minmax(15.2rem, 18.2rem) minmax(0, 1fr);
-            padding: .3rem clamp(.85rem, 2.2vw, 1.65rem) 1rem;
+            padding: .55rem clamp(.85rem, 2.2vw, 1.65rem) .75rem;
             gap: .7rem;
             align-items: start;
         }
@@ -192,15 +191,16 @@
 
         .mode-group {
             display: grid;
-            gap: .26rem;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: .28rem;
         }
         .mode-btn {
-            text-align: left;
-            padding: .34rem .52rem;
-            font-size: .75rem;
+            text-align: center;
+            padding: .34rem .42rem;
+            font-size: .74rem;
             border-radius: .36rem;
             display: flex;
-            justify-content: space-between;
+            justify-content: center;
             align-items: center;
         }
         .mode-btn[aria-pressed="true"],
@@ -210,141 +210,13 @@
             color: var(--accent-fg);
             font-weight: 600;
         }
-        .preset-load-row {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
-            gap: .32rem;
-            align-items: center;
-        }
-        .pane-mode-badge {
-            display: inline-flex;
-            align-items: center;
-            padding: .1rem .42rem;
-            border-radius: 999px;
-            font-size: .68rem;
-            font-weight: 600;
-            letter-spacing: .01em;
-            border: 1px solid var(--border);
-            background: var(--btn-bg);
-            color: var(--fg);
-            white-space: nowrap;
-        }
-        .pane-mode-badge[data-mode="mode_a"] {
-            border-color: #0284c7;
-            background: #e0f2fe;
-            color: #075985;
-        }
-        .pane-mode-badge[data-mode="mode_b"] {
-            border-color: #d97706;
-            background: #fef3c7;
-            color: #92400e;
-        }
-        :root[data-theme="dark"] .pane-mode-badge[data-mode="mode_a"] {
-            border-color: #38bdf8;
-            background: #0c4a6e;
-            color: #e0f2fe;
-        }
-        :root[data-theme="dark"] .pane-mode-badge[data-mode="mode_b"] {
-            border-color: #f59e0b;
-            background: #78350f;
-            color: #fef3c7;
-        }
-        .diff-panel {
-            border: 1px solid var(--border-soft);
-            border-radius: .42rem;
-            background: var(--surface);
-            padding: .46rem .52rem;
-            display: grid;
-            gap: .32rem;
-            min-width: 0;
-            overflow: hidden;
-        }
-        .diff-panel h3 {
-            font-size: .74rem;
-            font-weight: 700;
-            color: var(--fg);
-        }
-        .diff-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: .24rem .42rem;
-            font-size: .71rem;
-        }
-        .diff-metric {
-            display: grid;
-            gap: .06rem;
-        }
-        .diff-metric .muted { font-size: .66rem; }
-        .diff-metric strong { font-size: .73rem; font-weight: 600; }
-        #focus-align-panel {
-            display: grid;
-            gap: .24rem;
-            min-width: 0;
-        }
-        #focus-align-panel p {
-            overflow-wrap: anywhere;
-        }
-        .align-list {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr);
-            gap: .2rem;
-            max-height: 7.4rem;
-            min-width: 0;
-            overflow-y: auto;
-            overflow-x: hidden;
-        }
-        .align-btn {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: .36rem;
-            width: 100%;
-            max-width: 100%;
-            min-width: 0;
-            overflow: hidden;
-            padding: .24rem .38rem;
-            font-size: .7rem;
-            text-align: left;
-            border-radius: .32rem;
-        }
-        .align-btn.is-active {
-            border-color: var(--accent);
-            background: var(--accent-soft);
-            font-weight: 600;
-        }
-        .align-label {
-            display: flex;
-            align-items: center;
-            gap: .3rem;
-            flex: 1 1 auto;
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-        .align-label-text {
-            flex: 1 1 auto;
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-        .align-swatch {
-            width: .55rem;
-            height: .55rem;
-            border-radius: 2px;
-            flex: 0 0 auto;
-        }
-        .align-layers {
-            font-size: .68rem;
-            color: var(--muted);
-            white-space: nowrap;
-            flex: 0 0 auto;
-        }
         .preset-row {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: .26rem;
+        }
+        .preset-row.two-col {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .preset-btn {
             padding: .28rem .2rem;
@@ -360,20 +232,20 @@
             margin-top: .08rem;
         }
 
-        .bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .38rem; }
+        .bounds { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: .34rem; align-items: end; }
         .row { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
-        .selected { color: var(--accent); overflow-wrap: anywhere; }
+        .selected { color: var(--accent); overflow-wrap: anywhere; margin-bottom: .18rem; }
+        .detail-summary { font-size: .72rem; line-height: 1.42; color: var(--muted); margin: .08rem 0; }
         .memberships {
-            margin: .15rem 0 .25rem;
+            margin: .16rem 0 .2rem;
             padding-left: 1.1rem;
             max-height: 7.2rem;
             overflow: auto;
-            font-size: .73rem;
+            font-size: .72rem;
         }
         .memberships li { padding: .08rem 0; overflow-wrap: anywhere; }
-        details.layer-group { font-size: .73rem; margin: .12rem 0; }
+        details.layer-group { font-size: .72rem; margin: .18rem 0 .06rem; }
         details.layer-group summary { cursor: pointer; color: var(--muted); }
-        details.layer-group p { margin: .12rem 0 0 .8rem; overflow-wrap: anywhere; }
 
         .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
         .panes.compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -398,17 +270,8 @@
             white-space: nowrap;
         }
         .counts { margin-top: .14rem; min-height: 1rem; font-size: .72rem; }
-        .pane-style {
-            display: inline-flex;
-            align-items: center;
-            gap: .32rem;
-            font-size: .74rem;
-            color: var(--muted);
-            white-space: nowrap;
-        }
-        .pane-style select { width: auto; padding: .26rem .42rem; }
 
-        .stage { height: clamp(23rem, 65vh, 48rem); background: var(--stage-bg); overflow: hidden; position: relative; }
+        .stage { height: clamp(22rem, 62vh, 45rem); background: var(--stage-bg); overflow: hidden; position: relative; }
         .stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
         .pane-foot {
@@ -524,12 +387,6 @@
             <button id="reset-view" type="button">視点を戻す</button>
             <button id="focus-zoom" type="button" disabled>1-hop 拡大</button>
             <span class="divider" aria-hidden="true"></span>
-            <label class="inline-control"><span id="label-theme">テーマ</span>
-                <select id="theme-mode" aria-label="カラーテーマ">
-                    <option value="light" selected>ライト</option>
-                    <option value="dark">ダーク</option>
-                </select>
-            </label>
             <label class="inline-control"><span id="label-lang">言語</span>
                 <select id="lang-mode" aria-label="表示言語">
                     <option value="ja" selected>日本語</option>
@@ -542,82 +399,38 @@
     <noscript>JavaScript is required to run this viewer.</noscript>
     <main class="workspace">
         <aside id="sidebar" aria-label="表示と選択">
-            <section class="controls" id="coopt-mode-section" aria-labelledby="coopt-mode-title">
-                <h2 id="coopt-mode-title">2.5D 最適化モード</h2>
-                <div id="coopt-mode-group" class="mode-group" role="group" aria-label="2.5D 最適化モードの切替">
-                    <button type="button" id="mode-btn-a" class="mode-btn coopt-mode-btn" data-coopt-mode="mode_a" aria-pressed="false">Mode A · XY 保持 (μ&gt;0)</button>
-                    <button type="button" id="mode-btn-b" class="mode-btn coopt-mode-btn" data-coopt-mode="mode_b" aria-pressed="false">Mode B · 自由 XY (μ=0)</button>
-                    <button type="button" id="mode-btn-compare" class="mode-btn coopt-mode-btn" data-coopt-mode="compare_ab" aria-pressed="false">Mode A vs B 比較</button>
-                </div>
-                <p id="coopt-mode-hint" class="muted">Mode A（XY 保持）と Mode B（自由 XY 共最適化）の切替・2 画面比較を行います。</p>
-                <div class="field">
-                    <label for="ab-preset-dataset"><span id="label-ab-preset" class="sub-label">比較プリセット</span></label>
-                    <div class="preset-load-row">
-                        <select id="ab-preset-dataset" aria-label="Mode A/B 比較プリセット">
-                            <option value="dblp_tvcg" selected>dblp_tvcg (Mode A / B)</option>
-                            <option value="marseille_fixed">marseille_fixed (Mode A / B)</option>
-                        </select>
-                        <button id="load-ab-preset" type="button">読込</button>
-                    </div>
-                </div>
-                <label class="toggle-chip" id="chip-mental-hints" title="2 画面比較時に選択頂点の変位ベクトルと焦点エッジ整合を表示"><input id="mental-hints-toggle" type="checkbox" checked><span id="label-mental-hints">変位・整合ヒント</span></label>
-                <div id="mode-diff-panel" class="diff-panel" hidden>
-                    <h3 id="mode-diff-title">A/B 差分・メンタルマップ</h3>
-                    <div id="mode-diff-body" class="diff-grid"></div>
-                    <div id="focus-align-panel" hidden></div>
-                </div>
-            </section>
             <section class="controls" aria-labelledby="style-title">
-                <h2 id="style-title">描画モード</h2>
-                <div id="global-style" class="mode-group" role="group" aria-label="全ペインの描画モード">
-                    <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">塗り＋輪郭</button>
-                    <button type="button" class="mode-btn" data-style="outline" aria-pressed="false">輪郭強調</button>
-                    <button type="button" class="mode-btn" data-style="focus" aria-pressed="false">1-hop Focus+Context</button>
+                <h2 id="style-title">表示モード</h2>
+                <div id="global-style" class="mode-group" role="group" aria-label="表示モード">
+                    <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">2.5D 全体</button>
+                    <button type="button" class="mode-btn" data-style="focus" aria-pressed="false">1-hop Focus</button>
                 </div>
-                <p id="style-hint" class="muted">Focus+Context では選択頂点の所属辺と 1-hop 近傍のみを抽出し、遠方を除きます。</p>
                 <div class="chip-grid">
-                    <label class="toggle-chip" id="chip-xray" title="非所属面の向こうの柱も最前面に透視表示"><input id="xray-toggle" type="checkbox"><span id="label-xray">X-ray 透視</span></label>
-                    <label class="toggle-chip" id="chip-cues" title="台座・層枠・側面目盛・z=0 射影を表示"><input id="cues-toggle" type="checkbox" checked><span id="label-cues">2.5D 手掛かり</span></label>
-                    <label class="toggle-chip" id="chip-opaque" title="Focus スラブを不透明ソリッド表示に切替"><input id="opaque-toggle" type="checkbox"><span id="label-opaque">不透明スラブ</span></label>
-                    <label class="toggle-chip" id="chip-fillet" title="多角形の角を控えめ（10%）に視覚角丸め"><input id="fillet-toggle" type="checkbox"><span id="label-fillet">角丸め (10%)</span></label>
-                    <label class="toggle-chip" id="chip-hubpillars" title="全体俯瞰時に上位 8 ハブ頂点の淡い垂直柱を表示"><input id="hub-pillars-toggle" type="checkbox" checked><span id="label-hubpillars">上位ハブ柱</span></label>
-                    <label class="toggle-chip" id="chip-anonymize" title="頂点・辺ラベルを V_id / E_id へ匿名化"><input id="anonymize-toggle" type="checkbox"><span id="label-anonymize">匿名化</span></label>
-                    <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox"><span id="label-pierce">貫通リング</span></label>
+                    <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox" checked><span id="label-pierce">貫通リング</span></label>
                     <label class="toggle-chip" id="chip-zghost" title="Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z 帯ゴースト</span></label>
                 </div>
             </section>
             <section class="controls" aria-labelledby="camera-title">
-                <h2 id="camera-title">推奨視点プリセット</h2>
-                <span id="label-elevation" class="sub-label">仰角</span>
-                <div id="elevation-presets" class="preset-row" role="group" aria-label="仰角プリセット">
-                    <button type="button" class="preset-btn" data-el="35" aria-pressed="true">35°</button>
-                    <button type="button" class="preset-btn" data-el="60" aria-pressed="false">60°</button>
-                    <button type="button" class="preset-btn" data-el="75" aria-pressed="false">75°</button>
-                    <button type="button" class="preset-btn" data-el="90" aria-pressed="false">Top 90°</button>
+                <h2 id="camera-title">視点</h2>
+                <div id="elevation-presets" class="preset-row two-col" role="group" aria-label="仰角プリセット">
+                    <button type="button" class="preset-btn" data-el="35" aria-pressed="true">2.5D (35°)</button>
+                    <button type="button" class="preset-btn" data-el="90" aria-pressed="false">Top (2D)</button>
                 </div>
-                <span id="label-azimuth" class="sub-label">方位</span>
+                <span id="label-azimuth" class="sub-label">4方位 (35° 斜投影)</span>
                 <div id="azimuth-presets" class="preset-row" role="group" aria-label="方位プリセット">
                     <button type="button" class="preset-btn" data-az="45" aria-pressed="true">45°</button>
                     <button type="button" class="preset-btn" data-az="135" aria-pressed="false">135°</button>
                     <button type="button" class="preset-btn" data-az="225" aria-pressed="false">225°</button>
                     <button type="button" class="preset-btn" data-az="315" aria-pressed="false">315°</button>
                 </div>
-                <label class="field">
-                    <span id="label-framing" class="sub-label">フレーミング</span>
-                    <select id="framing-mode" aria-label="フレーミング基準">
-                        <option value="full" selected>全体 (Full)</option>
-                        <option value="core">主コア (5–95%)</option>
-                    </select>
-                </label>
             </section>
             <section class="controls" aria-labelledby="layers-title">
-                <h2 id="layers-title">表示するレイヤー</h2>
-                <p id="layers-hint" class="muted">各配置の最下層を 0 に揃えます。</p>
+                <h2 id="layers-title">レイヤー</h2>
                 <div class="bounds">
                     <label class="field"><span id="label-low">下限</span><input type="number" id="layer-low" step="any" value="0"></label>
                     <label class="field"><span id="label-high">上限</span><input type="number" id="layer-high" step="any" value="0"></label>
+                    <button id="all-layers" type="button">全範囲</button>
                 </div>
-                <button id="all-layers" type="button">全範囲を表示</button>
                 <label class="field">
                     <span class="field-head"><span id="label-spacing">層の間隔</span><output id="spacing-value" for="spacing">1.0×</output></span>
                     <input id="spacing" type="range" min="0.4" max="5" step="0.1" value="1">
@@ -639,16 +452,9 @@
             <section id="pane-a" class="pane" aria-label="配置 A">
                 <div class="pane-head">
                     <div class="pane-title">
-                        <h2><span class="pane-name">配置 A</span> <span id="mode-badge-a" class="pane-mode-badge" hidden></span> <span class="dataset"></span></h2>
+                        <h2><span class="pane-name">配置 A</span> <span class="dataset"></span></h2>
                         <p class="counts muted"></p>
                     </div>
-                    <label class="pane-style"><span class="pane-style-label">描画</span>
-                        <select id="style-a" aria-label="配置 A の描画モード">
-                            <option value="fill" selected>塗り＋輪郭</option>
-                            <option value="outline">輪郭強調</option>
-                            <option value="focus">1-hop Focus+Context</option>
-                        </select>
-                    </label>
                 </div>
                 <div class="stage"></div>
                 <div class="pane-foot">
@@ -667,16 +473,9 @@
             <section id="pane-b" class="pane" aria-label="配置 B" hidden>
                 <div class="pane-head">
                     <div class="pane-title">
-                        <h2><span class="pane-name">配置 B</span> <span id="mode-badge-b" class="pane-mode-badge" hidden></span> <span class="dataset"></span></h2>
+                        <h2><span class="pane-name">配置 B</span> <span class="dataset"></span></h2>
                         <p class="counts muted"></p>
                     </div>
-                    <label class="pane-style"><span class="pane-style-label">描画</span>
-                        <select id="style-b" aria-label="配置 B の描画モード">
-                            <option value="fill" selected>塗り＋輪郭</option>
-                            <option value="outline">輪郭強調</option>
-                            <option value="focus">1-hop Focus+Context</option>
-                        </select>
-                    </label>
                 </div>
                 <div class="stage"></div>
                 <div class="pane-foot">
