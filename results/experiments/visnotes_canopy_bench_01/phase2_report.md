@@ -1,5 +1,8 @@
 # 実験報告 Phase 2（中間検証ゲート）：visnotes_canopy_bench_01 — 代表 3 データ較正・2×2 パイロット・ゲート判定
 
+- esa 報告 URL: https://vdslab.esa.io/posts/9565
+- 作業ブランチ: `feat/visnotes-canopy-adaptive-z`
+
 ## 1. 目的と確認済みルール
 
 PacificVis 2027 VisNotes（2026-12-17 抜本改訂版研究計画 `research_plan_revision.md` §4–§5）に基づき、専用実験ブランチ `feat/visnotes-canopy-adaptive-z`（Phase 1 コミット `0a09f34`、Phase 1 報告 esa #9564）上で、Phase 2 の以下 3 項目を実行・検証した。

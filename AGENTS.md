@@ -10,6 +10,7 @@
 - 新しい実験に着手する前に、実験専用の Git ブランチを作成し、そのブランチで作業する。
 - 実験用ブランチでの `git add` と `git commit`、同ブランチへの `git push`、同ブランチからのプルリクエスト作成を許可する。ステージする差分と送信先は [Git とプルリクエスト](docs/development-workflow.md#git-とプルリクエスト) に沿って確認する。
 - このリポジトリに関する esa への投稿を常時許可する。実験や各実装フェーズの終了後は [esa への実験報告](.agents/skills/report-experiment-to-esa/SKILL.md) に従い、指定カテゴリへの投稿（省略不可）と記事 URL の記録を行う。また、すべての esa 報告は末尾を必ず `## 結論と今後の展望` セクションで締めくくる。
+- 今後の実験報告には全体のビジュアル比較画像を必ず作成して本文へ織り込み、可能なら `python tools/post_esa_report.py --upload-images ...` で esa へ添付して報告する（`write:attachment` 権限がない場合や添付不可時はローカル画像保存先を明記する）。
 - 原本データ、既存の表示用 JSON、過去の実験結果を上書きしない。
 - 作業中に手順やスキルの誤り・不足が分かったら、その場で関連する Markdown を更新し、必要な手順書を追加する。 [作業手順とスキルの改善](docs/development-workflow.md#作業手順とスキルの改善)
 - 完了報告には、変更した箇所で確かめたことと未検証の項目を記載する。検証方法は [変更別の確認手順](docs/development-workflow.md#変更別の確認手順) を参照する。
@@ -66,6 +67,7 @@ Copy-Item .env.esa.example .env.esa.local
 ~~~powershell
 python tools/post_esa_report.py --check-config
 python tools/post_esa_report.py --title "実験報告 tree_optimization_comparison_01" --report "results/experiments/tree_optimization_comparison_01/report.md"
+python tools/post_esa_report.py --upload-images --title "実験報告 <実験ID>" --report "results/experiments/<実験ID>/report.md"
 ~~~
 
 `--check-config` はトークンが設定されているかを通信せずに確認する。投稿時は `--report` に作成済みの UTF-8 Markdown を指定する。投稿が成功すると、`vdslab` の `ゼミ/大学院/dan` に作成した記事の URL が出力される。

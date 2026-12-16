@@ -1,5 +1,8 @@
 # 実験報告 Phase 3A（決定版フル計測）：visnotes_canopy_bench_01 — 公開 6 ベンチマーク 5 seed 定量評価・2×2＆アブレーション・独立監査
 
+- esa 報告 URL: https://vdslab.esa.io/posts/9566（`--upload-images` により全体ビジュアル比較画像 4 枚を esa 添付済み・警告ゼロ）
+- 作業ブランチ: `feat/visnotes-canopy-adaptive-z`
+
 ## 1. 目的と確認済みルール
 
 PacificVis 2027 VisNotes（2026-12-17 抜本改訂版研究計画 `research_plan_revision.md` §4–§5）に向けた論文採択用の決定版データとして、専用ブランチ `feat/visnotes-canopy-adaptive-z` 上のクリーンコミット（`git_commit = 2e5b5ab86f...`, **`git_dirty = false`**）において、公開 6 ベンチマーク全件に対する 5 seed フル計測・アブレーション・収束曲線記録・独立監査を完了した。
@@ -121,10 +124,43 @@ PacificVis 2027 VisNotes（2026-12-17 抜本改訂版研究計画 `research_plan
 
 ---
 
+## 全体のビジュアル比較
+
+Phase 3A 決定版データ（`cases/*/seed-0/layout.json`, `convergence_jvis.csv`, `convergence_mvar.csv`, `summary.json`）から、同一視点（仰角 35°・方位 45°）・同一総高さ $H_{\mathrm{total}} = K - 1$ の厳密正射影モデルにより生成した全体ビジュアル比較画像 4 枚を以下に示す（描画スクリプト: `experiments/visnotes_canopy_bench_01/render_visual_report.py`、全 4 枚を目視確認済み）。各 2.5D 図では 45° 視点で 50% 未満の可視率となる重度遮蔽面を赤系（コーラル）、50% 以上の可視面を層高に応じた青緑系グラデーションで色分けしている。
+
+### (1) `DBLP-TVCG (2015–2017)` 3 段階全体比較と局所拡大
+
+![DBLP-TVCG 3段階全体ビジュアル比較と傘遮蔽解消の局所拡大](figures/overview_tvcg_3stage.png)
+
+- **所見**: 上段の全体比較（$K = 10, H_{\mathrm{total}} = 9.0$, `seed-0`）において、(a) 2D 平面（$z = 0$・重なり 973 ペア）の密集重畳から (b) 従来 `Legacy-4Dir`（$\mathrm{MVAR} = 0.6804$, $\mathrm{SOP}_{50} = 107$, $B_{\mathrm{phys}} = 402.0$, $P(z) = 19$）を経て、(c) 提案 `Proposed-Full`（$\mathrm{MVAR} = 0.7609$［`+0.0805`］, $\mathrm{SOP}_{50} = 63$［`-44`］, $B_{\mathrm{phys}} = 452.3$, $P(z) = 16$, $\Delta h_k \in [0.75, 1.25]$）へ進むにつれ、中央部の赤い重度遮蔽クラスターが大幅に解消される。
+- 下段の代表局所拡大（橙破線枠内 43 面）では、`Legacy-4Dir` で上層の大ポリゴン直下に隠蔽されていた小ポリゴン群が `Proposed-Full` で明確に露出し、45° 視点の局所平均可視率が `0.645 → 0.800`（`+0.155`）、重度遮蔽面数が `15 → 6`（`-9` 面、`-60.0%`）へ改善している。
+
+### (2) 公開 6 ベンチマーク全体並列比較ギャラリー（`Legacy-4Dir` vs `Proposed-Full`）
+
+![公開6ベンチマーク全体のLegacy-4Dir対Proposed-Full並列比較ギャラリー](figures/overview_all6_gallery.png)
+
+- **所見**: 疎構造（$K = 3$：`TPAMI '13–'15`, `TOR '13–'20`）から中規模・中高層（$K = 10, 17$：`TVCG '15–'17`, `THMS+ '13–'23`）、超高密度・大規模高層（$K = 34, 46$：`Marseilles '13`, `TPAMI '13–'20`）まで全 6 ベンチマークの `seed-0` を同一視点・同一総高さ $H_{\mathrm{total}} = K - 1$ で並置した。全 6/6 データで `Proposed-Full` が $\mathrm{MVAR}$ を向上させ、重度遮蔽を持つ全 5/5 データで $\mathrm{SOP}_{50}$ を削減している（最大規模 `TPAMI '13–'20` では $\mathrm{MVAR}$ `+0.0283`・$\mathrm{SOP}_{50}$ `-19` に加え、実空間柱長 $B_{\mathrm{phys}}$ も `4563.0 → 3864.8`［`-698.2`］へ同時縮小）。各右端の Z 目盛りレールは、総高さを厳密に保ちながら密集層間のみ余白が広がる様子を示している。
+
+### (3) 2×2 構築×探索アブレーションの収束曲線（$J_{\mathrm{vis}}$ ＆ 独立 $\mathrm{MVAR}$）
+
+![2×2構築×探索アブレーションのJ_visおよび独立MVAR収束曲線](figures/convergence_2x2.png)
+
+- **所見**: 上段 6 パネル（5 seed 中央値 ± IQR/2）から、Clique-Core & Shell 初期化（CCS）が反復 0 回目の時点で DSATUR 比 `-18.0%`〜`-56.4%` の初期 $J_{\mathrm{vis}}$ 削減をもたらし、特に `DBLP-THMS+` と `DBLP-TPAMI '13–'20` では **反復 0 回目の CCS 初期解だけで 20,000 反復後の `DSATUR+Uniform` を下回る** ことが視覚的に明確である。また Guided SA は非自明全データで Uniform SA より高速かつ低い目的値へ収束する。
+- 下段 3 パネル（代表 3 データ・`seed-0`）の独立厳密 2.5D $\mathrm{MVAR}$ 推移でも、提案 2 要素の組み合わせが低予算段階から `Legacy-4Dir`（20k 反復・赤点線）を明確に上回る。
+
+### (4) Stage 2 Water-Filling 適応 Z 間隔・正規化混雑圧・通過柱数プロファイル
+
+![Stage 2 Water-Filling適応Z間隔・正規化混雑圧・通過柱数プロファイル](figures/adaptive_z_profiles.png)
+
+- **所見**: 上段 2×2（$K \ge 10$ の 4 データ）と下段 2 パネル（$K = 3$ の 2 データ）に、Water-Filling 解の層間ギャップ $\Delta h_k$、正規化混雑圧 $C_k$、通過柱数 $T_k$、および等間隔 vs 適応間隔の高さ対応レール（`Unif. ↔ Adap.`）を示した。全データで総高さ $\sum \Delta h_k = K - 1$ を機械精度（最大 KKT 残差 $\le 1.9 \times 10^{-14}$・`seed-0`）で厳密維持しつつ、混雑圧 $C_k$ の高い中央層間を拡張（$\Delta h_k > 1.0$）し、疎な上下端層間を圧縮（$\Delta h_k < 1.0$）する非均一余白配分が直感的に確認できる。同時に、柱正則化（$\beta_{\mathrm{pil}} = 0.50$）により通過柱数 $T_k$ の集中帯における過度な柱伸長が抑制されている。
+
+---
+
 ## 6. 確認済み項目・未検証項目・成果物参照先
 
 - **確認済み**:
   - 公開 6 ベンチマーク全 261 実行について、`git_dirty = false`（`commit = 2e5b5ab86f`）、単一スレッド BLAS、入力 SHA-256 一致、独立 `STRtree` 重なり一致、同層重なり違反 `0`、高さ順序違反 `0`、総高さ $K - 1$ 厳密一致、C++/Python 目的値誤差 $< 10^{-6}$、最大 KKT 残差 $2.79 \times 10^{-14}$ を全件監査通過。
+  - Phase 3A 決定版データから全体ビジュアル比較画像 4 枚（`figures/overview_tvcg_3stage.png`, `figures/overview_all6_gallery.png`, `figures/convergence_2x2.png`, `figures/adaptive_z_profiles.png`）を生成し、全 4 枚の目視確認（文字被り・見切れ・描画欠落なし）と本文織り込みを完了。
   - 原本データ・既存表示用 JSON・過去実験結果への変更ゼロ。
 - **未検証（次フェーズ予定）**:
   - Phase 3B における `pacificvis2027-visnotes-dan` 側の `data/provenance.json` 同期、再現可能スクリプトによる 3 段階 Teaser・収束曲線図・WebGL 1-hop ビューア比較図・`booktabs` 表の自動生成、およびローカル HTTP サーバー経由の実ブラウザ目視確認。
@@ -132,13 +168,16 @@ PacificVis 2027 VisNotes（2026-12-17 抜本改訂版研究計画 `research_plan
 ### 再現コマンドと成果物一覧
 ```powershell
 ./.venv/Scripts/python.exe experiments/visnotes_canopy_bench_01/run_experiment.py
+./.venv/Scripts/python.exe experiments/visnotes_canopy_bench_01/render_visual_report.py
 ```
 
 - 実行スクリプト: `experiments/visnotes_canopy_bench_01/run_experiment.py`
+- ビジュアル比較描画スクリプト: `experiments/visnotes_canopy_bench_01/render_visual_report.py`
 - 結果ルート: `results/experiments/visnotes_canopy_bench_01/`
   - `manifest.json`（全来歴・環境・入力 SHA-256・条件定義）
   - `summary.json`（全 261 実行・集計・収束曲線・監査サマリ）
   - `main_comparison.csv` / `ablation_2x2.csv` / `ablation_ops_form.csv` / `convergence_jvis.csv` / `convergence_mvar.csv`
+  - `figures/overview_tvcg_3stage.png` / `figures/overview_all6_gallery.png` / `figures/convergence_2x2.png` / `figures/adaptive_z_profiles.png`
   - `cases/<dataset>/<method>/<seed-k|det>/layout.json` および `metrics.json`（`proposed_full` には `layer_heights`・`z_spacing` ペイロード付与済み）
   - Phase 2 中間報告: `results/experiments/visnotes_canopy_bench_01/phase2_report.md`
   - Phase 3A 最終報告（本記事）: `results/experiments/visnotes_canopy_bench_01/report.md`
