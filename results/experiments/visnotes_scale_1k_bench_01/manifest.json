@@ -1,0 +1,313 @@
+{
+  "provenance": {
+    "experiment_id": "visnotes_scale_1k_bench_01",
+    "started_utc": "2026-12-16T19:32:55.488072+00:00",
+    "git_branch": "feat/visnotes-canopy-adaptive-z",
+    "git_commit": "3fc3995680903b67a9f0b6afaf15727c71cb3a09",
+    "git_dirty": false,
+    "git_dirty_files": [],
+    "data_manifest_path": "experiments/visnotes_scale_1k_bench_01/data/datasets_manifest.json",
+    "data_manifest_sha256": "a06c2f877537da2d63ae90bdd88b0fad174b724727895819aabbe073b7ba8110",
+    "native_library": "native/build/compact_search.dll",
+    "native_library_sha256": "7ec8c9fbd4f10cc1f5c8c38ad73f9183a442524fddfaec04f358c64ede5d513b",
+    "environment": {
+      "python_executable": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\.venv\\Scripts\\python.exe",
+      "python_version": "3.11.5",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "shapely": "2.1.2",
+      "geos": "3.13.1",
+      "thread_limits": {
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1"
+      }
+    },
+    "command": [
+      "experiments/visnotes_scale_1k_bench_01/run_experiment.py"
+    ]
+  },
+  "stage1_params": {
+    "alpha": 0.25,
+    "gamma": 0.25,
+    "canopy_weight": 4.0,
+    "canopy_mu": 0.5,
+    "canopy_eta": 1.0,
+    "canopy_kappa_min": 0.05,
+    "guided_prob": 0.5,
+    "max_iterations": 20000
+  },
+  "stage2_params": {
+    "w_occ": 0.5,
+    "w_pierce": 0.3,
+    "w_dens": 0.2,
+    "beta_pil": 0.5,
+    "beta_reg": 0.5,
+    "delta_min": 0.45,
+    "delta_max": 2.25,
+    "mu": 0.5,
+    "eta": 1.0,
+    "density_mode": "area"
+  },
+  "default_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "seeds_by_dataset": {
+    "dblp_tvcg_2015_2017_dual": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "dblp_tpami_2013_2020_dual": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "dblp_tvcg_2013_2020_dual": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "vispubdata_2010_2021_lcc": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "cornell_contact_high_school_top1050": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "dblp_tvcg_2013_2020": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "cornell_email_enron_full": [
+      0,
+      1,
+      2
+    ]
+  },
+  "seed_override_reasons": {
+    "cornell_email_enron_full": "Adjusted to 3 seeds (0..2) due to extreme overlap-layer product |C|*K = 30,673 * 85 (~2.61M), per coordinator guideline #65."
+  },
+  "jvis_milestones": [
+    0,
+    250,
+    500,
+    1000,
+    2000,
+    4000,
+    6000,
+    8000,
+    10000,
+    15000,
+    20000
+  ],
+  "mvar_budgets": [
+    0,
+    1000,
+    2000,
+    5000,
+    10000,
+    20000
+  ],
+  "mvar_curve_datasets": [
+    "dblp_tvcg_2013_2020",
+    "vispubdata_2010_2021_lcc",
+    "cornell_contact_high_school_top1050"
+  ],
+  "datasets": {
+    "dblp_tvcg_2015_2017_dual": {
+      "display_name": "IEEE TVCG (2015-2017) [Dual]",
+      "domain": "coauthorship_hgpolyvis_dblp_dual",
+      "xy_freeze_policy": "published_2d_coordinates_frozen_verbatim",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/dblp_tvcg_2015_2017_dual.json",
+      "input_sha256": "4c718a61b16652c7325e1f63e70dbff93524f13ced75fb9fbe41671a4a90269f",
+      "problem_signature": "1ef8061e8daa4e46a67fc36619167090b2cbff5425cfb78546882487ac58a16c",
+      "vertex_count": 429,
+      "hyperedge_count": 1008,
+      "faces": 147,
+      "overlap_count": 311,
+      "clique_lower_bound": 7,
+      "dsatur_cap": 7,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "dblp_tpami_2013_2020_dual": {
+      "display_name": "IEEE TPAMI (2013-2020) [Dual]",
+      "domain": "coauthorship_hgpolyvis_dblp_dual",
+      "xy_freeze_policy": "published_2d_coordinates_frozen_verbatim",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/dblp_tpami_2013_2020_dual.json",
+      "input_sha256": "d3bf51adf4b34777621f2400ef335f8e76c5635de48c5ead2e0d2cb5001edc73",
+      "problem_signature": "4a627543932df2cfc94999e12acd4eac08b0092841a0f7fc650bb5fedba1910b",
+      "vertex_count": 947,
+      "hyperedge_count": 2054,
+      "faces": 359,
+      "overlap_count": 5546,
+      "clique_lower_bound": 31,
+      "dsatur_cap": 31,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "dblp_tvcg_2013_2020_dual": {
+      "display_name": "IEEE TVCG (2013-2020) [Dual]",
+      "domain": "coauthorship_hgpolyvis_dblp_dual",
+      "xy_freeze_policy": "published_2d_coordinates_frozen_verbatim",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/dblp_tvcg_2013_2020_dual.json",
+      "input_sha256": "8dc6122810500b6e7603ae53773dc7f6d8e8106262e394fc5268df452943aa97",
+      "problem_signature": "1f2657502c2e67f47a688478fa4ba9b80998337a7aee7d833ab37261c5887e07",
+      "vertex_count": 1570,
+      "hyperedge_count": 3460,
+      "faces": 601,
+      "overlap_count": 8606,
+      "clique_lower_bound": 33,
+      "dsatur_cap": 33,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "vispubdata_2010_2021_lcc": {
+      "display_name": "IEEE VIS Vispubdata (2010-2021, LCC)",
+      "domain": "coauthorship_vispubdata",
+      "xy_freeze_policy": "deterministic_spectral_fr_starrize_oneshot",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/vispubdata_2010_2021_lcc.json",
+      "input_sha256": "7376d37182469e1ded89c74a891394cf1ac6938da70e7f67a6d938256e46fdc0",
+      "problem_signature": "94e1b16350608ff09b8fbf73da86b76c46a12269490dd2fbdd4cbfa07035e3a8",
+      "vertex_count": 2988,
+      "hyperedge_count": 1419,
+      "faces": 1228,
+      "overlap_count": 20881,
+      "clique_lower_bound": 38,
+      "dsatur_cap": 38,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "cornell_contact_high_school_top1050": {
+      "display_name": "Cornell contact-high-school (Top-1050 Polygon LCC)",
+      "domain": "social_contact_cornell_scholp",
+      "xy_freeze_policy": "deterministic_spectral_fr_starrize_oneshot",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/cornell_contact_high_school_top1050.json",
+      "input_sha256": "17a156283e8684d68227b4faac5a6e6c85b0c5aa7cbdb8b0449c39fea6a91822",
+      "problem_signature": "c029f7d7d16344f26a31212f8717b0516dc536ac5ec0bb72c5f9778926dcb4be",
+      "vertex_count": 300,
+      "hyperedge_count": 1050,
+      "faces": 1050,
+      "overlap_count": 21443,
+      "clique_lower_bound": 36,
+      "dsatur_cap": 36,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "dblp_tvcg_2013_2020": {
+      "display_name": "IEEE TVCG (2013-2020) [Primal]",
+      "domain": "coauthorship_hgpolyvis_dblp",
+      "xy_freeze_policy": "published_2d_coordinates_frozen_verbatim",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/dblp_tvcg_2013_2020.json",
+      "input_sha256": "d5e89a14c29caa04392ce9f4170dc77095f68cb8fb5b252bbf5af05b188978b8",
+      "problem_signature": "c5e6addab0c838face39a475ad279130da9da2ec9e25df9068e6c4a448d57b56",
+      "vertex_count": 3460,
+      "hyperedge_count": 1570,
+      "faces": 1326,
+      "overlap_count": 26584,
+      "clique_lower_bound": 39,
+      "dsatur_cap": 42,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "cornell_email_enron_full": {
+      "display_name": "Cornell email-Enron (Full Unique Hyperedges)",
+      "domain": "communication_cornell_scholp",
+      "xy_freeze_policy": "deterministic_spectral_fr_starrize_oneshot",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/cornell_email_enron_full.json",
+      "input_sha256": "edea34d57ada5b670478a23440c1f70372cdb6a75ba126f2dcdd480dd55d59bd",
+      "problem_signature": "ce26c648c43866c0d31cba1a82bc1593efe2ad6415b37848fa94a10ef21aa33f",
+      "vertex_count": 143,
+      "hyperedge_count": 1512,
+      "faces": 648,
+      "overlap_count": 30673,
+      "clique_lower_bound": 85,
+      "dsatur_cap": 85,
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    }
+  },
+  "canopy_conditions": [
+    {
+      "name": "dsatur_uniform",
+      "init_mode": "dsatur",
+      "guided_prob": 0.0,
+      "save_layout": false
+    },
+    {
+      "name": "dsatur_guided",
+      "init_mode": "dsatur",
+      "guided_prob": 0.5,
+      "save_layout": false
+    },
+    {
+      "name": "ccs_uniform",
+      "init_mode": "ccs",
+      "guided_prob": 0.0,
+      "save_layout": false
+    },
+    {
+      "name": "ccs_guided",
+      "init_mode": "ccs",
+      "guided_prob": 0.5,
+      "save_layout": true
+    }
+  ]
+}
