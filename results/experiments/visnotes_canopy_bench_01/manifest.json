@@ -1,0 +1,265 @@
+{
+  "provenance": {
+    "experiment_id": "visnotes_canopy_bench_01",
+    "started_utc": "2026-12-16T17:29:32.551515+00:00",
+    "git_branch": "feat/visnotes-canopy-adaptive-z",
+    "git_commit": "2e5b5ab86f196e34e9b9b1400284b3af728f1de1",
+    "git_dirty": false,
+    "git_dirty_files": [],
+    "native_library": "native/build/compact_search.dll",
+    "native_library_sha256": "7ec8c9fbd4f10cc1f5c8c38ad73f9183a442524fddfaec04f358c64ede5d513b",
+    "environment": {
+      "python_executable": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\.venv\\Scripts\\python.exe",
+      "python_version": "3.11.5",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "shapely": "2.1.2",
+      "geos": "3.13.1",
+      "thread_limits": {
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1"
+      }
+    },
+    "command": [
+      "experiments/visnotes_canopy_bench_01/run_experiment.py"
+    ]
+  },
+  "stage1_params": {
+    "alpha": 0.25,
+    "gamma": 0.25,
+    "canopy_weight": 4.0,
+    "canopy_mu": 0.5,
+    "canopy_eta": 1.0,
+    "canopy_kappa_min": 0.05,
+    "guided_prob": 0.5,
+    "max_iterations": 20000
+  },
+  "stage2_params": {
+    "w_occ": 0.5,
+    "w_pierce": 0.3,
+    "w_dens": 0.2,
+    "beta_pil": 0.5,
+    "beta_reg": 0.5,
+    "delta_min": 0.45,
+    "delta_max": 2.25,
+    "mu": 0.5,
+    "eta": 1.0,
+    "density_mode": "area"
+  },
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "jvis_milestones": [
+    0,
+    250,
+    500,
+    1000,
+    2000,
+    4000,
+    6000,
+    8000,
+    10000,
+    15000,
+    20000
+  ],
+  "mvar_budgets": [
+    0,
+    1000,
+    2000,
+    5000,
+    10000,
+    20000
+  ],
+  "datasets": {
+    "dblp_tpami": {
+      "display_name": "DBLP-TPAMI (2013-2015)",
+      "short_name": "DBLP-TPAMI '13-'15",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami.json",
+      "input_sha256": "54b13b28b6dd9eb6ff4e343e5d06307d8c0fda36bd0ebf86f2adf85515fd8a11",
+      "problem_signature": "9fd2641c27ce0d3b5c67f20319bd7fb136771de346d07b8071a15da69d13a3c7",
+      "vertex_count": 314,
+      "hyperedge_count": 126,
+      "overlap_count": 16,
+      "clique_lower_bound": 3,
+      "dsatur_cap": 3
+    },
+    "dblp_tor_2020": {
+      "display_name": "DBLP-TOR (2013-2020)",
+      "short_name": "DBLP-TOR '13-'20",
+      "path": "experiments/visnotes_revision_01/data/dblp_tor_2020.json",
+      "input_sha256": "e6ca831a5294e1430fd50faf28cd1590f835b50bdece8c91af5c5e1a356a7d5e",
+      "problem_signature": "14d3689bff9561ecd170dbea1830b3364b64c8cd05e43665e84d21be2e07b501",
+      "vertex_count": 527,
+      "hyperedge_count": 232,
+      "overlap_count": 28,
+      "clique_lower_bound": 3,
+      "dsatur_cap": 3
+    },
+    "dblp_tvcg": {
+      "display_name": "DBLP-TVCG (2015-2017)",
+      "short_name": "DBLP-TVCG '15-'17",
+      "path": "experiments/visnotes_revision_01/data/dblp_tvcg.json",
+      "input_sha256": "01ae9296276fb8bd103aaa15dde63d0a45b08d087acd9088ef2d4b1942226fcf",
+      "problem_signature": "67a7bc74ba2108ed78dae559d3482ffbce276aea5f099f38a9f6e9669bcb511a",
+      "vertex_count": 1008,
+      "hyperedge_count": 429,
+      "overlap_count": 973,
+      "clique_lower_bound": 10,
+      "dsatur_cap": 10
+    },
+    "marseille_fixed": {
+      "display_name": "Marseilles High School (2013)",
+      "short_name": "Marseilles '13",
+      "path": "experiments/visnotes_revision_01/data/marseille_fixed.json",
+      "input_sha256": "cd241230e59ae91f342b1a46da0944363003e46ee78ec8a39e4860d0ff1f7aa9",
+      "problem_signature": "784b156313c446ebf9bc027edabff95703529e431872b564d157018a28a8918c",
+      "vertex_count": 137,
+      "hyperedge_count": 126,
+      "overlap_count": 2243,
+      "clique_lower_bound": 34,
+      "dsatur_cap": 34
+    },
+    "dblp_thms_2023": {
+      "display_name": "DBLP-THMS+ (2013-2023)",
+      "short_name": "DBLP-THMS+ '13-'23",
+      "path": "experiments/visnotes_revision_01/data/dblp_thms_2023.json",
+      "input_sha256": "4ecc31a0b8ff62b8f7ead894b896d4e3a4283054f24f2cd56db9f5edef84e4ba",
+      "problem_signature": "c3077923c52f3a6c2a2a075d2000ddcbc7f370d9ec6388e7d70f13ab2422505b",
+      "vertex_count": 1754,
+      "hyperedge_count": 635,
+      "overlap_count": 1164,
+      "clique_lower_bound": 17,
+      "dsatur_cap": 17
+    },
+    "dblp_tpami_2020": {
+      "display_name": "DBLP-TPAMI (2013-2020)",
+      "short_name": "DBLP-TPAMI '13-'20",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami_2020.json",
+      "input_sha256": "9b4a28bcd600b0619ba8b0d9d8a6e536863638e4ff7010c43641fb839fd7a360",
+      "problem_signature": "c28aa45e56de48ba20689c2879950cf7c06b3669e3383dfcf8bfec9515f5d5fe",
+      "vertex_count": 2054,
+      "hyperedge_count": 947,
+      "overlap_count": 21127,
+      "clique_lower_bound": 45,
+      "dsatur_cap": 46
+    }
+  },
+  "canopy_conditions": [
+    {
+      "name": "dsatur_uniform",
+      "init_mode": "dsatur",
+      "guided_prob": 0.0,
+      "canopy_mu": 0.5,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": true,
+      "only_rep3": false,
+      "save_layout": false
+    },
+    {
+      "name": "dsatur_guided",
+      "init_mode": "dsatur",
+      "guided_prob": 0.5,
+      "canopy_mu": 0.5,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": true,
+      "only_rep3": false,
+      "save_layout": false
+    },
+    {
+      "name": "ccs_uniform",
+      "init_mode": "ccs",
+      "guided_prob": 0.0,
+      "canopy_mu": 0.5,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": true,
+      "only_rep3": false,
+      "save_layout": false
+    },
+    {
+      "name": "ccs_guided",
+      "init_mode": "ccs",
+      "guided_prob": 0.5,
+      "canopy_mu": 0.5,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": true,
+      "only_rep3": false,
+      "save_layout": true
+    },
+    {
+      "name": "wo_canopy_flip",
+      "init_mode": "ccs",
+      "guided_prob": 0.5,
+      "canopy_mu": 0.5,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": false,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": true,
+      "only_rep3": true,
+      "save_layout": false
+    },
+    {
+      "name": "wo_hub_squeeze",
+      "init_mode": "ccs",
+      "guided_prob": 0.5,
+      "canopy_mu": 0.5,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": false,
+      "guided_piercing_escape": true,
+      "only_rep3": true,
+      "save_layout": false
+    },
+    {
+      "name": "wo_piercing_escape",
+      "init_mode": "ccs",
+      "guided_prob": 0.5,
+      "canopy_mu": 0.5,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": false,
+      "only_rep3": true,
+      "save_layout": false
+    },
+    {
+      "name": "form_mu0",
+      "init_mode": "ccs",
+      "guided_prob": 0.5,
+      "canopy_mu": 0.0,
+      "canopy_eta": 1.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": true,
+      "only_rep3": true,
+      "save_layout": false
+    },
+    {
+      "name": "form_eta0",
+      "init_mode": "ccs",
+      "guided_prob": 0.5,
+      "canopy_mu": 0.5,
+      "canopy_eta": 0.0,
+      "guided_canopy_flip": true,
+      "guided_hub_squeeze": true,
+      "guided_piercing_escape": true,
+      "only_rep3": true,
+      "save_layout": false
+    }
+  ]
+}
