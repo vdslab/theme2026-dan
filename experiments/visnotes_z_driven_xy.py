@@ -219,11 +219,22 @@ class BoundedXYWorkspace:
         self.node_incident_edges: tuple[tuple[int, ...], ...] = tuple(tuple(lst) for lst in inc_edges)
         self.node_degrees = np.array([max(1, len(lst)) for lst in inc_edges], dtype=np.float64)
 
-        # Reference minimum node distance per vertex.
+        # Reference minimum node distance per vertex and precomputed squared floors.
         if self.n_nodes >= 2:
             self.ref_dmin = cKDTree(self.ref_xy).query(self.ref_xy, k=2)[0][:, 1]
         else:
             self.ref_dmin = np.zeros(self.n_nodes, dtype=np.float64)
+        abs_floor = float(cfg.min_dist_abs_ratio) * self.s_ref
+        self.all_min_dist_floors = np.where(
+            self.ref_dmin < abs_floor,
+            float(cfg.min_dist_rel_floor) * self.ref_dmin,
+            np.maximum(abs_floor, float(cfg.min_dist_rel_floor) * self.ref_dmin),
+        )
+        self.all_min_dist_floors_sq = self.all_min_dist_floors * self.all_min_dist_floors
+        self.moved_ever = np.zeros(self.n_nodes, dtype=bool)
+        # Incremental exact overlap-area cache on current cur_polys (keyed by sorted (a, b)).
+        self._ov_cache: dict[tuple[int, int], float] = {}
+        self._ov_cache_by_face: dict[int, set[tuple[int, int]]] = {}
 
         # Face descriptors and initial validity classification.
         self.face_rings: list[np.ndarray | None] = [None] * self.n_edges
@@ -288,6 +299,13 @@ class BoundedXYWorkspace:
 
     def restore_state(self, saved_xy: np.ndarray) -> None:
         self.cur_xy = saved_xy.copy()
+        if self.n_nodes:
+            disp_norm = np.linalg.norm(self.cur_xy - self.ref_xy, axis=1) / self.s_ref
+            self.moved_ever = disp_norm > 1e-9
+        else:
+            self.moved_ever = np.zeros(0, dtype=bool)
+        self._ov_cache.clear()
+        self._ov_cache_by_face.clear()
         self.sum_cur_reg = 0.0
         for e_idx in self.valid_face_ids:
             ring = self.face_rings[e_idx]
@@ -420,23 +438,23 @@ class BoundedXYWorkspace:
         for v, pt in clipped.items():
             cand_xy[v] = pt
 
-        # Minimum node distance check on moved vertices (vectorized batch).
+        # Bidirectional minimum node distance check (moved vertices AND previously moved vertices).
         if self.n_nodes >= 2:
-            abs_floor = float(self.cfg.min_dist_abs_ratio) * self.s_ref
             mv_arr = np.asarray(moved_ids, dtype=np.int64)
             mv_pts = cand_xy[mv_arr]  # (M, 2)
             diff_mat = mv_pts[:, None, :] - cand_xy[None, :, :]  # (M, N, 2)
             d2_mat = diff_mat[:, :, 0] ** 2 + diff_mat[:, :, 1] ** 2
             d2_mat[np.arange(len(mv_arr)), mv_arr] = np.inf
+            # 1) Moved vertices must respect their own distance floor against all nodes.
             cur_d2_min = d2_mat.min(axis=1)
-            ref_dm = self.ref_dmin[mv_arr]
-            floors = np.where(
-                ref_dm < abs_floor,
-                float(self.cfg.min_dist_rel_floor) * ref_dm,
-                np.maximum(abs_floor, float(self.cfg.min_dist_rel_floor) * ref_dm),
-            )
-            if np.any(cur_d2_min < floors * floors - 1e-18):
+            if np.any(cur_d2_min < self.all_min_dist_floors_sq[mv_arr] - 1e-18):
                 return False, "min_distance", 0.0, clipped, {}, []
+            # 2) Previously moved vertices must not have their distance floor violated by moved_ids.
+            if np.any(self.moved_ever):
+                prev_idx = np.flatnonzero(self.moved_ever)
+                prev_d2_min = d2_mat[:, prev_idx].min(axis=0)
+                if np.any(prev_d2_min < self.all_min_dist_floors_sq[prev_idx] - 1e-18):
+                    return False, "min_distance", 0.0, clipped, {}, []
 
         # Affected valid faces I(S).
         affected_set: set[int] = set()
@@ -499,34 +517,49 @@ class BoundedXYWorkspace:
             if a in affected_set or b in affected_set:
                 target_clq_set.add((min(a, b), max(a, b)))
 
-        # Collect all candidate pairs for Term 1 (target clique) and Term 4 (barrier) in one vectorized batch.
+        # Collect candidate pairs for Term 4: strictly N_new(P) = C(P) \ C(P^(0)) per §2.3(2).
+        # Skipping already-overlapping pairs in initial_overlaps matches the exact formula and avoids
+        # redundant Shapely intersections on thousands of pre-existing dense overlaps.
         bar_pairs: list[tuple[int, int]] = []
         if self.cfg.w_bar > 0.0 and affected:
             checked_bar: set[tuple[int, int]] = set()
+            init_ov = self.initial_overlaps
             valid_arr = self.valid_face_arr
             bx = self.cur_bboxes[valid_arr]
             for e_idx in affected:
-                old_bbox = self.cur_bboxes[e_idx]
-                new_bbox = new_face_info[e_idx][4]
-                ux0 = min(float(old_bbox[0]), new_bbox[0])
-                uy0 = min(float(old_bbox[1]), new_bbox[1])
-                ux1 = max(float(old_bbox[2]), new_bbox[2])
-                uy1 = max(float(old_bbox[3]), new_bbox[3])
-                mask = (bx[:, 0] <= ux1) & (bx[:, 2] >= ux0) & (bx[:, 1] <= uy1) & (bx[:, 3] >= uy0)
-                nbrs = valid_arr[mask].tolist()
+                ob = self.cur_bboxes[e_idx]
+                nb_box = new_face_info[e_idx][4]
+                mask_old = (bx[:, 0] <= ob[2]) & (bx[:, 2] >= ob[0]) & (bx[:, 1] <= ob[3]) & (bx[:, 3] >= ob[1])
+                mask_new = (bx[:, 0] <= nb_box[2]) & (bx[:, 2] >= nb_box[0]) & (bx[:, 1] <= nb_box[3]) & (bx[:, 3] >= nb_box[1])
+                nbrs = valid_arr[mask_old | mask_new].tolist()
                 for nb in nbrs:
-                    if nb == e_idx:
+                    if nb == e_idx or nb in affected_set:
                         continue
                     key = (e_idx, nb) if e_idx < nb else (nb, e_idx)
-                    if key not in target_clq_set and key not in checked_bar:
+                    if key not in init_ov and key not in target_clq_set and key not in checked_bar:
                         checked_bar.add(key)
                         bar_pairs.append(key)
-            # Also include affected-affected pairs not in target_clq_set.
-            for i_pos in range(len(affected)):
-                ea = affected[i_pos]
-                for j_pos in range(i_pos + 1, len(affected)):
-                    key = (ea, affected[j_pos])
-                    if key not in target_clq_set and key not in checked_bar:
+            # Affected-affected pairs: include ONLY non-initial pairs whose old OR new AABBs intersect.
+            if len(affected) >= 2:
+                aff_arr = np.asarray(affected, dtype=np.int64)
+                aff_old = self.cur_bboxes[aff_arr]
+                aff_new = np.asarray([new_face_info[e][4] for e in affected], dtype=np.float64)
+                old_ov_box = (
+                    (aff_old[:, None, 0] <= aff_old[None, :, 2])
+                    & (aff_old[:, None, 2] >= aff_old[None, :, 0])
+                    & (aff_old[:, None, 1] <= aff_old[None, :, 3])
+                    & (aff_old[:, None, 3] >= aff_old[None, :, 1])
+                )
+                new_ov_box = (
+                    (aff_new[:, None, 0] <= aff_new[None, :, 2])
+                    & (aff_new[:, None, 2] >= aff_new[None, :, 0])
+                    & (aff_new[:, None, 1] <= aff_new[None, :, 3])
+                    & (aff_new[:, None, 3] >= aff_new[None, :, 1])
+                )
+                hit_i, hit_j = np.nonzero(np.triu(old_ov_box | new_ov_box, k=1))
+                for i_pos, j_pos in zip(hit_i.tolist(), hit_j.tolist(), strict=True):
+                    key = (affected[i_pos], affected[j_pos])
+                    if key not in init_ov and key not in target_clq_set and key not in checked_bar:
                         checked_bar.add(key)
                         bar_pairs.append(key)
 
@@ -534,27 +567,73 @@ class BoundedXYWorkspace:
         all_pairs = clq_list + bar_pairs
         if all_pairs:
             n_clq = len(clq_list)
-            old_a = np.asarray([self.cur_polys[a] for a, _ in all_pairs], dtype=object)
-            old_b = np.asarray([self.cur_polys[b] for _, b in all_pairs], dtype=object)
-            new_a = np.asarray([get_new_poly(a) for a, _ in all_pairs], dtype=object)
-            new_b = np.asarray([get_new_poly(b) for _, b in all_pairs], dtype=object)
-            denoms = np.maximum(
-                np.minimum(
-                    np.fromiter((self.ref_area[a] for a, _ in all_pairs), dtype=np.float64, count=len(all_pairs)),
-                    np.fromiter((self.ref_area[b] for _, b in all_pairs), dtype=np.float64, count=len(all_pairs)),
-                ),
-                self.min_valid_area,
+            n_all = len(all_pairs)
+            a_idx = np.fromiter((a for a, _ in all_pairs), dtype=np.int64, count=n_all)
+            b_idx = np.fromiter((b for _, b in all_pairs), dtype=np.int64, count=n_all)
+            denoms = np.maximum(np.minimum(self.ref_area[a_idx], self.ref_area[b_idx]), self.min_valid_area)
+
+            # Old overlap areas via incremental cache (avoids recomputing across line-search trials & proposals).
+            old_ov = np.zeros(n_all, dtype=np.float64)
+            miss_positions: list[int] = []
+            ov_cache = self._ov_cache
+            for pos, key in enumerate(all_pairs):
+                cached = ov_cache.get(key)
+                if cached is not None:
+                    old_ov[pos] = cached
+                else:
+                    miss_positions.append(pos)
+            if miss_positions:
+                mp = np.asarray(miss_positions, dtype=np.int64)
+                ma = a_idx[mp]
+                mb = b_idx[mp]
+                ba_old = self.cur_bboxes[ma]
+                bb_old = self.cur_bboxes[mb]
+                box_hit = (
+                    (ba_old[:, 0] <= bb_old[:, 2])
+                    & (ba_old[:, 2] >= bb_old[:, 0])
+                    & (ba_old[:, 1] <= bb_old[:, 3])
+                    & (ba_old[:, 3] >= bb_old[:, 1])
+                )
+                miss_vals = np.zeros(len(miss_positions), dtype=np.float64)
+                if np.any(box_hit):
+                    sub_pos = np.flatnonzero(box_hit)
+                    oa = np.asarray([self.cur_polys[int(ma[k])] for k in sub_pos], dtype=object)
+                    ob = np.asarray([self.cur_polys[int(mb[k])] for k in sub_pos], dtype=object)
+                    ihit = shapely.intersects(oa, ob)
+                    if np.any(ihit):
+                        miss_vals[sub_pos[ihit]] = shapely.area(shapely.intersection(oa[ihit], ob[ihit]))
+                by_face = self._ov_cache_by_face
+                for idx_k, pos in enumerate(miss_positions):
+                    val = float(miss_vals[idx_k])
+                    old_ov[pos] = val
+                    key = all_pairs[pos]
+                    ov_cache[key] = val
+                    by_face.setdefault(key[0], set()).add(key)
+                    by_face.setdefault(key[1], set()).add(key)
+
+            # New overlap areas with strict post-move AABB pre-filtering.
+            new_ov = np.zeros(n_all, dtype=np.float64)
+            ba_new = np.asarray(
+                [new_face_info[a][4] if a in new_face_info else self.cur_bboxes[a] for a in a_idx.tolist()],
+                dtype=np.float64,
             )
-
-            old_ov = np.zeros(len(all_pairs), dtype=np.float64)
-            old_hit = shapely.intersects(old_a, old_b)
-            if np.any(old_hit):
-                old_ov[old_hit] = shapely.area(shapely.intersection(old_a[old_hit], old_b[old_hit]))
-
-            new_ov = np.zeros(len(all_pairs), dtype=np.float64)
-            new_hit = shapely.intersects(new_a, new_b)
-            if np.any(new_hit):
-                new_ov[new_hit] = shapely.area(shapely.intersection(new_a[new_hit], new_b[new_hit]))
+            bb_new = np.asarray(
+                [new_face_info[b][4] if b in new_face_info else self.cur_bboxes[b] for b in b_idx.tolist()],
+                dtype=np.float64,
+            )
+            new_box_hit = (
+                (ba_new[:, 0] <= bb_new[:, 2])
+                & (ba_new[:, 2] >= bb_new[:, 0])
+                & (ba_new[:, 1] <= bb_new[:, 3])
+                & (ba_new[:, 3] >= bb_new[:, 1])
+            )
+            if np.any(new_box_hit):
+                sub_pos = np.flatnonzero(new_box_hit)
+                na = np.asarray([get_new_poly(int(a_idx[k])) for k in sub_pos], dtype=object)
+                nb = np.asarray([get_new_poly(int(b_idx[k])) for k in sub_pos], dtype=object)
+                nhit = shapely.intersects(na, nb)
+                if np.any(nhit):
+                    new_ov[sub_pos[nhit]] = shapely.area(shapely.intersection(na[nhit], nb[nhit]))
 
             norm_delta = (new_ov - old_ov) / denoms
 
@@ -569,18 +648,9 @@ class BoundedXYWorkspace:
                 bar_delta = norm_delta[n_clq:]
                 bar_old = old_ov[n_clq:]
                 bar_new = new_ov[n_clq:]
-                is_new_pair = np.fromiter(
-                    (pair not in self.initial_overlaps for pair in bar_pairs),
-                    dtype=bool,
-                    count=len(bar_pairs),
-                )
-                # New overlaps penalized with full w_bar; existing non-target overlap growth penalized mildly.
-                d_bar_new = float(np.sum(bar_delta[is_new_pair])) if np.any(is_new_pair) else 0.0
-                # Extra small surcharge when a brand-new overlap is introduced from zero.
-                newly_created = int(np.count_nonzero(is_new_pair & (bar_old <= AREA_TOLERANCE) & (bar_new > AREA_TOLERANCE)))
-                existing_growth_mask = (~is_new_pair) & (bar_new > bar_old + AREA_TOLERANCE)
-                d_bar_exist = 0.25 * float(np.sum(bar_delta[existing_growth_mask])) if np.any(existing_growth_mask) else 0.0
-                delta_e += self.cfg.w_bar * (d_bar_new + d_bar_exist + 0.05 * newly_created)
+                d_bar_new = float(np.sum(bar_delta))
+                newly_created = int(np.count_nonzero((bar_old <= AREA_TOLERANCE) & (bar_new > AREA_TOLERANCE)))
+                delta_e += self.cfg.w_bar * (d_bar_new + 0.05 * newly_created)
 
         # Term 2: Target residual canopy pairs E_can.
         if target_canopy_pairs and layers is not None and self.cfg.w_can > 0.0:
@@ -644,8 +714,14 @@ class BoundedXYWorkspace:
         clipped: dict[int, np.ndarray],
         new_face_info: dict[int, tuple[Polygon, float, float, float, tuple[float, float, float, float]]],
     ) -> None:
+        inv_s = 1.0 / self.s_ref
         for v, pt in clipped.items():
             self.cur_xy[v] = pt
+            self.moved_ever[v] = bool(
+                math.hypot(float(pt[0] - self.ref_xy[v, 0]), float(pt[1] - self.ref_xy[v, 1])) * inv_s > 1e-9
+            )
+        ov_cache = self._ov_cache
+        by_face = self._ov_cache_by_face
         for e_idx, (poly, area, reg_r, hull_d, bbox) in new_face_info.items():
             self.sum_cur_reg += reg_r - self.cur_reg[e_idx]
             self.cur_polys[e_idx] = poly
@@ -653,6 +729,14 @@ class BoundedXYWorkspace:
             self.cur_reg[e_idx] = reg_r
             self.cur_hull[e_idx] = hull_d
             self.cur_bboxes[e_idx] = bbox
+            stale = by_face.pop(e_idx, None)
+            if stale:
+                for key in stale:
+                    ov_cache.pop(key, None)
+                    other = key[1] if key[0] == e_idx else key[0]
+                    other_set = by_face.get(other)
+                    if other_set is not None:
+                        other_set.discard(key)
 
     def try_line_search_move(
         self,
@@ -941,11 +1025,14 @@ def run_clique_breaker(
         return {"attempted": 0, "accepted_moves": 0, "broken_pairs": 0, "cliques_hit": 0}
 
     alive_cliques: set[int] = set(range(len(cliques)))
+    max_q_len = max(len(q) for q in cliques)
+    clique_weights = [3.0 if len(q) == max_q_len else 1.0 for q in cliques]
     tried_pairs: set[tuple[int, int]] = set()
     attempted = 0
     accepted_moves = 0
     broken_pairs = 0
     cliques_hit_set: set[int] = set()
+    cluster_cap = 48 if ws.n_valid_faces >= 500 else 80
 
     # Precompute initial separation difficulty for candidate pairs.
     pair_sep_cache: dict[tuple[int, int], float] = {}
@@ -964,13 +1051,14 @@ def run_clique_breaker(
         for pair, c_set in pair_to_cliques.items():
             if pair in tried_pairs:
                 continue
-            hit_cnt = len(c_set & alive_cliques)
-            if hit_cnt <= 0:
+            hit_alive = c_set & alive_cliques
+            if not hit_alive:
                 continue
+            hit_weight = sum(clique_weights[ci] for ci in hit_alive)
             d_sep = pair_sep_cache.get(pair, float("inf"))
             if not math.isfinite(d_sep):
                 continue
-            score = float(hit_cnt) / max(1e-4, d_sep / ws.s_ref)
+            score = hit_weight / max(1e-4, d_sep / ws.s_ref)
             if score > best_score:
                 best_score = score
                 best_pair = pair
@@ -980,8 +1068,8 @@ def run_clique_breaker(
         tried_pairs.add(best_pair)
         attempted += 1
         ea, eb = best_pair
-        # Allow up to 2 incremental pushes per targeted pair when first push makes clear progress.
-        for _sub in range(2):
+        # Allow up to 3 incremental pushes per targeted pair when progress continues.
+        for _sub in range(3):
             pa, pb = ws.cur_polys[ea], ws.cur_polys[eb]
             if pa is None or pb is None or not pa.intersects(pb):
                 break
@@ -989,7 +1077,8 @@ def run_clique_breaker(
             if ov_before <= AREA_TOLERANCE:
                 break
             u_ab, d_sep, inter_geom = _estimate_separation_vector(pa, pb, ws.s_ref)
-            step_mag = min(max(d_sep * 0.70, 0.008 * ws.s_ref), ws.tau_abs)
+            min_step = min(0.30 * ws.tau_abs, 0.008 * ws.s_ref)
+            step_mag = min(max(d_sep * 0.75, min_step), ws.tau_abs)
             ring_a = ws.face_rings[ea]
             ring_b = ws.face_rings[eb]
             if ring_a is None or ring_b is None:
@@ -1024,8 +1113,12 @@ def run_clique_breaker(
                 proposals.append(intr_disp)
 
             # Tier 2: Shared-cluster smooth co-shift (preserves shared adjacent face shapes & min distances!).
-            cl_a = _build_shared_cluster_shift(ws, ea, ws.edge_node_sets[eb], u_ab * step_mag)
-            cl_b = _build_shared_cluster_shift(ws, eb, ws.edge_node_sets[ea], -u_ab * step_mag)
+            cl_a = _build_shared_cluster_shift(
+                ws, ea, ws.edge_node_sets[eb], u_ab * step_mag, max_cluster_nodes=cluster_cap,
+            )
+            cl_b = _build_shared_cluster_shift(
+                ws, eb, ws.edge_node_sets[ea], -u_ab * step_mag, max_cluster_nodes=cluster_cap,
+            )
             if cl_a and cl_b:
                 if len(cl_a) <= len(cl_b):
                     proposals.append(cl_a)
@@ -1458,8 +1551,10 @@ def _passes_guarded_monotonic_gate(
     cur_vis: dict[str, Any],
     cand_vis: dict[str, Any],
     cfg: ZDrivenXYConfig,
+    *,
+    baseline_vis: dict[str, Any] | None = None,
 ) -> tuple[bool, str]:
-    """Guarded lexicographic monotonic XY-Z Paradox Guard (§3.3)."""
+    """Guarded lexicographic monotonic XY-Z Paradox Guard (§3.3) with cumulative baseline floor."""
     k_cur = int(cur_vis["used_layer_count"])
     k_cand = int(cand_vis["used_layer_count"])
     mvar_cur = float(cur_vis["mvar"])
@@ -1471,27 +1566,33 @@ def _passes_guarded_monotonic_gate(
     p_cur = int(cur_vis["penetration_count"])
     p_cand = int(cand_vis["penetration_count"])
 
-    b_limit = b_cur * (1.0 + float(cfg.max_bphys_increase_ratio)) + 1e-9
+    base = baseline_vis if baseline_vis is not None else cur_vis
+    base_mvar = float(base["mvar"])
+    base_b = float(base["b_phys"])
+    b_limit_cur = b_cur * (1.0 + float(cfg.max_bphys_increase_ratio)) + 1e-9
+    b_limit_base = base_b * (1.0 + float(cfg.max_bphys_increase_ratio)) + 1e-9
+    b_limit = min(b_limit_cur, b_limit_base)
+    mvar_floor = max(mvar_cur - float(cfg.eps_mvar), base_mvar - float(cfg.eps_mvar))
 
     if cand_vis["overlap_violation_count"] != 0:
         return False, "overlap_violation"
 
-    # Priority acceptance: strict reduction in layer count K with visibility & pillar guard.
+    # Priority acceptance: strict reduction in layer count K with cumulative visibility & pillar guard.
     if k_cand < k_cur:
-        if mvar_cand >= mvar_cur - float(cfg.eps_mvar) and b_cand <= b_limit:
+        if mvar_cand >= mvar_floor and b_cand <= b_limit:
             return True, "layer_reduction_accepted"
         return False, "layer_reduction_blocked_by_guard"
 
     # Same layer count K: strict MVAR improvement without SOP50 / pillar regression.
     if k_cand == k_cur:
-        if mvar_cand > mvar_cur + 1e-6 and sop_cand <= sop_cur and b_cand <= b_limit:
+        if mvar_cand > mvar_cur + 1e-6 and mvar_cand >= base_mvar - 1e-6 and sop_cand <= sop_cur and b_cand <= b_limit:
             return True, "same_k_mvar_improved"
         # Tie-break: strictly fewer penetrations without regressing MVAR, SOP50, or pillars.
         if (
             p_cand < p_cur
-            and mvar_cand >= mvar_cur - 1e-5
+            and mvar_cand >= max(mvar_cur, base_mvar) - 1e-5
             and sop_cand <= sop_cur
-            and b_cand <= b_cur + 1e-9
+            and b_cand <= min(b_cur, base_b) + 1e-9
         ):
             return True, "same_k_piercing_improved"
         return False, "same_k_not_improved"
@@ -1644,15 +1745,18 @@ def solve_z_driven_bounded_xy(
     init_w0 = sum(1 for a, b in init_overlaps if init_edge_sets[a].isdisjoint(init_edge_sets[b]))
     init_omega = len(clique_witness(init_problem.adjacency, max(1, k_ref))) if init_problem.n > 0 else 0
 
-    # Step 0: Initial Z optimization on P^(0) (strictly subsumes tau=0).
-    step0_budget = config.z_budget_final if (config.tau <= 0.0 or config.t_alt == 0) else config.z_budget_mid
-    best_z = optimize_z_for_coords(
+    # Step 0: Initial Z optimization on P^(0) with final full budget.
+    # This guarantees: (1) tau=0 is strictly subsumed without budget cherry-picking,
+    # (2) if all XY rounds are rejected, output is bit-identical to tau=0, and
+    # (3) cumulative Paradox Guard compares against the exact tau=0 baseline.
+    baseline_z = optimize_z_for_coords(
         input_data,
         delta_vis=delta_vis,
         cfg=config,
-        budget=step0_budget,
+        budget=config.z_budget_final,
         seed=config.seed,
     )
+    best_z = baseline_z
     ws = BoundedXYWorkspace(input_data, config)
     round_history: list[dict[str, Any]] = [
         {
@@ -1675,6 +1779,7 @@ def solve_z_driven_bounded_xy(
     if config.tau > 0.0 and config.t_alt > 0 and ws.n_valid_faces > 0:
         best_xy = ws.copy_state()
         work_z = best_z
+        xy_ever_accepted = False
         for r in range(1, int(config.t_alt) + 1):
             r_t0 = time.perf_counter()
             cur_layers = work_z["layers"]
@@ -1711,7 +1816,7 @@ def solve_z_driven_bounded_xy(
                 })
                 break
 
-            # Step 2c: Re-solve Z on candidate XY with paired seed and apply guarded monotonic gate.
+            # Step 2c: Re-solve Z on candidate XY with paired seed and apply cumulative guarded monotonic gate.
             cand_data = ws.export_data()
             r_budget = config.z_budget_final if r == int(config.t_alt) else config.z_budget_mid
             cand_z = optimize_z_for_coords(
@@ -1721,7 +1826,9 @@ def solve_z_driven_bounded_xy(
                 budget=r_budget,
                 seed=config.seed,
             )
-            accepted, gate_reason = _passes_guarded_monotonic_gate(best_z["vis"], cand_z["vis"], config)
+            accepted, gate_reason = _passes_guarded_monotonic_gate(
+                best_z["vis"], cand_z["vis"], config, baseline_vis=baseline_z["vis"],
+            )
             round_history.append({
                 "round": r,
                 "stage": "z_driven_xy",
@@ -1739,9 +1846,49 @@ def solve_z_driven_bounded_xy(
                 "elapsed_seconds": time.perf_counter() - r_t0,
             })
             if accepted:
+                # Optional safe post-Z Piercing-Pushout when layer compression introduced new piercings.
+                if (
+                    config.enable_piercing_pushout
+                    and cand_z["vis"]["penetration_count"] > baseline_z["vis"]["penetration_count"]
+                ):
+                    pre_post_xy = ws.copy_state()
+                    post_stats = run_piercing_pushout(ws, cand_z["layers"], delta_vis)
+                    if post_stats["eliminated"] > 0:
+                        post_data = ws.export_data(cand_z["layers"])
+                        post_ov = extract_overlaps_strtree(post_data)
+                        post_vis = evaluate_visibility(
+                            post_data,
+                            layers=cand_z["layers"],
+                            layer_heights=None,
+                            z_step_ratio=delta_vis,
+                            overlaps=post_ov,
+                            penetration_mode=config.penetration_mode,
+                        )
+                        if (
+                            post_vis["overlap_violation_count"] == 0
+                            and post_vis["penetration_count"] < cand_z["vis"]["penetration_count"]
+                            and post_vis["mvar"] >= cand_z["vis"]["mvar"] - 1e-4
+                        ):
+                            post_prob = prepare_problem(post_data, reg=config.reg, overlaps=post_ov)
+                            cand_z = dict(cand_z)
+                            cand_z["layout"] = post_data
+                            cand_z["overlaps"] = post_ov
+                            cand_z["problem"] = post_prob
+                            cand_z["omega"] = (
+                                len(clique_witness(post_prob.adjacency, max(1, cand_z["k_dsatur"])))
+                                if post_prob.n > 0
+                                else 0
+                            )
+                            cand_z["vis"] = post_vis
+                            round_history[-1]["post_piercing_eliminated"] = int(post_stats["eliminated"])
+                            round_history[-1]["penetrations"] = int(post_vis["penetration_count"])
+                            round_history[-1]["mvar"] = float(post_vis["mvar"])
+                        else:
+                            ws.restore_state(pre_post_xy)
                 best_z = cand_z
                 best_xy = ws.copy_state()
                 work_z = cand_z
+                xy_ever_accepted = True
             else:
                 # Allow continuing to next round if overlaps/cliques were strictly reduced
                 # (intermediate bridge), while strictly rolling back to best_xy if final gate fails.
@@ -1757,8 +1904,9 @@ def solve_z_driven_bounded_xy(
         # Restore strictly best accepted coordinates (guarantees monotonic Paradox Guard).
         ws.restore_state(best_xy)
 
-        # If final accepted state was optimized with mid budget, polish Z with final full budget.
-        if best_z["solver_report"]["iterations"] < config.z_budget_final and config.z_budget_final > config.z_budget_mid:
+        # If XY was accepted at an intermediate mid-budget round, re-solve Z once with final full budget
+        # and verify it still passes the cumulative Paradox Guard against baseline_z (no cherry-picking).
+        if xy_ever_accepted and best_z["solver_report"]["iterations"] < config.z_budget_final and config.z_budget_final > config.z_budget_mid:
             polished_z = optimize_z_for_coords(
                 ws.export_data(),
                 delta_vis=delta_vis,
@@ -1766,14 +1914,15 @@ def solve_z_driven_bounded_xy(
                 budget=config.z_budget_final,
                 seed=config.seed,
             )
-            if (
-                polished_z["used_layer_count"] < best_z["used_layer_count"]
-                or (
-                    polished_z["used_layer_count"] == best_z["used_layer_count"]
-                    and polished_z["vis"]["mvar"] >= best_z["vis"]["mvar"] - 1e-6
-                )
-            ):
+            ok_final, _ = _passes_guarded_monotonic_gate(
+                baseline_z["vis"], polished_z["vis"], config, baseline_vis=baseline_z["vis"],
+            )
+            if ok_final:
                 best_z = polished_z
+            else:
+                # Roll back cleanly to exact tau=0 baseline if full-budget Z violates guard.
+                ws.restore_state(ws.ref_xy)
+                best_z = baseline_z
 
     return _finalize_with_adaptive_z_and_audit(
         input_data,
@@ -1827,63 +1976,84 @@ def solve_blind_xy_sep(
 
     if config.tau > 0.0 and ws.n_valid_faces >= 2 and init_w0 > 0:
         b_t0 = time.perf_counter()
-        # Attempt C++17 PlacementEnergy 64-direction separation first.
+        # Run C++17 PlacementEnergy 64-direction separation under exact bounded displacement box & L2 ball.
         cpp_used = False
         if not ws.frozen_nodes:
-            try:
-                from polygon_layout.polygon_arrange import PlacementEnergy
-                from solve_polygon_layout import build_problem
+            from polygon_layout.polygon_arrange import PlacementEnergy
+            from solve_polygon_layout import PolygonProblem
 
-                poly_prob = build_problem(input_data)
-                unit = float(poly_prob.unit) if poly_prob.unit > 0 else 1.0
-                origin = np.asarray(poly_prob.origin, dtype=np.float64)
-                ref_norm = (ws.ref_xy - origin) / unit
-                energy = PlacementEnergy(poly_prob, ref_norm, directions=64, shape_tolerance=0.15)
-                try:
-                    best_xy = ws.cur_xy.copy()
-                    best_w0_area = _compute_w0_overlap_area(ws, best_xy)
-                    for _r in range(int(config.blind_rounds)):
-                        x0 = ((best_xy - origin) / unit).ravel()
-                        res = minimize(
-                            lambda y: energy.evaluate(y, shape_weight=200.0, shared_weight=0.0, margin=0.01),
-                            x0,
-                            jac=True,
-                            method="L-BFGS-B",
-                            options={"maxiter": int(config.blind_iterations), "maxls": 25},
+            poly_prob = PolygonProblem(input_data)
+            unit = float(poly_prob.unit) if poly_prob.unit > 0 else 1.0
+            origin = np.asarray(poly_prob.origin, dtype=np.float64)
+            ref_norm = (ws.ref_xy - origin) / unit
+            box_rad = float(ws.tau_abs) / unit
+            bounds = [
+                (float(ref_norm[i, c]) - box_rad, float(ref_norm[i, c]) + box_rad)
+                for i in range(ws.n_nodes)
+                for c in range(2)
+            ]
+            energy = PlacementEnergy(poly_prob, ref_norm, directions=64, shape_tolerance=0.15)
+            try:
+                best_xy = ws.cur_xy.copy()
+                best_w0_area = _compute_w0_overlap_area(ws, best_xy)
+                shape_weights = (200.0, 80.0) if int(config.blind_rounds) >= 2 else (200.0,)
+                eff_iters = (
+                    min(int(config.blind_iterations), 25)
+                    if ws.n_valid_faces >= 500
+                    else int(config.blind_iterations)
+                )
+                for _r in range(int(config.blind_rounds)):
+                    sw = shape_weights[min(_r, len(shape_weights) - 1)]
+                    x0 = ((best_xy - origin) / unit).ravel()
+                    # Scale objective & gradient so L-BFGS-B's initial unit step does not overshoot
+                    # the steep C++ shape_limit_penalty barrier on non-regularized input polygons.
+                    _, g0 = energy.evaluate(x0, shape_weight=sw, shared_weight=0.0, margin=0.01)
+                    gmax = float(np.abs(g0).max()) if len(g0) else 0.0
+                    gscale = 1.0 / max(1.0, gmax * 200.0)
+
+                    def _scaled_eval(y: np.ndarray, w: float = sw, sc: float = gscale) -> tuple[float, np.ndarray]:
+                        v, g = energy.evaluate(y, shape_weight=w, shared_weight=0.0, margin=0.01)
+                        return float(v) * sc, g * sc
+
+                    res = minimize(
+                        _scaled_eval,
+                        x0,
+                        jac=True,
+                        method="L-BFGS-B",
+                        bounds=bounds,
+                        options={"maxiter": eff_iters, "maxls": 40, "ftol": 1e-13, "gtol": 1e-13},
+                    )
+                    prop_xy = res.x.reshape(-1, 2) * unit + origin
+                    # Project onto exact bounded L2 displacement ball ||p - p^(0)|| <= tau * S_ref.
+                    for alpha in (1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625):
+                        cand_xy = best_xy + alpha * (prop_xy - best_xy)
+                        cand_xy = np.vstack([ws.project_point(i, cand_xy[i]) for i in range(ws.n_nodes)])
+                        cand_data = _data_with_xy(input_data, cand_xy)
+                        mm = evaluate_mental_map(
+                            input_data,
+                            cand_data,
+                            k_nn=10,
+                            tau_limit=config.tau,
+                            area_bounds=(config.area_ratio_min, config.area_ratio_max),
+                            max_ind_reg_increase=config.max_ind_reg_increase,
+                            max_mean_reg_increase=config.max_mean_reg_increase,
+                            max_hull_deficit_increase=config.max_hull_deficit_increase,
+                            min_dist_rel_floor=config.min_dist_rel_floor,
+                            min_dist_abs_ratio=config.min_dist_abs_ratio,
                         )
-                        prop_xy = res.x.reshape(-1, 2) * unit + origin
-                        # Project onto exact bounded displacement ball ||p - p^(0)|| <= tau * S_ref.
-                        for alpha in (1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125):
-                            cand_xy = best_xy + alpha * (prop_xy - best_xy)
-                            cand_xy = np.vstack([ws.project_point(i, cand_xy[i]) for i in range(ws.n_nodes)])
-                            cand_data = _data_with_xy(input_data, cand_xy)
-                            mm = evaluate_mental_map(
-                                input_data,
-                                cand_data,
-                                k_nn=10,
-                                tau_limit=config.tau,
-                                area_bounds=(config.area_ratio_min, config.area_ratio_max),
-                                max_ind_reg_increase=config.max_ind_reg_increase,
-                                max_mean_reg_increase=config.max_mean_reg_increase,
-                                max_hull_deficit_increase=config.max_hull_deficit_increase,
-                                min_dist_rel_floor=config.min_dist_rel_floor,
-                                min_dist_abs_ratio=config.min_dist_abs_ratio,
-                            )
-                            if not mm["all_guards_passed"]:
-                                continue
-                            cand_area = _compute_w0_overlap_area(ws, cand_xy)
-                            if cand_area < best_w0_area - 1e-12:
-                                best_xy = cand_xy
-                                best_w0_area = cand_area
-                                blind_steps_accepted += 1
-                                break
-                    ws.restore_state(best_xy)
-                    cpp_used = True
-                    blind_backend = "cpp_placement_energy_64dir"
-                finally:
-                    energy.close()
-            except Exception:
-                cpp_used = False
+                        if not mm["all_guards_passed"]:
+                            continue
+                        cand_area = _compute_w0_overlap_area(ws, cand_xy)
+                        if cand_area < best_w0_area - 1e-12:
+                            best_xy = cand_xy
+                            best_w0_area = cand_area
+                            blind_steps_accepted += 1
+                            break
+                ws.restore_state(best_xy)
+                cpp_used = True
+                blind_backend = "cpp_placement_energy_64dir"
+            finally:
+                energy.close()
 
         # If C++17 global step made no accepted progress (or frozen nodes exist), run blind uniform W0 separation.
         if (not cpp_used) or blind_steps_accepted == 0:
@@ -1997,9 +2167,14 @@ def _compute_w0_overlap_area(ws: BoundedXYWorkspace, xy: np.ndarray) -> float:
     left, right = left[keep], right[keep]
     if not len(left):
         return 0.0
-    total = 0.0
+    w0_l: list[int] = []
+    w0_r: list[int] = []
     for l_pos, r_pos in zip(left.tolist(), right.tolist(), strict=True):
-        ea, eb = eids[l_pos], eids[r_pos]
-        if ws.edge_node_sets[ea].isdisjoint(ws.edge_node_sets[eb]):
-            total += float(polys[l_pos].intersection(polys[r_pos]).area)
-    return total
+        if ws.edge_node_sets[eids[l_pos]].isdisjoint(ws.edge_node_sets[eids[r_pos]]):
+            w0_l.append(l_pos)
+            w0_r.append(r_pos)
+    if not w0_l:
+        return 0.0
+    shapes = np.asarray(polys, dtype=object)
+    areas = shapely.area(shapely.intersection(shapes[np.asarray(w0_l, dtype=np.int64)], shapes[np.asarray(w0_r, dtype=np.int64)]))
+    return float(np.sum(areas))

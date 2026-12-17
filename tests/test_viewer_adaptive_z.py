@@ -446,6 +446,36 @@ assert.ok(Math.abs(shifted.layerHeights[0] - 0.0) < 1e-12);
 assert.ok(Math.abs(shifted.layerHeights[1] - 0.8) < 1e-12);
 assert.ok(Math.abs(shifted.layerHeights[2] - 2.1) < 1e-12);
 assert.ok(Math.abs(shifted.layerHeights[3] - 3.6) < 1e-12);
+
+// 8. Fixed-step WYSIWYG z_spacing.z_step_ratio and k_ref parsing (both adaptive & uniform-only layouts).
+const fixedStepAdaptive = dataset({
+    nodes: baseNodes,
+    hyperedges: baseEdges,
+    layer_heights: [0, 0.5, 1.5, 3.0],
+    z_spacing: {
+        mode: "adaptive",
+        delta_h: [0.5, 1.0, 1.5],
+        z_step_ratio: 0.022727272727272728,
+        k_ref: 34,
+    },
+});
+assert.ok(Math.abs(fixedStepAdaptive.zSpacing.z_step_ratio - (0.75 / 33)) < 1e-12);
+assert.equal(fixedStepAdaptive.zSpacing.k_ref, 34);
+
+const fixedStepUniform = dataset({
+    nodes: baseNodes,
+    hyperedges: baseEdges,
+    z_spacing: {
+        mode: "uniform",
+        z_step_ratio: 0.05333333333333333,
+        k_ref: 10,
+    },
+});
+assert.equal(fixedStepUniform.hasAdaptiveHeights, false);
+assert.ok(fixedStepUniform.zSpacing !== null);
+assert.equal(fixedStepUniform.zSpacing.mode, "uniform");
+assert.ok(Math.abs(fixedStepUniform.zSpacing.z_step_ratio - (0.48 / 9)) < 1e-12);
+assert.equal(fixedStepUniform.zSpacing.k_ref, 10);
 """
         )
 

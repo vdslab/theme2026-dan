@@ -24,6 +24,7 @@ from experiments.visnotes_visibility import (
 from experiments.visnotes_z_driven_xy import (
     BoundedXYWorkspace,
     ZDrivenXYConfig,
+    _passes_guarded_monotonic_gate,
     extract_bounded_near_max_cliques,
     run_canopy_slide,
     run_clique_breaker,
@@ -336,9 +337,108 @@ class TestPhase1BZDrivenBoundedXY(unittest.TestCase):
         layout, report = solve_blind_xy_sep(data, cfg)
         self.assertTrue(report["verified"])
         self.assertEqual(report["method"], "blind_xy_sep")
+        self.assertIn("cpp", report["blind_backend"])
         self.assertEqual(report["adaptive"]["overlap_violation_count"], 0)
         self.assertTrue(report["mental_map"]["all_guards_passed"])
         self.assertLessEqual(report["mental_map"]["max_disp_norm"], cfg.tau + 1e-9)
+
+    def test_no_budget_cherry_picking_when_xy_rejected(self) -> None:
+        # With all XY operators disabled, tau>0 must produce the exact same result as tau=0
+        # even when z_budget_mid < z_budget_final.
+        data = _make_corner_clique_4()
+        cfg0 = ZDrivenXYConfig(tau=0.0, t_alt=2, z_budget_mid=50, z_budget_final=200, seed=0)
+        cfg1 = ZDrivenXYConfig(
+            tau=0.05,
+            t_alt=2,
+            z_budget_mid=50,
+            z_budget_final=200,
+            enable_clique_breaker=False,
+            enable_piercing_pushout=False,
+            enable_canopy_slide=False,
+            seed=0,
+        )
+        lay0, rep0 = solve_z_driven_bounded_xy(data, cfg0)
+        lay1, rep1 = solve_z_driven_bounded_xy(data, cfg1)
+        self.assertEqual(rep1["mental_map"]["max_disp_norm"], 0.0)
+        self.assertAlmostEqual(rep0["adaptive"]["mvar"], rep1["adaptive"]["mvar"], places=12)
+        self.assertAlmostEqual(rep0["adaptive"]["b_phys"], rep1["adaptive"]["b_phys"], places=12)
+        self.assertEqual(
+            [e["layer"] for e in lay0["hyperedges"]],
+            [e["layer"] for e in lay1["hyperedges"]],
+        )
+
+    def test_bidirectional_min_distance_guard_matches_audit(self) -> None:
+        # Node u has ref_dmin=0.3; v1 & v2 are coincident (ref_dmin=0.0).
+        # After u moves slightly, moving v1 right onto u must be rejected by min_distance.
+        data = {
+            "nodes": [
+                {"id": "u", "x": 5.0, "y": 5.0},
+                {"id": "v1", "x": 5.3, "y": 5.0},
+                {"id": "v2", "x": 5.3, "y": 5.0},
+                {"id": "p0", "x": 0.0, "y": 0.0},
+                {"id": "p1", "x": 10.0, "y": 0.0},
+                {"id": "p2", "x": 10.0, "y": 10.0},
+            ],
+            "hyperedges": [{"id": "f0", "nodes": ["p0", "p1", "p2"]}],
+        }
+        ws = BoundedXYWorkspace(data, ZDrivenXYConfig(tau=0.10))
+        ws.commit_move({0: np.array([4.9, 5.0])}, {})
+        ok, reason, _, _, _, _ = ws._validate_and_score_move({1: np.array([4.91, 5.0])})
+        self.assertFalse(ok)
+        self.assertEqual(reason, "min_distance")
+
+    def test_cumulative_paradox_guard_blocks_multi_round_mvar_drift(self) -> None:
+        cfg = ZDrivenXYConfig(eps_mvar=0.005, max_bphys_increase_ratio=0.05)
+        base = {"used_layer_count": 34, "mvar": 0.620, "sop50": 40, "b_phys": 360.0, "penetration_count": 0, "overlap_violation_count": 0}
+        r1 = {"used_layer_count": 32, "mvar": 0.616, "sop50": 40, "b_phys": 360.0, "penetration_count": 0, "overlap_violation_count": 0}
+        r2 = {"used_layer_count": 30, "mvar": 0.612, "sop50": 40, "b_phys": 360.0, "penetration_count": 0, "overlap_violation_count": 0}
+        ok1, _ = _passes_guarded_monotonic_gate(base, r1, cfg, baseline_vis=base)
+        ok2, reason2 = _passes_guarded_monotonic_gate(r1, r2, cfg, baseline_vis=base)
+        self.assertTrue(ok1)
+        self.assertFalse(ok2)
+        self.assertEqual(reason2, "layer_reduction_blocked_by_guard")
+
+    def test_mental_map_catches_moved_frozen_invalid_face_and_preserves_knn_order(self) -> None:
+        ref = _make_corner_clique_4()
+        ref["nodes"].extend([
+            {"id": "bw0", "x": 12.0, "y": 0.0},
+            {"id": "bw1", "x": 14.0, "y": 2.0},
+            {"id": "bw2", "x": 14.0, "y": 0.0},
+            {"id": "bw3", "x": 12.0, "y": 2.0},
+        ])
+        ref["hyperedges"].append({"id": "bw", "nodes": ["bw0", "bw1", "bw2", "bw3"]})
+        moved = copy.deepcopy(ref)
+        moved["nodes"][-1]["x"] += 0.2
+        mm = evaluate_mental_map(ref, moved, tau_limit=0.10)
+        self.assertEqual(mm["frozen_invalid_face_moved_count"], 1)
+        self.assertFalse(mm["all_guards_passed"])
+
+        # Coincident vertices k-NN preservation: moving unrelated far vertex must not alter k-NN of coincident cluster.
+        knn_ref = {
+            "nodes": [
+                {"id": "far0", "x": 100.0, "y": 0.0},
+                {"id": "far1", "x": 110.0, "y": 0.0},
+                {"id": "c0", "x": 0.0, "y": 0.0},
+                {"id": "c1", "x": 0.0, "y": 0.0},
+                {"id": "c2", "x": 0.0, "y": 0.0},
+            ],
+            "hyperedges": [],
+        }
+        knn_cur = copy.deepcopy(knn_ref)
+        knn_cur["nodes"][0]["x"] = 120.0  # swap order of far0 and far1 only
+        mm_knn = evaluate_mental_map(knn_ref, knn_cur, k_nn=2)
+        # For c0,c1,c2 (3 of 5 nodes), their exact 2-NN are the other two coincident points (unchanged = 1.0 each).
+        # For far0, far1, each has 2-NN among {far_other, one of c}; overall knn_preservation must be >= 0.8.
+        self.assertGreaterEqual(mm_knn["knn_preservation"], 0.8)
+
+    def test_incremental_overlap_cache_matches_uncached_energy(self) -> None:
+        data = _make_corner_clique_4()
+        ws = BoundedXYWorkspace(data, ZDrivenXYConfig(tau=0.06))
+        prop = {i: ws.cur_xy[i] + np.array([-0.25, -0.25]) for i in range(4)}
+        res_cold = ws._validate_and_score_move(prop, target_clq_pairs=((0, 1), (0, 2), (0, 3)))
+        res_warm = ws._validate_and_score_move(prop, target_clq_pairs=((0, 1), (0, 2), (0, 3)))
+        self.assertEqual(res_cold[0], res_warm[0])
+        self.assertAlmostEqual(res_cold[2], res_warm[2], places=12)
 
     def test_bounded_near_max_clique_extraction_respects_cap(self) -> None:
         data = _make_corner_clique_4()

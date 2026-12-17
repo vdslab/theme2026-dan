@@ -1109,6 +1109,7 @@ def evaluate_mental_map(
             "boundary_order_preserved": boundary_order_preserved,
             "valid_ref_face_count": 0,
             "initial_invalid_or_degenerate_face_count": 0,
+            "frozen_invalid_face_moved_count": 0,
             "self_intersection_count": 0,
             "orientation_flip_count": 0,
             "area_ratio_min": 1.0,
@@ -1157,12 +1158,9 @@ def evaluate_mental_map(
             cur_nbrs = cur_nbrs[:, None]
         overlaps_k = 0.0
         for i in range(n_nodes):
-            r_set = set(int(j) for j in ref_nbrs[i] if int(j) != i)
-            c_set = set(int(j) for j in cur_nbrs[i] if int(j) != i)
-            if len(r_set) > eff_k:
-                r_set = set(list(r_set)[:eff_k])
-            if len(c_set) > eff_k:
-                c_set = set(list(c_set)[:eff_k])
+            # Preserve cKDTree distance order before truncating to eff_k neighbors.
+            r_set = set([int(j) for j in ref_nbrs[i] if int(j) != i][:eff_k])
+            c_set = set([int(j) for j in cur_nbrs[i] if int(j) != i][:eff_k])
             overlaps_k += len(r_set & c_set) / float(eff_k)
         knn_pres = float(overlaps_k / n_nodes)
     else:
@@ -1189,6 +1187,7 @@ def evaluate_mental_map(
 
     valid_ref_faces = 0
     init_invalid_faces = 0
+    frozen_invalid_nodes: set[int] = set()
     self_inter_count = 0
     orient_flip_count = 0
     area_viol_count = 0
@@ -1214,6 +1213,7 @@ def evaluate_mental_map(
         r_ok, r_sarea, r_area, r_reg, r_hull = _polygon_shape_descriptors(r_pts)
         if not r_ok or r_area <= min_valid_area:
             init_invalid_faces += 1
+            frozen_invalid_nodes.update(idx_arr)
             continue
         valid_ref_faces += 1
         reg_before_list.append(r_reg)
@@ -1237,6 +1237,7 @@ def evaluate_mental_map(
         if h_inc > float(max_hull_deficit_increase) + 1e-9:
             hull_viol_count += 1
 
+    frozen_invalid_moved = sum(1 for v in frozen_invalid_nodes if disp_norm[v] > 1e-9)
     reg_before_mean = float(np.mean(reg_before_list)) if reg_before_list else 1.0
     reg_after_mean = float(np.mean(reg_after_list)) if reg_after_list else 1.0
     reg_mean_ok = reg_after_mean <= reg_before_mean * (1.0 + float(max_mean_reg_increase)) + 1e-9
@@ -1246,6 +1247,7 @@ def evaluate_mental_map(
         incidence_preserved
         and boundary_order_preserved
         and tau_ok
+        and frozen_invalid_moved == 0
         and self_inter_count == 0
         and orient_flip_count == 0
         and area_viol_count == 0
@@ -1268,6 +1270,7 @@ def evaluate_mental_map(
         "boundary_order_preserved": boundary_order_preserved,
         "valid_ref_face_count": int(valid_ref_faces),
         "initial_invalid_or_degenerate_face_count": int(init_invalid_faces),
+        "frozen_invalid_face_moved_count": int(frozen_invalid_moved),
         "self_intersection_count": int(self_inter_count),
         "orientation_flip_count": int(orient_flip_count),
         "area_ratio_min": float(min(area_ratios)) if area_ratios else 1.0,
