@@ -370,11 +370,19 @@ function parseZSpacing(rawZSpacing, layerHeights) {
             ? arr.slice()
             : null
     );
+    const zStepRatio = (typeof rawZSpacing.z_step_ratio === "number" && Number.isFinite(rawZSpacing.z_step_ratio) && rawZSpacing.z_step_ratio > 0)
+        ? rawZSpacing.z_step_ratio
+        : null;
+    const kRef = (Number.isInteger(rawZSpacing.k_ref) && rawZSpacing.k_ref >= 1)
+        ? rawZSpacing.k_ref
+        : null;
     return {
         mode: typeof rawZSpacing.mode === "string" ? rawZSpacing.mode : (layerHeights ? "adaptive" : "uniform"),
         delta_h: finiteArray(rawZSpacing.delta_h),
         congestion: finiteArray(rawZSpacing.congestion),
         pillars: finiteArray(rawZSpacing.pillars),
+        z_step_ratio: zStepRatio,
+        k_ref: kRef,
     };
 }
 
@@ -2659,7 +2667,12 @@ async function launch() {
     function state() {
         const framing = framingMode === "core" ? "core" : "full";
         const coreFactor = framing === "core" ? (bounds.core?.scale ?? 1) : 1;
-        const baseStep = bounds.height > 0 ? adaptiveLayerStep(bounds.height) : LAYER_STEP;
+        const refZSteps = activeViews()
+            .map((v) => v.data?.zSpacing?.z_step_ratio)
+            .filter((s) => typeof s === "number" && Number.isFinite(s) && s > 0);
+        const baseStep = refZSteps.length > 0
+            ? Math.min(...refZSteps)
+            : (bounds.height > 0 ? adaptiveLayerStep(bounds.height) : LAYER_STEP);
         return {
             selected,
             low: UI.low.valueAsNumber || 0,

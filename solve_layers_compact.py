@@ -59,6 +59,7 @@ PROJ_AREA_EPS = 1e-12
 PROJ_ELEVATION = 35.0
 PROJ_AZIMUTH_SINGLE = 45.0
 PROJ_AZIMUTHS_2AXIS = (45.0, 135.0)
+DEFAULT_Z_STEP_RATIO = 0.01
 MOVE_RETRY_LIMIT = 4
 
 
@@ -207,6 +208,7 @@ class Config:
     canopy_mu: float = 0.5
     canopy_eta: float = 0.0
     canopy_kappa_min: float = DEFAULT_CANOPY_KAPPA_MIN
+    z_step_ratio: float = DEFAULT_Z_STEP_RATIO
     guided_prob: float = 0.0
     guided_canopy_flip: bool = True
     guided_hub_squeeze: bool = True
@@ -233,6 +235,8 @@ class Config:
             raise ValueError("Coefficients and the time budget must be finite and nonnegative.")
         if not math.isfinite(self.canopy_kappa_min) or not 0.0 <= self.canopy_kappa_min <= 1.0:
             raise ValueError("canopy_kappa_min must be in [0, 1].")
+        if not math.isfinite(self.z_step_ratio) or self.z_step_ratio <= 0.0:
+            raise ValueError("z_step_ratio must be finite and strictly positive.")
         if not math.isfinite(self.guided_prob) or not 0.0 <= self.guided_prob <= 1.0:
             raise ValueError("guided_prob must be in [0, 1].")
         if (
@@ -504,14 +508,22 @@ def _extract_normalized_faces(data):
     return faces
 
 
-def _oblique_table_for_azimuth(faces, weights, cap: int, azimuth: float, compute_fn=None):
+def _oblique_table_for_azimuth(
+    faces,
+    weights,
+    cap: int,
+    azimuth: float,
+    compute_fn=None,
+    *,
+    z_step_ratio: float = DEFAULT_Z_STEP_RATIO,
+):
     """Extract non-sharing candidate pairs via STRtree and compute 35-deg overlap table."""
     n_faces = len(faces)
     if n_faces < 2 or cap < 1:
         empty = np.empty(0, dtype=np.int64)
         return empty, empty, np.zeros((0, max(1, 2 * cap - 1)), dtype=np.int32)
     yaw, pitch = math.radians(azimuth), math.radians(PROJ_ELEVATION)
-    z_step_norm = math.cos(pitch) / 100.0
+    z_step_norm = math.cos(pitch) * float(z_step_ratio)
     a, b = -math.sin(yaw), math.cos(yaw)
     d, e = -math.cos(yaw) * math.sin(pitch), -math.sin(yaw) * math.sin(pitch)
     base_polys = [affine_transform(poly, [a, b, d, e, 0.0, 0.0]) for _, poly in faces]
@@ -593,12 +605,21 @@ def _oblique_table_for_azimuth(faces, weights, cap: int, azimuth: float, compute
     return face_eids[cand_l], face_eids[cand_r], out
 
 
-def build_projection_tables(problem: Problem, cap: int, proj_mode: str, native_library: Path | None = None):
+def build_projection_tables(
+    problem: Problem,
+    cap: int,
+    proj_mode: str,
+    native_library: Path | None = None,
+    *,
+    z_step_ratio: float = DEFAULT_Z_STEP_RATIO,
+):
     """Precompute projection conflict table using 2-axis 180-deg folding and STRtree."""
     faces = _extract_normalized_faces(problem.data)
     compute_fn = _load_compute_oblique_table(native_library)
     if proj_mode == "single":
-        ea, eb, tbl = _oblique_table_for_azimuth(faces, problem.weights, cap, PROJ_AZIMUTH_SINGLE, compute_fn)
+        ea, eb, tbl = _oblique_table_for_azimuth(
+            faces, problem.weights, cap, PROJ_AZIMUTH_SINGLE, compute_fn, z_step_ratio=z_step_ratio,
+        )
         keep = tbl.any(axis=1)
         return (
             np.ascontiguousarray(ea[keep], dtype=np.int64),
@@ -609,8 +630,12 @@ def build_projection_tables(problem: Problem, cap: int, proj_mode: str, native_l
     if proj_mode == "4dir":
         # 180-deg reflection symmetry: t(225)[dz] == t(45)[-dz], t(315)[dz] == t(135)[-dz].
         # Folded counts4[:, d] = t45[:, +d] + t45[:, -d] + t135[:, +d] + t135[:, -d] for d in [0, cap-1].
-        a45, b45, t45 = _oblique_table_for_azimuth(faces, problem.weights, cap, PROJ_AZIMUTHS_2AXIS[0], compute_fn)
-        a135, b135, t135 = _oblique_table_for_azimuth(faces, problem.weights, cap, PROJ_AZIMUTHS_2AXIS[1], compute_fn)
+        a45, b45, t45 = _oblique_table_for_azimuth(
+            faces, problem.weights, cap, PROJ_AZIMUTHS_2AXIS[0], compute_fn, z_step_ratio=z_step_ratio,
+        )
+        a135, b135, t135 = _oblique_table_for_azimuth(
+            faces, problem.weights, cap, PROJ_AZIMUTHS_2AXIS[1], compute_fn, z_step_ratio=z_step_ratio,
+        )
         mid = cap - 1
         f45 = t45[:, mid:] + t45[:, mid::-1]
         f135 = t135[:, mid:] + t135[:, mid::-1]
@@ -720,6 +745,7 @@ def build_canopy_tables(
     *,
     mu: float = 0.5,
     kappa_min: float = DEFAULT_CANOPY_KAPPA_MIN,
+    z_step_ratio: float = DEFAULT_Z_STEP_RATIO,
     native_library: Path | None = None,
 ):
     """Build 2-axis 180-deg folded asymmetric canopy coverage table bar_I_ij[d].
@@ -730,7 +756,7 @@ def build_canopy_tables(
     faces = _extract_normalized_faces(problem.data)
     pitch = math.radians(PROJ_ELEVATION)
     sin_pitch = math.sin(pitch)
-    z_step_norm = math.cos(pitch) / 100.0
+    z_step_norm = math.cos(pitch) * float(z_step_ratio)
     norm_areas = np.zeros(problem.n, dtype=np.float64)
     for eid, poly in faces:
         norm_areas[eid] = float(poly.area)
@@ -930,6 +956,7 @@ class Objective:
         self.canopy_mu = float(config.canopy_mu)
         self.canopy_eta = float(config.canopy_eta)
         self.canopy_kappa_min = float(config.canopy_kappa_min)
+        self.z_step_ratio = float(config.z_step_ratio)
         self._native_library = native_library
         node_indices = {node["id"]: i for i, node in enumerate(problem.data["nodes"])}
         incident = [[] for _ in node_indices]
@@ -1071,7 +1098,11 @@ class Objective:
     def _init_projection_tables(self, cap: int) -> None:
         self.proj_cap = cap
         self.proj_a, self.proj_b, self.proj_table, self.proj_offset = build_projection_tables(
-            self.problem, cap, self.proj_mode, self._native_library,
+            self.problem,
+            cap,
+            self.proj_mode,
+            self._native_library,
+            z_step_ratio=getattr(self, "z_step_ratio", DEFAULT_Z_STEP_RATIO),
         )
         self.proj_rows = np.arange(len(self.proj_a), dtype=np.int64)
         n = self.problem.n
@@ -1167,6 +1198,7 @@ class Objective:
         ) = build_canopy_tables(
             self.problem, cap,
             mu=self.canopy_mu, kappa_min=self.canopy_kappa_min,
+            z_step_ratio=getattr(self, "z_step_ratio", DEFAULT_Z_STEP_RATIO),
             native_library=self._native_library,
         )
         self.canopy_rows = np.arange(len(self.canopy_a), dtype=np.int64)
@@ -3262,6 +3294,8 @@ def parse_args(argv=None):
                         help="Quadratic severity coefficient eta in psi(rho) = rho + eta * rho^2.")
     parser.add_argument("--canopy-kappa-min", type=float, default=defaults.canopy_kappa_min,
                         help="Pruning threshold for sharing-pair umbrella factor max(kappa) (default 0.05).")
+    parser.add_argument("--z-step-ratio", type=float, default=defaults.z_step_ratio,
+                        help="Fixed-step elevation ratio delta_vis for oblique projection and canopy tables.")
     parser.add_argument("--guided-sa", action="store_true",
                         help="Enable Visual-Defect-Driven Guided SA with default p_def=0.50.")
     parser.add_argument("--guided-prob", "--p-def", dest="guided_prob", type=float, default=None,
