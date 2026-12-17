@@ -726,17 +726,27 @@ def render_fig3_highlayer_compression(res_dir: Path, fig_dir: Path, color_mode: 
     fig, axes = plt.subplots(2, 4, figsize=(17.0, 9.6), dpi=180)
 
     specs = [
-        ("marseille_fixed", "Marseilles '13 (|C_W0|=83.9%)", "proposed_z_xy_tau008"),
-        ("dblp_tpami_2020", "DBLP-TPAMI '13–'20 (|C_W0|=94.0%)", "proposed_z_xy_tau008"),
+        ("marseille_fixed", "Marseilles '13 (|C_W0|=83.9%)"),
+        ("dblp_tpami_2020", "DBLP-TPAMI '13–'20 (|C_W0|=94.0%)"),
     ]
-    for row_i, (ds_key, ds_title, best_tag) in enumerate(specs):
+    for row_i, (ds_key, ds_title) in enumerate(specs):
         raw = load_json(ROOT / "experiments" / "visnotes_revision_01" / "data" / f"{ds_key}.json")
         fix_lay = load_json(res_dir / "cases" / ds_key / "proposed_fixed_xy" / "layout.json")
         fix_met = load_json(res_dir / "cases" / ds_key / "proposed_fixed_xy" / "metrics.json")
         bld_lay = load_json(res_dir / "cases" / ds_key / "blind_xy_sep" / "layout.json")
         bld_met = load_json(res_dir / "cases" / ds_key / "blind_xy_sep" / "metrics.json")
-        if not (res_dir / "cases" / ds_key / best_tag / "layout.json").is_file():
-            best_tag = "proposed_z_xy_tau005"
+        # Select best compressed verified Z-BoundedXY case (lowest K, tie-break by highest MVAR).
+        cand_tags = [
+            t for t in ("proposed_z_xy_tau002", "proposed_z_xy_tau005", "proposed_z_xy_tau008")
+            if (res_dir / "cases" / ds_key / t / "metrics.json").is_file()
+        ]
+        best_tag = min(
+            cand_tags,
+            key=lambda t: (
+                int(load_json(res_dir / "cases" / ds_key / t / "metrics.json")["adaptive"]["used_layer_count"]),
+                -float(load_json(res_dir / "cases" / ds_key / t / "metrics.json")["adaptive"]["mvar"]),
+            ),
+        )
         zxy_lay = load_json(res_dir / "cases" / ds_key / best_tag / "layout.json")
         zxy_met = load_json(res_dir / "cases" / ds_key / best_tag / "metrics.json")
 
