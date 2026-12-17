@@ -221,7 +221,6 @@ class TestViewerAdaptiveZ(unittest.TestCase):
     def test_existing_features_preserved(self) -> None:
         for marker in (
             "computeOneHopEdges",
-            "OKABE_ITO",
             "compareIncidentEdges",
             "makePierceRingGeometry",
             "piercedEntries",
@@ -242,6 +241,25 @@ class TestViewerAdaptiveZ(unittest.TestCase):
             "pane-b",
         ):
             self.assertIn(html_id, self.inspector.id_set, f"Existing HTML control missing: {html_id}")
+
+    def test_uniform_blue_polygon_palette_no_multicolor(self) -> None:
+        # Multi-color Okabe-Ito palette and rainbow gradient legend must be removed.
+        for forbidden in ("OKABE_ITO", "Okabe-Ito", "linear-gradient"):
+            self.assertNotIn(forbidden, self.html_text, f"Multi-color artifact '{forbidden}' found in viewer_visnotes.html")
+            self.assertNotIn(forbidden, self.js_text, f"Multi-color artifact '{forbidden}' found in viewer_visnotes.js")
+
+        # Legend copy in HTML and JS I18N (ja/en) must reflect uniform blue polygons.
+        self.assertIn("ポリゴン面（統一青）", self.html_text)
+        self.assertIn("Focus 辺（統一青・濃青輪郭）", self.html_text)
+        self.assertIn("Context 辺（淡青）", self.html_text)
+        self.assertIn("Polygon faces (uniform blue)", self.js_text)
+        self.assertIn("Focus edges (uniform blue)", self.js_text)
+        self.assertIn("Context edges (pale blue)", self.js_text)
+
+        # Theme definitions must specify single-blue polygon tokens and no multi-color palette array.
+        for token in ("polygonFill:", "polygonOutline:", "focusFill:", "focusOutline:", "contextFill:", "context:"):
+            self.assertIn(token, self.js_text, f"Uniform blue theme token missing: {token}")
+        self.assertNotIn("palette:", self.js_text, "Legacy multi-color palette array should be removed from THEMES")
 
     def test_adaptive_z_symbols_and_z_axis_tracking(self) -> None:
         for symbol in (
@@ -442,6 +460,318 @@ assert.ok(Math.abs(shifted.layerHeights[3] - 3.6) < 1e-12);
             proc.returncode,
             0,
             f"Node runtime Adaptive Z harness failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
+        )
+
+    def test_runtime_uniform_blue_polygons_via_node(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed on PATH")
+
+        stripped_js = re.sub(
+            r"launch\(\)\.catch\([\s\S]*?\);\s*$",
+            "",
+            self.js_text,
+        )
+        self.assertNotEqual(stripped_js, self.js_text, "Failed to strip launch() bootstrap for Node harness")
+
+        harness = (
+            'import assert from "node:assert/strict";\n'
+            "globalThis.document = { getElementById: () => null };\n"
+            + stripped_js
+            + """
+
+function assertPureBlueHex(hex, label) {
+    assert.match(hex, /^#[0-9a-f]{6}$/i, `${label} must be a 6-digit hex color, got ${hex}`);
+    const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
+    const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
+    const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
+    assert.ok(b > g && b > r, `${label} (${hex}) must be blue-dominant (B > G and B > R)`);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    assert.ok(d > 0.05, `${label} (${hex}) must have chromatic blue saturation`);
+    let hue = 0;
+    if (max === b) hue = ((r - g) / d + 4) * 60;
+    else if (max === g) hue = ((b - r) / d + 2) * 60;
+    else hue = (((g - b) / d) % 6) * 60;
+    if (hue < 0) hue += 360;
+    assert.ok(hue >= 200 && hue <= 235, `${label} (${hex}) hue ${hue.toFixed(1)} deg outside single-hue blue [200, 235]`);
+}
+
+// 1. Every polygon-related theme color across light & dark themes must be strictly single-hue blue.
+const polygonThemeKeys = [
+    "polygonFill",
+    "polygonOutline",
+    "focusFill",
+    "focusOutline",
+    "contextFill",
+    "context",
+    "pierceEdge",
+    "cueFootprint",
+    "overviewContext",
+    "overviewIdle",
+];
+for (const themeName of ["light", "dark"]) {
+    const theme = THEMES[themeName];
+    assert.equal("palette" in theme, false, `${themeName} theme must not expose a multi-color palette`);
+    for (const key of polygonThemeKeys) {
+        assertPureBlueHex(theme[key], `THEMES.${themeName}.${key}`);
+    }
+}
+
+// 2. Runtime View.rebuild() + View.prepare() check with mock THREE across idle, Focus, Context, Pierced, Ghost.
+class MockColor {
+    constructor(v = 0xffffff) { this.set(v); }
+    set(v) {
+        if (v instanceof MockColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; }
+        let n = 0xffffff;
+        if (typeof v === "string" && v.startsWith("#")) n = Number.parseInt(v.slice(1), 16);
+        else if (typeof v === "number") n = v;
+        this.r = ((n >> 16) & 255) / 255;
+        this.g = ((n >> 8) & 255) / 255;
+        this.b = (n & 255) / 255;
+        return this;
+    }
+    clone() { return new MockColor(this); }
+    copy(o) { this.r = o.r; this.g = o.g; this.b = o.b; return this; }
+    getHexString() {
+        const toByte = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0");
+        return "#" + toByte(this.r) + toByte(this.g) + toByte(this.b);
+    }
+}
+class MockVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
+class MockVec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    equals(o) { return this.x === o.x && this.y === o.y && this.z === o.z; }
+}
+class MockAttr {
+    constructor(arr, itemSize) { this.array = arr; this.itemSize = itemSize; this.needsUpdate = false; }
+    setXYZ(i, x, y, z) { this.array[i * 3] = x; this.array[i * 3 + 1] = y; this.array[i * 3 + 2] = z; }
+}
+class MockGeometry {
+    constructor() { this.attrs = new Map(); this.userData = {}; }
+    setFromPoints(pts) { this.points = pts; return this; }
+    setAttribute(name, attr) { this.attrs.set(name, attr); return this; }
+    getAttribute(name) { return this.attrs.get(name); }
+    setIndex(idx) { this.index = idx; return this; }
+    computeVertexNormals() {}
+    dispose() {}
+}
+class MockMaterial {
+    constructor(opts = {}) {
+        this.color = new MockColor(opts.color ?? 0xffffff);
+        this.emissive = opts.emissive !== undefined ? new MockColor(opts.emissive) : null;
+        this.opacity = opts.opacity ?? 1;
+        this.transparent = opts.transparent ?? false;
+        this.depthWrite = opts.depthWrite ?? true;
+    }
+    dispose() {}
+}
+class MockObject {
+    constructor(geometry = null, material = null) {
+        this.geometry = geometry;
+        this.material = material;
+        this.position = new MockVec3();
+        this.scale = new MockVec3(1, 1, 1);
+        this.visible = true;
+        this.userData = {};
+    }
+    computeLineDistances() {}
+}
+class MockGroup extends MockObject {
+    constructor() { super(); this.children = []; }
+    add(...objs) { this.children.push(...objs); }
+    clear() { this.children = []; }
+    traverse(fn) {
+        fn(this);
+        for (const child of this.children) {
+            if (typeof child.traverse === "function") child.traverse(fn);
+            else fn(child);
+        }
+    }
+}
+const MockTHREE = {
+    Color: MockColor,
+    Vector2: MockVec2,
+    Vector3: MockVec3,
+    Float32BufferAttribute: MockAttr,
+    BufferGeometry: MockGeometry,
+    RingGeometry: MockGeometry,
+    MeshBasicMaterial: MockMaterial,
+    MeshStandardMaterial: MockMaterial,
+    LineBasicMaterial: MockMaterial,
+    LineDashedMaterial: MockMaterial,
+    PointsMaterial: MockMaterial,
+    Mesh: MockObject,
+    Line: MockObject,
+    LineLoop: MockObject,
+    Points: MockObject,
+    Group: MockGroup,
+    DoubleSide: 2,
+    BackSide: 1,
+    ShapeUtils: {
+        area(pts) {
+            let sum = 0;
+            for (let i = 0; i < pts.length; i++) {
+                const a = pts[i];
+                const b = pts[(i + 1) % pts.length];
+                sum += a.x * b.y - b.x * a.y;
+            }
+            return sum / 2;
+        },
+        triangulateShape(pts) {
+            const tris = [];
+            for (let i = 1; i < pts.length - 1; i++) tris.push([0, i, i + 1]);
+            return tris;
+        },
+    },
+};
+
+// Include JSON-attached multi-color hints & varied cardinalities to verify they never leak into polygon colors.
+const payload = {
+    nodes: [
+        { id: 0, x: 0.5, y: 0.5, label: "hub" },
+        { id: 1, x: 0.0, y: 0.0, label: "v1" },
+        { id: 2, x: 1.0, y: 0.0, label: "v2" },
+        { id: 3, x: 1.0, y: 1.0, label: "v3" },
+        { id: 4, x: 0.0, y: 1.0, label: "v4" },
+        { id: 5, x: 1.6, y: 0.5, label: "v5" },
+    ],
+    hyperedges: [
+        { id: 0, nodes: [0, 1, 2], layer: 0, color: "#ff0000" },
+        { id: 1, nodes: [1, 2, 3, 4], layer: 1, color: "#ff8800" },     // pierced by hub pillar (0->2)
+        { id: 2, nodes: [0, 2, 3], layer: 2, color: "#00aa44" },
+        { id: 3, nodes: [2, 3, 5], layer: 2, color: "#9900cc" },        // context edge
+        { id: 4, nodes: [0, 3, 4], layer: 3, color: "#eedd00" },        // focus edge (also tested as ghost)
+    ],
+    layer_heights: [0, 0.7, 2.1, 3.0],
+};
+
+const parsed = dataset(payload);
+const bnd = boundsOf([parsed]);
+
+for (const themeName of ["light", "dark"]) {
+    const theme = THEMES[themeName];
+    const view = Object.create(View.prototype);
+    view.THREE = MockTHREE;
+    view.slot = "a";
+    view.styleMode = "fill";
+    view.objects = new MockGroup();
+    view.focusGroup = new MockGroup();
+    view.highlight = new MockGroup();
+    view.cues = new MockGroup();
+    view.lights = {};
+    view.renderer = { setClearColor() {} };
+    view.camera = { zoom: 1 };
+    view.element = { hidden: false, querySelector: () => ({ textContent: "", hidden: false }) };
+    view.zSpacingModeOverride = null;
+    view.data = parsed;
+    view.rebuild(bnd, themeName, false);
+
+    // A. Idle (no vertex selected): ALL polygons share the exact same uniform blue fill & outline.
+    view.prepare({
+        selected: null,
+        low: 0,
+        high: 3,
+        step: 0.1,
+        expand: 1.0,
+        theme: themeName,
+        lang: "ja",
+        framing: "full",
+        xray: false,
+        cues: false,
+        opaque: false,
+        fillet: false,
+        hubPillars: false,
+        anonymize: false,
+        pierce: true,
+        zghost: false,
+        zSpacingMode: "adaptive",
+    });
+
+    const idleFills = new Set();
+    const idleOutlines = new Set();
+    for (const entry of view.entries) {
+        for (const obj of entry.objects) {
+            const hex = obj.material.color.getHexString();
+            assertPureBlueHex(hex, `idle ${themeName} edge=${entry.edge.id} part=${obj.userData.facePart}`);
+            if (obj.userData.facePart === "fill") idleFills.add(hex);
+            if (obj.userData.facePart === "boundary") idleOutlines.add(hex);
+        }
+    }
+    assert.deepEqual(Array.from(idleFills), [theme.polygonFill.toLowerCase()]);
+    assert.deepEqual(Array.from(idleOutlines), [theme.polygonOutline.toLowerCase()]);
+
+    // B. Focus + Context + Pierced + Ghost (vertex 0 selected, Z-slice [0, 2] with zghost=true).
+    const hubKey = parsed.nodes.get(0).key;
+    view.prepare({
+        selected: hubKey,
+        low: 0,
+        high: 2,
+        step: 0.1,
+        expand: 1.0,
+        theme: themeName,
+        lang: "ja",
+        framing: "full",
+        xray: false,
+        cues: false,
+        opaque: false,
+        fillet: false,
+        hubPillars: false,
+        anonymize: false,
+        pierce: true,
+        zghost: true,
+        zSpacingMode: "adaptive",
+    });
+
+    const focusFills = new Set();
+    const focusOutlines = new Set();
+    const contextFills = new Set();
+    const contextOutlines = new Set();
+    const piercedFills = new Set();
+    const piercedOutlines = new Set();
+    for (const entry of view.entries) {
+        const eid = entry.edge.id;
+        for (const obj of entry.objects) {
+            const hex = obj.material.color.getHexString();
+            assertPureBlueHex(hex, `selected ${themeName} edge=${eid} part=${obj.userData.facePart}`);
+            if (obj.userData.isFocus) {
+                if (obj.userData.facePart === "fill") focusFills.add(hex);
+                if (obj.userData.facePart === "boundary") focusOutlines.add(hex);
+            } else if (eid === 1) {
+                if (obj.userData.facePart === "fill") piercedFills.add(hex);
+                if (obj.userData.facePart === "boundary") piercedOutlines.add(hex);
+            } else {
+                if (obj.userData.facePart === "fill") contextFills.add(hex);
+                if (obj.userData.facePart === "boundary") contextOutlines.add(hex);
+            }
+        }
+    }
+    assert.deepEqual(Array.from(focusFills), [theme.focusFill.toLowerCase()]);
+    assert.deepEqual(Array.from(focusOutlines), [theme.focusOutline.toLowerCase()]);
+    assert.deepEqual(Array.from(contextFills), [theme.contextFill.toLowerCase()]);
+    assert.deepEqual(Array.from(contextOutlines), [theme.context.toLowerCase()]);
+    assert.deepEqual(Array.from(piercedFills), [theme.contextFill.toLowerCase()]);
+    assert.deepEqual(Array.from(piercedOutlines), [theme.pierceEdge.toLowerCase()]);
+    // Non-polygon annotations (pillar & pierce warning ring) remain active.
+    assert.ok(view.pillarSegments.length > 0, "Selected vertex pillar must remain active");
+    assert.equal(view.pierceRingMeshes.length, 2, "Pierce warning ring annotation must remain active");
+}
+"""
+        )
+
+        proc = subprocess.run(
+            [node, "--input-type=module"],
+            input=harness,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Node runtime uniform-blue polygon test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
         )
 
 

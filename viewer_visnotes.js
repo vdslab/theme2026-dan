@@ -87,10 +87,10 @@ const I18N = {
         stageAria: (slot) => "配置 " + slot + " の層配置図",
         xyMap: "XY マップ",
         xyMapAria: (slot) => "配置 " + slot + " の XY マップ",
-        legendDegreeTitle: "所属頂点数（未選択時）",
-        legendDegreeScale: "少 → 多",
-        legendFocus: "Focus 辺（Okabe-Ito）",
-        legendCtx: "Context 辺",
+        legendDegreeTitle: "ポリゴン面（統一青）",
+        legendDegreeScale: "青色一色・濃青輪郭",
+        legendFocus: "Focus 辺（統一青・濃青輪郭）",
+        legendCtx: "Context 辺（淡青）",
         legendSocket: "接地ソケット",
         legendPierce: "貫通警告リング",
         anonymizedDataset: (slot) => "匿名化データ " + slot,
@@ -182,10 +182,10 @@ const I18N = {
         stageAria: (slot) => "Layout " + slot + " layered 3D view",
         xyMap: "XY Map",
         xyMapAria: (slot) => "Layout " + slot + " XY map",
-        legendDegreeTitle: "Edge cardinality (idle)",
-        legendDegreeScale: "Low → High",
-        legendFocus: "Focus edges (Okabe-Ito)",
-        legendCtx: "Context edges",
+        legendDegreeTitle: "Polygon faces (uniform blue)",
+        legendDegreeScale: "Single-hue blue · dark blue outline",
+        legendFocus: "Focus edges (uniform blue)",
+        legendCtx: "Context edges (pale blue)",
         legendSocket: "Contact socket",
         legendPierce: "Pierce warning ring",
         anonymizedDataset: (slot) => "Anonymized " + slot,
@@ -228,17 +228,15 @@ const FORMATTERS = {
 function t() { return I18N[currentLang] ?? I18N.ja; }
 function fmt(n) { return (FORMATTERS[currentLang] ?? FORMATTERS.ja).format(n); }
 
-const OKABE_ITO = [
-    "#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#6A3D9A",
-    "#B2182B", "#1B9E77", "#7570B3", "#A6761D", "#33A02C",
-];
-
 const THEMES = {
     light: {
         clear: "#f8fafc",
-        palette: ["#64748b", "#2563eb", "#0284c7", "#0d9488", "#4f46e5"],
-        context: "#94a3b8",
-        contextFill: "#cbd5e1",
+        polygonFill: "#3b82f6",
+        polygonOutline: "#1d4ed8",
+        focusFill: "#2563eb",
+        focusOutline: "#1e3a8a",
+        context: "#60a5fa",
+        contextFill: "#bfdbfe",
         pillar: "#be123c",
         pillarSub: "#64748b",
         hubPillar: "#be123c",
@@ -254,18 +252,18 @@ const THEMES = {
         cueFrameFocus: "#94a3b8",
         cueAxis: "#64748b",
         cueText: "#334155",
-        cueFootprint: "#94a3b8",
+        cueFootprint: "#60a5fa",
         cueDrop: "#be123c",
         overviewFocus: "#be123c",
-        overviewContext: "#cbd5e1",
-        overviewIdle: "#94a3b8",
+        overviewContext: "#93c5fd",
+        overviewIdle: "#3b82f6",
         overviewPoint: "#475569",
         overviewRay: "#0284c7",
         mentalHint: "#0284c7",
         pierceCore: "#ffffff",
         pierceInner: "#f59e0b",
         pierceOuter: "#dc2626",
-        pierceEdge: "#d97706",
+        pierceEdge: "#1e40af",
         hemiSky: 0xffffff,
         hemiGround: 0xe2e8f0,
         hemiIntensity: 1.05,
@@ -276,9 +274,12 @@ const THEMES = {
     },
     dark: {
         clear: "#0b1120",
-        palette: ["#60a5fa", "#38bdf8", "#2dd4bf", "#818cf8", "#c084fc"],
-        context: "#64748b",
-        contextFill: "#334155",
+        polygonFill: "#3b82f6",
+        polygonOutline: "#93c5fd",
+        focusFill: "#3b82f6",
+        focusOutline: "#dbeafe",
+        context: "#60a5fa",
+        contextFill: "#1e3a8a",
         pillar: "#fde047",
         pillarSub: "#94a3b8",
         hubPillar: "#fde047",
@@ -294,18 +295,18 @@ const THEMES = {
         cueFrameFocus: "#64748b",
         cueAxis: "#64748b",
         cueText: "#cbd5e1",
-        cueFootprint: "#475569",
+        cueFootprint: "#60a5fa",
         cueDrop: "#fde047",
         overviewFocus: "#fde047",
-        overviewContext: "#334155",
-        overviewIdle: "#64748b",
+        overviewContext: "#1e3a8a",
+        overviewIdle: "#60a5fa",
         overviewPoint: "#94a3b8",
         overviewRay: "#38bdf8",
         mentalHint: "#38bdf8",
         pierceCore: "#0b1120",
         pierceInner: "#fbbf24",
         pierceOuter: "#f87171",
-        pierceEdge: "#fbbf24",
+        pierceEdge: "#93c5fd",
         hemiSky: 0xe2e8f0,
         hemiGround: 0x1e293b,
         hemiIntensity: 0.85,
@@ -1096,7 +1097,7 @@ function makeTextSprite(THREE, text, colorHex, opts = {}) {
     return sprite;
 }
 
-function baseGlyphs(THREE, edge, xy, color, useFillet = false) {
+function baseGlyphs(THREE, edge, xy, fillColor, outlineColor = fillColor, useFillet = false) {
     const sourcePoints = edge.renderCoords && edge.members.length > 2
         ? edge.renderCoords.map((pt) => new THREE.Vector3(...xy(pt), 0))
         : edge.boundary.map((node) => new THREE.Vector3(...xy(node), 0));
@@ -1104,7 +1105,7 @@ function baseGlyphs(THREE, edge, xy, color, useFillet = false) {
         return { objects: [], outlineOnly: false, ring: [], rawRing: [], kind: "empty" };
     }
     if (sourcePoints.length === 1 || (sourcePoints.length === 2 && sourcePoints[0].equals(sourcePoints[1]))) {
-        const marker = makeMesh(THREE, new THREE.RingGeometry(0.0018, 0.0044, 20), color, 0.88, false, "face_outline");
+        const marker = makeMesh(THREE, new THREE.RingGeometry(0.0018, 0.0044, 20), outlineColor, 0.88, false, "face_outline");
         marker.position.x = sourcePoints[0].x;
         marker.position.y = sourcePoints[0].y;
         marker.userData.facePart = "glyph";
@@ -1113,7 +1114,7 @@ function baseGlyphs(THREE, edge, xy, color, useFillet = false) {
     if (sourcePoints.length === 2) {
         const [a, b] = sourcePoints;
         const mat = makeStandardMaterial(THREE, {
-            color,
+            color: outlineColor,
             roughness: 0.58,
             metalness: 0.04,
             transparent: true,
@@ -1130,9 +1131,9 @@ function baseGlyphs(THREE, edge, xy, color, useFillet = false) {
     const ring = useFillet ? buildFilletedRing(THREE, rawRing, FILLET_RATIO, 3) : rawRing;
     const outlineGeom = makePolygonRibbonGeometry(THREE, ring, 0.00105, 0);
     const outlineMat = new THREE.MeshBasicMaterial({
-        color,
+        color: outlineColor,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.86,
         side: THREE.DoubleSide,
         depthWrite: false,
     });
@@ -1143,20 +1144,21 @@ function baseGlyphs(THREE, edge, xy, color, useFillet = false) {
     const polygon = ring.map(({ x, y }) => new THREE.Vector2(x, y));
     if (ring.length >= 3 && THREE.ShapeUtils.area(polygon) !== 0 && simpleRing(ring)) {
         const fillGeom = makeFlatFaceGeometry(THREE, ring);
-        const fill = makeMesh(THREE, fillGeom, color, 0.16, false, "face_fill");
+        const fill = makeMesh(THREE, fillGeom, fillColor, 0.16, false, "face_fill");
         fill.userData.facePart = "fill";
         return { objects: [fill, outline], outlineOnly: false, ring, rawRing, kind: "polygon" };
     }
     return { objects: [outline], outlineOnly: true, ring, rawRing, kind: "outline" };
 }
 
-function buildFocusGlyphs(THREE, entry, color, opaqueSlab, outlineMode, zghostBand = false) {
+function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, outlineMode, zghostBand = false) {
     const { kind, ring } = entry;
     if (kind === "empty" || !ring.length) return [];
+    const edgeOutline = outlineColor ?? fillColor;
     if (kind === "unary") {
         const mat = makeStandardMaterial(THREE, {
-            color,
-            emissive: color,
+            color: edgeOutline,
+            emissive: fillColor,
             emissiveIntensity: 0.22,
             roughness: 0.45,
             metalness: 0.05,
@@ -1176,8 +1178,8 @@ function buildFocusGlyphs(THREE, entry, color, opaqueSlab, outlineMode, zghostBa
     if (kind === "binary") {
         const [a, b] = ring;
         const mat = makeStandardMaterial(THREE, {
-            color,
-            emissive: color,
+            color: edgeOutline,
+            emissive: fillColor,
             emissiveIntensity: 0.14,
             roughness: 0.56,
             metalness: 0.05,
@@ -1197,8 +1199,8 @@ function buildFocusGlyphs(THREE, entry, color, opaqueSlab, outlineMode, zghostBa
     if (kind === "polygon") {
         const slabGeom = makeExtrudedSlabGeometry(THREE, ring, FOCUS_SLAB_DEPTH);
         const slabMat = makeStandardMaterial(THREE, {
-            color,
-            emissive: color,
+            color: fillColor,
+            emissive: fillColor,
             emissiveIntensity: opaqueSlab ? 0.07 : 0.09,
             roughness: 0.62,
             metalness: 0.04,
@@ -1219,7 +1221,7 @@ function buildFocusGlyphs(THREE, entry, color, opaqueSlab, outlineMode, zghostBa
     const ribbonZ = kind === "polygon" ? (FOCUS_SLAB_DEPTH / 2 + 0.00058) : 0.0002;
     const ribbonGeom = makePolygonRibbonGeometry(THREE, ring, 0.00205, ribbonZ);
     const ribbonMat = new THREE.MeshBasicMaterial({
-        color,
+        color: edgeOutline,
         transparent: false,
         opacity: 1.0,
         side: THREE.DoubleSide,
@@ -1497,17 +1499,18 @@ class View {
             this.element.querySelector(".counts").textContent = "";
             return;
         }
-        const palette = theme.palette.map((color) => new this.THREE.Color(color));
+        const polygonFillColor = new this.THREE.Color(theme.polygonFill);
+        const polygonOutlineColor = new this.THREE.Color(theme.polygonOutline);
         this.xy = (node) => [(node.x - bounds.midX) / bounds.span, (node.y - bounds.midY) / bounds.span];
         this.sortedHeights = Array.from(this.data.levels).sort((a, b) => a - b);
         this.ranks = new Map(this.sortedHeights.map((height, index) => [height, index]));
         const { THREE } = this;
         for (const edge of this.data.edges) {
-            const fraction = bounds.degree > 1 ? Math.log(Math.max(edge.members.length, 1)) / Math.log(bounds.degree) : 0;
-            const scaled = fraction * (palette.length - 1);
-            const index = Math.floor(scaled);
-            const baseColor = palette[index].clone().lerp(palette[Math.min(index + 1, palette.length - 1)], scaled - index);
-            const { objects, outlineOnly, ring, rawRing, kind } = baseGlyphs(THREE, edge, this.xy, baseColor, useFillet);
+            const baseColor = polygonFillColor.clone();
+            const outlineColor = polygonOutlineColor.clone();
+            const { objects, outlineOnly, ring, rawRing, kind } = baseGlyphs(
+                THREE, edge, this.xy, baseColor, outlineColor, useFillet,
+            );
             for (const object of objects) this.objects.add(object);
             this.entries.push({
                 edge,
@@ -1516,6 +1519,7 @@ class View {
                 focusObjects: [],
                 objects,
                 baseColor,
+                outlineColor,
                 ring,
                 rawRing,
                 kind,
@@ -2032,13 +2036,17 @@ class View {
             }
         }
 
-        // Deterministic layer-independent 12-color Okabe-Ito assignment (identical across Layout A & B).
+        // Single-hue uniform blue assignment for all Focus edges (eliminating multi-color noise).
+        const focusFillColor = new this.THREE.Color(theme.focusFill);
+        const focusOutlineColor = new this.THREE.Color(theme.focusOutline);
+        const polygonFillColor = new this.THREE.Color(theme.polygonFill);
+        const polygonOutlineColor = new this.THREE.Color(theme.polygonOutline);
         const focusColors = new Map();
         if (node) {
             const sortedIncident = Array.from(selectedEdges).sort(compareIncidentEdges);
-            sortedIncident.forEach((edge, idx) => {
-                focusColors.set(edge, new this.THREE.Color(OKABE_ITO[idx % OKABE_ITO.length]));
-            });
+            for (const edge of sortedIncident) {
+                focusColors.set(edge, focusOutlineColor.clone());
+            }
         }
         this.focusColors = focusColors;
 
@@ -2051,7 +2059,7 @@ class View {
         const visibleLevels = new Set();
 
         for (const entry of this.entries) {
-            const { edge, baseObjects, baseColor } = entry;
+            const { edge, baseObjects } = entry;
             const inRange = this.visible(edge.height);
             const isGhost = Boolean(state.zghost && !inRange);
             const isFocus = selectedEdges.has(edge);
@@ -2070,8 +2078,9 @@ class View {
                     obj.visible = false;
                     obj.userData.isGhost = false;
                 }
-                const focusColor = focusColors.get(edge);
-                const focObjs = buildFocusGlyphs(this.THREE, entry, focusColor, state.opaque, outlineMode, Boolean(state.zghost));
+                const focObjs = buildFocusGlyphs(
+                    this.THREE, entry, focusFillColor, focusOutlineColor, state.opaque, outlineMode, Boolean(state.zghost),
+                );
                 for (const obj of focObjs) {
                     obj.visible = true;
                     obj.position.z = zPos;
@@ -2094,7 +2103,7 @@ class View {
                         object.material.depthWrite = false;
                         object.material.opacity = part === "fill" ? 0.03 : (part === "glyph" ? 0.06 : 0.05);
                     } else if (!node) {
-                        object.material.color.copy(baseColor);
+                        object.material.color.copy(part === "fill" ? polygonFillColor : polygonOutlineColor);
                         object.material.depthWrite = false;
                         if (state.zghost) {
                             if (outlineMode) {
@@ -2109,12 +2118,12 @@ class View {
                         } else if (state.opaque) {
                             object.material.opacity = part === "fill" ? 0.78 : (part === "glyph" ? 0.94 : 0.92);
                         } else {
-                            object.material.opacity = part === "fill" ? 0.16 : (part === "glyph" ? 0.84 : 0.80);
+                            object.material.opacity = part === "fill" ? 0.16 : (part === "glyph" ? 0.86 : 0.84);
                         }
                     } else if (isPierced) {
-                        object.material.color.copy(pierceEdgeColor);
+                        object.material.color.copy(part === "fill" ? contextFillColor : pierceEdgeColor);
                         object.material.depthWrite = false;
-                        object.material.opacity = part === "fill" ? 0.14 : (part === "glyph" ? 0.56 : 0.52);
+                        object.material.opacity = part === "fill" ? 0.14 : (part === "glyph" ? 0.62 : 0.58);
                     } else {
                         object.material.color.copy(part === "fill" ? contextFillColor : contextColor);
                         object.material.depthWrite = false;
@@ -2553,7 +2562,7 @@ class View {
             ctx.moveTo(...position(edge.boundary[0]));
             for (const member of edge.boundary.slice(1)) ctx.lineTo(...position(member));
             if (edge.members.length > 2) ctx.closePath();
-            ctx.strokeStyle = selectedEdges.has(edge) ? theme.overviewFocus : (node ? theme.overviewContext : theme.overviewIdle);
+            ctx.strokeStyle = selectedEdges.has(edge) ? theme.focusOutline : (node ? theme.overviewContext : theme.overviewIdle);
             ctx.lineWidth = selectedEdges.has(edge) ? 1.55 : 0.7;
             ctx.stroke();
         }
