@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import math
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -25,10 +26,13 @@ from experiments.visnotes_z_driven_xy import (
     BoundedXYWorkspace,
     ZDrivenXYConfig,
     _passes_guarded_monotonic_gate,
+    attach_initial_nodes_to_layout,
+    build_tau_schedule,
     extract_bounded_near_max_cliques,
     run_canopy_slide,
     run_clique_breaker,
     run_piercing_pushout,
+    run_staged_tau_sweep,
     solve_blind_xy_sep,
     solve_z_driven_bounded_xy,
 )
@@ -449,6 +453,322 @@ class TestPhase1BZDrivenBoundedXY(unittest.TestCase):
         self.assertGreaterEqual(len(cliques), 1)
         self.assertLessEqual(len(cliques), 16)
         self.assertEqual(len(cliques[0]), 4)
+
+
+def _make_staged_two_depth_clique() -> dict:
+    """4-clique with shallow (e0,e1) overlap (breakable at tau=0.02) and deep (e2,e3) overlap (needs tau>=0.06)."""
+    nodes: list[dict] = []
+    edges: list[dict] = []
+    # S_ref = 10.0.
+    # e0-e1 overlap x in [4.92, 5.08] (width 0.16 => breakable at tau=0.02, radius 0.20).
+    # e2-e3 overlap x in [4.70, 5.30] (width 0.60 => NOT breakable at tau=0.02, breakable at tau=0.06).
+    rects = [
+        ("e0", 0.0, 0.0, 5.08, 5.08),
+        ("e1", 4.92, 0.0, 10.0, 5.08),
+        ("e2", 0.0, 4.70, 5.30, 10.0),
+        ("e3", 4.70, 4.70, 10.0, 10.0),
+    ]
+    for eid, x0, y0, x1, y1 in rects:
+        rn, rids = _rect_nodes(eid, x0, y0, x1, y1)
+        nodes.extend(rn)
+        edges.append({"id": eid, "nodes": rids})
+    return {"nodes": nodes, "hyperedges": edges}
+
+
+class TestPhase2StagedTauAndAblation(unittest.TestCase):
+    def test_build_tau_schedule_and_validation(self) -> None:
+        self.assertEqual(build_tau_schedule(0.0), ())
+        self.assertEqual(build_tau_schedule(0.02), (0.02,))
+        self.assertEqual(build_tau_schedule(0.04), (0.02, 0.04))
+        self.assertEqual(build_tau_schedule(0.05), (0.02, 0.04, 0.05))
+        self.assertEqual(build_tau_schedule(0.06), (0.02, 0.04, 0.06))
+        self.assertEqual(build_tau_schedule(0.08), (0.02, 0.04, 0.06, 0.08))
+        self.assertEqual(build_tau_schedule(0.10), (0.02, 0.04, 0.06, 0.10))
+        with self.assertRaises(ValueError):
+            build_tau_schedule(-0.01)
+
+        data = _make_corner_clique_4()
+        cfg = ZDrivenXYConfig(tau=0.05, t_alt=1, z_budget_mid=50, z_budget_final=50, seed=0)
+        with self.assertRaises(ValueError):
+            solve_z_driven_bounded_xy(data, cfg, tau_schedule=(0.04, 0.02))
+        with self.assertRaises(ValueError):
+            solve_z_driven_bounded_xy(data, cfg, tau_schedule=(0.02, 0.08))
+
+    def test_staged_tau_warm_start_preserves_smaller_tau_solution_on_rejection(self) -> None:
+        # Stage 1 (tau=0.02) breaks shallow overlap -> K=4 -> <4; Stage 2 (tau=0.06) proposes
+        # new moves on remaining deep overlaps, but Paradox Guard rejects Stage 2 candidates.
+        # Solver must preserve Stage 1's accepted solution (NOT roll back to FixedXY).
+        data = _make_staged_two_depth_clique()
+        cfg = ZDrivenXYConfig(
+            tau=0.06,
+            t_alt=1,
+            z_budget_mid=150,
+            z_budget_final=250,
+            enable_clique_breaker=True,
+            enable_piercing_pushout=False,
+            enable_canopy_slide=False,
+            seed=0,
+        )
+        _, rep_small = solve_z_driven_bounded_xy(
+            data,
+            ZDrivenXYConfig(
+                tau=0.02,
+                t_alt=1,
+                z_budget_mid=150,
+                z_budget_final=250,
+                enable_clique_breaker=True,
+                enable_piercing_pushout=False,
+                enable_canopy_slide=False,
+                seed=0,
+            ),
+            tau_schedule=(0.02,),
+        )
+        self.assertLess(rep_small["adaptive"]["used_layer_count"], 4)
+
+        orig_gate = _passes_guarded_monotonic_gate
+        orig_set_tau = BoundedXYWorkspace.set_tau
+        active_stage_tau = [0.0]
+        stage2_rejects = 0
+
+        def _track_set_tau(ws_self, st):
+            active_stage_tau[0] = float(st)
+            return orig_set_tau(ws_self, st)
+
+        def _reject_stage2(cur_vis, cand_vis, c, *, baseline_vis=None):
+            nonlocal stage2_rejects
+            if active_stage_tau[0] >= 0.05:
+                stage2_rejects += 1
+                return False, "layer_reduction_blocked_by_guard"
+            return orig_gate(cur_vis, cand_vis, c, baseline_vis=baseline_vis)
+
+        with (
+            mock.patch.object(BoundedXYWorkspace, "set_tau", autospec=True, side_effect=_track_set_tau),
+            mock.patch("experiments.visnotes_z_driven_xy._passes_guarded_monotonic_gate", side_effect=_reject_stage2),
+        ):
+            layout, rep = solve_z_driven_bounded_xy(data, cfg, tau_schedule=(0.02, 0.06))
+
+        self.assertGreaterEqual(stage2_rejects, 1)
+        self.assertTrue(rep["verified"])
+        self.assertTrue(rep["mental_map"]["all_guards_passed"])
+        self.assertEqual(rep["tau_schedule"], [0.02, 0.06])
+        self.assertAlmostEqual(rep["active_source_tau"], 0.02, places=12)
+        self.assertEqual(rep["adaptive"]["used_layer_count"], rep_small["adaptive"]["used_layer_count"])
+        self.assertLess(rep["adaptive"]["used_layer_count"], 4)
+        self.assertLessEqual(rep["mental_map"]["max_disp_norm"], 0.02 + 1e-9)
+        self.assertEqual(len(rep["stages"]), 3)  # stage 0 (0.0), stage 1 (0.02), stage 2 (0.06)
+        self.assertTrue(rep["stages"][1]["accepted_in_stage"])
+        self.assertFalse(rep["stages"][2]["accepted_in_stage"])
+        self.assertAlmostEqual(rep["stages"][2]["active_source_tau"], 0.02, places=12)
+        self.assertEqual(rep["stages"][2]["used_layers"], rep["stages"][1]["used_layers"])
+        self.assertIn("initial_nodes", layout)
+
+    def test_staged_tau_polish_failure_rolls_back_to_previous_stage_not_fixed_xy(self) -> None:
+        # Stage 1 (tau=0.02) accepts at full budget; Stage 2 (tau=0.06) accepts at r=1 (mid budget),
+        # rejects r=2 (or ends before full budget), and then fails stage-end full-budget polish.
+        # Must roll back cleanly to Stage 1's solution (NOT FixedXY).
+        data = _make_staged_two_depth_clique()
+        cfg = ZDrivenXYConfig(
+            tau=0.06,
+            t_alt=2,
+            z_budget_mid=80,
+            z_budget_final=200,
+            enable_clique_breaker=True,
+            enable_piercing_pushout=False,
+            enable_canopy_slide=False,
+            seed=0,
+        )
+        orig_gate = _passes_guarded_monotonic_gate
+        orig_set_tau = BoundedXYWorkspace.set_tau
+        active_stage_tau = [0.0]
+        stage2_calls = 0
+
+        def _track_set_tau(ws_self, st):
+            active_stage_tau[0] = float(st)
+            return orig_set_tau(ws_self, st)
+
+        def _gate_script(cur_vis, cand_vis, c, *, baseline_vis=None):
+            nonlocal stage2_calls
+            if active_stage_tau[0] >= 0.05:
+                stage2_calls += 1
+                # Accept Stage 2 round 1 (mid budget), reject subsequent gate checks (r=2 & polish).
+                if stage2_calls == 1:
+                    return True, "same_k_mvar_improved"
+                return False, "layer_reduction_blocked_by_guard"
+            return orig_gate(cur_vis, cand_vis, c, baseline_vis=baseline_vis)
+
+        with (
+            mock.patch.object(BoundedXYWorkspace, "set_tau", autospec=True, side_effect=_track_set_tau),
+            mock.patch("experiments.visnotes_z_driven_xy._passes_guarded_monotonic_gate", side_effect=_gate_script),
+        ):
+            _, rep = solve_z_driven_bounded_xy(data, cfg, tau_schedule=(0.02, 0.06))
+
+        self.assertGreaterEqual(stage2_calls, 2)
+        self.assertIn("stage_polish_rollback", [r["stage"] for r in rep["rounds"]])
+        self.assertTrue(rep["verified"])
+        self.assertLess(rep["adaptive"]["used_layer_count"], 4)
+        self.assertAlmostEqual(rep["active_source_tau"], 0.02, places=12)
+        self.assertLessEqual(rep["mental_map"]["max_disp_norm"], 0.02 + 1e-9)
+
+    def test_run_staged_tau_sweep_monotonic_pareto_and_p0_ball(self) -> None:
+        data = _make_corner_clique_4()
+        cfg = ZDrivenXYConfig(
+            tau=0.10,
+            t_alt=1,
+            z_budget_mid=150,
+            z_budget_final=250,
+            seed=0,
+        )
+        taus = (0.0, 0.02, 0.04, 0.06, 0.10)
+        sweep = run_staged_tau_sweep(data, taus=taus, cfg=cfg)
+        self.assertEqual([round(t, 6) for t, _, _ in sweep], list(taus))
+
+        prev_k = 10**9
+        for tau_val, lay, rep in sweep:
+            self.assertTrue(rep["verified"])
+            self.assertTrue(rep["mental_map"]["all_guards_passed"])
+            self.assertEqual(rep["adaptive"]["overlap_violation_count"], 0)
+            self.assertLessEqual(rep["mental_map"]["max_disp_norm"], tau_val + 1e-9)
+            self.assertLessEqual(rep["active_source_tau"], tau_val + 1e-12)
+            cur_k = rep["adaptive"]["used_layer_count"]
+            self.assertLessEqual(cur_k, prev_k)
+            prev_k = cur_k
+            # Independent check of displacement relative to original P^(0).
+            ref_pts = np.asarray([(n["x"], n["y"]) for n in data["nodes"]], dtype=np.float64)
+            cur_pts = np.asarray([(n["x"], n["y"]) for n in lay["nodes"]], dtype=np.float64)
+            s_ref = float(max(np.ptp(ref_pts, axis=0)))
+            max_d = float(np.linalg.norm(cur_pts - ref_pts, axis=1).max() / s_ref)
+            self.assertLessEqual(max_d, tau_val + 1e-9)
+
+        # Final tau=0.10 strictly compresses the synthetic 4-clique.
+        self.assertLess(sweep[-1][2]["adaptive"]["used_layer_count"], 4)
+
+        # Standalone solve at tau=0.06 with automatic schedule (0.02, 0.04, 0.06) matches sweep's tau=0.06.
+        _, rep_single = solve_z_driven_bounded_xy(
+            data,
+            ZDrivenXYConfig(tau=0.06, t_alt=1, z_budget_mid=150, z_budget_final=250, seed=0),
+        )
+        rep_sweep_006 = sweep[3][2]
+        self.assertEqual(rep_single["tau_schedule"], [0.02, 0.04, 0.06])
+        self.assertEqual(rep_single["adaptive"]["used_layer_count"], rep_sweep_006["adaptive"]["used_layer_count"])
+        self.assertAlmostEqual(rep_single["adaptive"]["mvar"], rep_sweep_006["adaptive"]["mvar"], places=10)
+        self.assertAlmostEqual(
+            rep_single["mental_map"]["max_disp_norm"],
+            rep_sweep_006["mental_map"]["max_disp_norm"],
+            places=10,
+        )
+
+    def test_post_z_piercing_forbids_same_layer_overlap_and_dual_push_retract(self) -> None:
+        # Part A: forbid_same_layer_overlap rejects moves that create a same-layer overlap.
+        n0, id0 = _rect_nodes("a", 0.0, 0.0, 4.0, 4.0)
+        n1, id1 = _rect_nodes("b", 4.1, 0.0, 8.1, 4.0)
+        same_layer_data = {
+            "nodes": n0 + n1 + [{"id": "pad", "x": 10.0, "y": 10.0}],
+            "hyperedges": [
+                {"id": "ea", "nodes": id0, "layer": 0},
+                {"id": "eb", "nodes": id1, "layer": 0},
+            ],
+        }
+        ws_sl = BoundedXYWorkspace(same_layer_data, ZDrivenXYConfig(tau=0.10))
+        layers_sl = np.array([0, 0], dtype=np.int64)
+        prop_collide = {i: ws_sl.cur_xy[i] + np.array([0.4, 0.0]) for i in range(4)}
+        ok_sl, reason_sl, _, _, _, _ = ws_sl._validate_and_score_move(
+            prop_collide, layers=layers_sl, forbid_same_layer_overlap=True,
+        )
+        self.assertFalse(ok_sl)
+        self.assertEqual(reason_sl, "same_layer_overlap")
+
+        # Part B: Piercing at depth d_in = 0.25 (0.025 * S_ref) with tau = 0.02 (0.20 abs):
+        # Neither v_hub alone nor f_mid edge alone can clear it within tau=0.02,
+        # so Strategy 3 (Dual Push-Retract) clears it with zero same-layer overlaps.
+        p_data = _make_piercing_case()
+        for n in p_data["nodes"]:
+            if n["id"] == "v_hub":
+                n["x"] = 2.25  # d_in = 0.25 > tau_abs = 0.20, but < 2 * tau_abs = 0.40
+        cfg_p = ZDrivenXYConfig(tau=0.02, seed=0)
+        ws_p = BoundedXYWorkspace(p_data, cfg_p)
+        layers_p = np.array([0, 1, 2], dtype=np.int64)
+        stats = run_piercing_pushout(
+            ws_p, layers_p, delta_vis=0.05, max_passes=2, forbid_same_layer_overlap=True,
+        )
+        self.assertGreater(stats["eliminated"], 0)
+        after_p = ws_p.export_data(layers_p)
+        vis_after = evaluate_visibility(after_p, layers=layers_p, z_step_ratio=0.05)
+        self.assertEqual(vis_after["overlap_violation_count"], 0)
+        self.assertEqual(vis_after["penetration_count"], 0)
+        mm_after = evaluate_mental_map(p_data, after_p, tau_limit=cfg_p.tau)
+        self.assertTrue(mm_after["all_guards_passed"])
+
+    def test_individual_operator_ablation_flags_and_metrics(self) -> None:
+        data = _make_corner_clique_4()
+        base_cfg = ZDrivenXYConfig(tau=0.06, t_alt=1, z_budget_mid=150, z_budget_final=200, seed=0)
+
+        # 1) w/o Clique-Breaker (via keyword override)
+        _, rep_no_cb = solve_z_driven_bounded_xy(data, base_cfg, enable_clique_breaker=False)
+        self.assertFalse(rep_no_cb["enabled_operators"]["clique_breaker"])
+        self.assertTrue(rep_no_cb["enabled_operators"]["piercing_pushout"])
+        self.assertTrue(rep_no_cb["enabled_operators"]["canopy_slide"])
+        self.assertFalse(rep_no_cb["operator_stats"]["clique_breaker"]["enabled"])
+        self.assertEqual(rep_no_cb["operator_stats"]["clique_breaker"]["attempted"], 0)
+        self.assertEqual(rep_no_cb["operator_stats"]["clique_breaker"]["accepted_moves"], 0)
+        self.assertEqual(rep_no_cb["adaptive"]["used_layer_count"], 4)
+
+        # 2) w/o Piercing-Pushout (via config flag)
+        cfg_no_pp = ZDrivenXYConfig(
+            tau=0.06, t_alt=1, z_budget_mid=150, z_budget_final=200,
+            enable_piercing_pushout=False, seed=0,
+        )
+        _, rep_no_pp = solve_z_driven_bounded_xy(data, cfg_no_pp)
+        self.assertFalse(rep_no_pp["operator_stats"]["piercing_pushout"]["enabled"])
+        self.assertEqual(rep_no_pp["operator_stats"]["piercing_pushout"]["attempted"], 0)
+        self.assertEqual(rep_no_pp["operator_stats"]["piercing_pushout"]["accepted_moves"], 0)
+        self.assertEqual(rep_no_pp["operator_stats"]["piercing_pushout"]["post_attempted"], 0)
+        self.assertEqual(rep_no_pp["operator_stats"]["piercing_pushout"]["post_accepted_moves"], 0)
+        self.assertGreater(rep_no_pp["operator_stats"]["clique_breaker"]["attempted"], 0)
+        self.assertGreater(rep_no_pp["operator_stats"]["clique_breaker"]["accepted_moves"], 0)
+
+        # 3) w/o Canopy-Slide (via keyword override)
+        _, rep_no_cs = solve_z_driven_bounded_xy(data, base_cfg, enable_canopy_slide=False)
+        self.assertFalse(rep_no_cs["operator_stats"]["canopy_slide"]["enabled"])
+        self.assertEqual(rep_no_cs["operator_stats"]["canopy_slide"]["attempted"], 0)
+        self.assertEqual(rep_no_cs["operator_stats"]["canopy_slide"]["accepted_moves"], 0)
+        self.assertGreater(rep_no_cs["operator_stats"]["clique_breaker"]["accepted_moves"], 0)
+
+    def test_initial_nodes_attachment_and_backward_compatibility(self) -> None:
+        data = _make_corner_clique_4()
+        cfg = ZDrivenXYConfig(tau=0.06, t_alt=1, z_budget_mid=150, z_budget_final=200, seed=0)
+
+        # Default includes lightweight initial_nodes aligned 1-to-1 with nodes.
+        lay_with, rep_with = solve_z_driven_bounded_xy(data, cfg)
+        self.assertIn("initial_nodes", lay_with)
+        self.assertEqual(len(lay_with["initial_nodes"]), len(data["nodes"]))
+        for idx, orig_n in enumerate(data["nodes"]):
+            self.assertAlmostEqual(lay_with["initial_nodes"][idx][0], orig_n["x"], places=12)
+            self.assertAlmostEqual(lay_with["initial_nodes"][idx][1], orig_n["y"], places=12)
+        # Displacement computed from initial_nodes matches audited max_disp_norm.
+        init_arr = np.asarray(lay_with["initial_nodes"], dtype=np.float64)
+        cur_arr = np.asarray([(n["x"], n["y"]) for n in lay_with["nodes"]], dtype=np.float64)
+        s_ref = float(max(np.ptp(init_arr, axis=0)))
+        max_disp = float(np.linalg.norm(cur_arr - init_arr, axis=1).max() / s_ref)
+        self.assertAlmostEqual(max_disp, rep_with["mental_map"]["max_disp_norm"], places=10)
+        self.assertGreater(max_disp, 0.0)
+
+        # Opt-out preserves strict backward compatibility without initial_nodes key.
+        lay_without, _ = solve_z_driven_bounded_xy(data, cfg, include_initial_nodes=False)
+        self.assertNotIn("initial_nodes", lay_without)
+
+        # Standalone helper works both non-mutating and inplace.
+        attached = attach_initial_nodes_to_layout(lay_without, data, inplace=False)
+        self.assertNotIn("initial_nodes", lay_without)
+        self.assertEqual(attached["initial_nodes"], lay_with["initial_nodes"])
+
+        # Blind-XY-Sep also attaches initial_nodes by default.
+        lay_blind, rep_blind = solve_blind_xy_sep(
+            data,
+            ZDrivenXYConfig(tau=0.06, t_alt=1, z_budget_mid=100, z_budget_final=150, blind_iterations=25, blind_rounds=1, seed=0),
+        )
+        self.assertTrue(rep_blind["verified"])
+        self.assertIn("initial_nodes", lay_blind)
+        self.assertEqual(len(lay_blind["initial_nodes"]), len(data["nodes"]))
 
 
 if __name__ == "__main__":

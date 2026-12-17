@@ -19,6 +19,8 @@ const UI = {
     lang: byId("lang-mode"),
     pierce: byId("pierce-toggle"),
     zghost: byId("zghost-toggle"),
+    dispGhost: byId("dispghost-toggle"),
+    colorMode: byId("color-mode"),
     globalStyle: byId("global-style"),
     elevationPresets: byId("elevation-presets"),
     azimuthPresets: byId("azimuth-presets"),
@@ -52,6 +54,13 @@ const I18N = {
         pierceTitle: "選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示",
         zghost: "Z 帯ゴースト",
         zghostTitle: "Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調",
+        dispGhost: "XY 変位線",
+        dispGhostTitle: "有界 XY 緩和による初期位置から緩和後位置への変位ベクトルを底面 z=0 に表示",
+        dispGhostUnavailableTitle: "初期 XY 座標情報がないため無効",
+        colorModeLabel: "ポリゴン色",
+        colorModeGroupAria: "ポリゴン配色モード",
+        colorMonoBlue: "単色ブルー",
+        colorLayerMulti: "層別ソフト多色",
         cameraTitle: "視点",
         elevationAria: "仰角プリセット",
         elOblique: "2.5D (35°)",
@@ -89,10 +98,14 @@ const I18N = {
         xyMapAria: (slot) => "配置 " + slot + " の XY マップ",
         legendDegreeTitle: "ポリゴン面（統一青）",
         legendDegreeScale: "青色一色・濃青輪郭",
+        legendLayerMultiTitle: "層別ソフト多色（下層 → 上層）",
+        legendLayerMultiScale: "ティール → 青 → 藍 → アンバー",
         legendFocus: "Focus 辺（統一青・濃青輪郭）",
+        legendFocusLayerMulti: "Focus 辺（層別ソフト多色・濃色輪郭）",
         legendCtx: "Context 辺（淡青）",
         legendSocket: "接地ソケット",
         legendPierce: "貫通警告リング",
+        legendDisp: "XY 変位線",
         anonymizedDataset: (slot) => "匿名化データ " + slot,
         loadingViewer: "ビューアを読み込み中…",
         loadingSlots: (slots) => "配置 " + slots.join("・") + " を読み込み中…",
@@ -147,6 +160,13 @@ const I18N = {
         pierceTitle: "Highlight intersections where the selected vertex pillar pierces non-member polygons",
         zghost: "Z-Slice Ghost",
         zghostTitle: "Keep layers outside the active Z slice as faint ghosts while emphasizing the slice band",
+        dispGhost: "XY Displ.",
+        dispGhostTitle: "Show bounded XY relaxation displacement vectors from initial to relaxed positions on z=0",
+        dispGhostUnavailableTitle: "Disabled (no initial XY coordinates in JSON)",
+        colorModeLabel: "Polygon Color",
+        colorModeGroupAria: "Polygon color mode",
+        colorMonoBlue: "Mono Blue",
+        colorLayerMulti: "Layer Multi",
         cameraTitle: "Viewpoint",
         elevationAria: "Elevation presets",
         elOblique: "2.5D (35°)",
@@ -184,10 +204,14 @@ const I18N = {
         xyMapAria: (slot) => "Layout " + slot + " XY map",
         legendDegreeTitle: "Polygon faces (uniform blue)",
         legendDegreeScale: "Single-hue blue · dark blue outline",
+        legendLayerMultiTitle: "Layer soft multi (low → high)",
+        legendLayerMultiScale: "Teal → Blue → Indigo → Amber",
         legendFocus: "Focus edges (uniform blue)",
+        legendFocusLayerMulti: "Focus edges (layer soft multi)",
         legendCtx: "Context edges (pale blue)",
         legendSocket: "Contact socket",
         legendPierce: "Pierce warning ring",
+        legendDisp: "XY displacement",
         anonymizedDataset: (slot) => "Anonymized " + slot,
         loadingViewer: "Loading viewer...",
         loadingSlots: (slots) => "Loading Layout " + slots.join(" & ") + "...",
@@ -260,6 +284,8 @@ const THEMES = {
         overviewPoint: "#475569",
         overviewRay: "#0284c7",
         mentalHint: "#0284c7",
+        dispGhostLine: "#0284c7",
+        dispGhostOrigin: "#64748b",
         pierceCore: "#ffffff",
         pierceInner: "#f59e0b",
         pierceOuter: "#dc2626",
@@ -303,6 +329,8 @@ const THEMES = {
         overviewPoint: "#94a3b8",
         overviewRay: "#38bdf8",
         mentalHint: "#38bdf8",
+        dispGhostLine: "#38bdf8",
+        dispGhostOrigin: "#94a3b8",
         pierceCore: "#0b1120",
         pierceInner: "#fbbf24",
         pierceOuter: "#f87171",
@@ -328,6 +356,177 @@ function adaptiveLayerStep(maxHeight) {
     if (!Number.isFinite(maxHeight) || maxHeight <= 0) return 0.03;
     if (maxHeight <= 15) return Math.min(0.055, Math.max(0.024, 0.48 / maxHeight));
     return Math.min(0.032, Math.max(0.016, 0.75 / maxHeight));
+}
+
+const LAYER_MULTI_STOPS = [
+    "#0d9488",
+    "#0284c7",
+    "#2563eb",
+    "#6366f1",
+    "#a855f7",
+    "#d97706",
+];
+
+function parseHexRgb(hex) {
+    const clean = typeof hex === "string" && hex.startsWith("#") ? hex.slice(1) : "3b82f6";
+    const num = Number.parseInt(clean, 16);
+    if (!Number.isFinite(num)) return { r: 0.23, g: 0.51, b: 0.96 };
+    return {
+        r: ((num >> 16) & 255) / 255,
+        g: ((num >> 8) & 255) / 255,
+        b: (num & 255) / 255,
+    };
+}
+
+function rgbToHex(r, g, b) {
+    const toByte = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0");
+    return "#" + toByte(r) + toByte(g) + toByte(b);
+}
+
+const LAYER_MULTI_RGB = LAYER_MULTI_STOPS.map(parseHexRgb);
+
+function layerColorNormalizedT(height, maxHeight, sliceBounds = null) {
+    const h = Number.isFinite(height) ? height : 0;
+    if (sliceBounds && Number.isFinite(sliceBounds.low) && Number.isFinite(sliceBounds.high)) {
+        const span = sliceBounds.high - sliceBounds.low;
+        if (span > EPSILON) {
+            return Math.min(1, Math.max(0, (h - sliceBounds.low) / span));
+        }
+        return 0.5;
+    }
+    if (!Number.isFinite(maxHeight) || maxHeight <= EPSILON) return 0.5;
+    return Math.min(1, Math.max(0, h / maxHeight));
+}
+
+function sampleLayerMultiColor(tNorm, themeKey = "light") {
+    const u = Math.min(1, Math.max(0, Number.isFinite(tNorm) ? tNorm : 0.5));
+    const n = LAYER_MULTI_RGB.length;
+    const pos = u * (n - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(n - 1, Math.ceil(pos));
+    const frac = pos - lo;
+    const a = LAYER_MULTI_RGB[lo];
+    const b = LAYER_MULTI_RGB[hi];
+    const r = a.r + (b.r - a.r) * frac;
+    const g = a.g + (b.g - a.g) * frac;
+    const bl = a.b + (b.b - a.b) * frac;
+    const fill = rgbToHex(r, g, bl);
+    let outline;
+    if (themeKey === "dark") {
+        outline = rgbToHex(
+            r + (1 - r) * 0.58,
+            g + (1 - g) * 0.58,
+            bl + (1 - bl) * 0.58,
+        );
+    } else {
+        outline = rgbToHex(r * 0.45, g * 0.45, bl * 0.45);
+    }
+    return { fill, outline };
+}
+
+function parseInitialXY(payload, nodesMap, nodeOrder) {
+    const origById = new Map();
+    const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+    const record = (node, ox, oy) => {
+        if (!node || !isNum(ox) || !isNum(oy)) return;
+        if (!origById.has(node.id)) origById.set(node.id, { origX: ox, origY: oy });
+    };
+    const lookupNodeByKey = (rawKey) => {
+        if (nodesMap.has(rawKey)) return nodesMap.get(rawKey);
+        const asNum = Number(rawKey);
+        if (Number.isSafeInteger(asNum) && nodesMap.has(asNum)) return nodesMap.get(asNum);
+        const asStr = String(rawKey);
+        return nodesMap.has(asStr) ? nodesMap.get(asStr) : null;
+    };
+
+    // 1. Per-node orig_x/orig_y (or initial_x/initial_y).
+    if (Array.isArray(payload?.nodes)) {
+        for (let i = 0; i < payload.nodes.length; i++) {
+            const raw = payload.nodes[i];
+            const entry = nodeOrder[i];
+            if (!raw || !entry) continue;
+            if (isNum(raw.orig_x) && isNum(raw.orig_y)) {
+                record(entry, raw.orig_x, raw.orig_y);
+            } else if (isNum(raw.initial_x) && isNum(raw.initial_y)) {
+                record(entry, raw.initial_x, raw.initial_y);
+            }
+        }
+    }
+
+    // 2. Top-level initial_nodes (index-aligned [[x0, y0], ...], [{id, x, y}, ...], or map).
+    const rawInit = payload?.initial_nodes;
+    if (Array.isArray(rawInit)) {
+        const indexAligned = rawInit.length === nodeOrder.length
+            && rawInit.every((item) => Array.isArray(item) && item.length >= 2 && isNum(item[0]) && isNum(item[1]));
+        if (indexAligned) {
+            for (let i = 0; i < nodeOrder.length; i++) {
+                record(nodeOrder[i], rawInit[i][0], rawInit[i][1]);
+            }
+        } else {
+            for (const item of rawInit) {
+                if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+                const entry = lookupNodeByKey(item.id);
+                if (!entry) continue;
+                if (isNum(item.orig_x) && isNum(item.orig_y)) record(entry, item.orig_x, item.orig_y);
+                else if (isNum(item.x) && isNum(item.y)) record(entry, item.x, item.y);
+            }
+        }
+    } else if (rawInit && typeof rawInit === "object") {
+        for (const [k, val] of Object.entries(rawInit)) {
+            const entry = lookupNodeByKey(k);
+            if (!entry || !val) continue;
+            if (Array.isArray(val) && val.length >= 2 && isNum(val[0]) && isNum(val[1])) {
+                record(entry, val[0], val[1]);
+            } else if (typeof val === "object") {
+                if (isNum(val.orig_x) && isNum(val.orig_y)) record(entry, val.orig_x, val.orig_y);
+                else if (isNum(val.x) && isNum(val.y)) record(entry, val.x, val.y);
+            }
+        }
+    }
+
+    // 3. Top-level xy_displacement (index-aligned [[dx, dy], ...], [{id, dx, dy}, ...], or map).
+    const rawDisp = payload?.xy_displacement;
+    const recordDisp = (entry, val) => {
+        if (!entry || !val) return;
+        if (Array.isArray(val) && val.length >= 2 && isNum(val[0]) && isNum(val[1])) {
+            record(entry, entry.x - val[0], entry.y - val[1]);
+        } else if (typeof val === "object") {
+            if (isNum(val.orig_x) && isNum(val.orig_y)) record(entry, val.orig_x, val.orig_y);
+            else if (isNum(val.x0) && isNum(val.y0)) record(entry, val.x0, val.y0);
+            else if (isNum(val.dx) && isNum(val.dy)) record(entry, entry.x - val.dx, entry.y - val.dy);
+        }
+    };
+    if (Array.isArray(rawDisp)) {
+        const indexAligned = rawDisp.length === nodeOrder.length
+            && rawDisp.every((item) => Array.isArray(item) && item.length >= 2 && isNum(item[0]) && isNum(item[1]));
+        if (indexAligned) {
+            for (let i = 0; i < nodeOrder.length; i++) recordDisp(nodeOrder[i], rawDisp[i]);
+        } else {
+            for (const item of rawDisp) {
+                if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+                recordDisp(lookupNodeByKey(item.id), item);
+            }
+        }
+    } else if (rawDisp && typeof rawDisp === "object") {
+        for (const [k, val] of Object.entries(rawDisp)) {
+            recordDisp(lookupNodeByKey(k), val);
+        }
+    }
+
+    const displacements = [];
+    for (const node of nodeOrder) {
+        const orig = origById.get(node.id);
+        if (!orig) continue;
+        const dist = Math.hypot(node.x - orig.origX, node.y - orig.origY);
+        if (dist > 1e-7) {
+            displacements.push({ node, origX: orig.origX, origY: orig.origY, dist });
+        }
+    }
+    return {
+        hasInitialCoords: origById.size > 0,
+        displacements,
+        hasDisplacements: displacements.length > 0,
+    };
 }
 
 function compareIncidentEdges(a, b) {
@@ -430,6 +629,7 @@ function dataset(payload, anonymize = false) {
         return typeof item.name === "string" ? item.name : String(item.id);
     };
     const nodes = new Map();
+    const nodeOrder = [];
     const selectable = new Map();
     for (const node of payload.nodes) {
         if (!validId(node?.id) || !Number.isFinite(node.x) || !Number.isFinite(node.y) || nodes.has(node.id)) {
@@ -439,6 +639,7 @@ function dataset(payload, anonymize = false) {
         const key = JSON.stringify([node.id, label]);
         const entry = { id: node.id, label, key, x: node.x, y: node.y, edges: [] };
         nodes.set(node.id, entry);
+        nodeOrder.push(entry);
         selectable.set(key, entry);
     }
     const edges = [];
@@ -484,6 +685,7 @@ function dataset(payload, anonymize = false) {
     const isNonUniformHeights = Boolean(
         layerHeights && layerHeights.some((val, idx) => Math.abs(val - idx) > 1e-6),
     );
+    const { hasInitialCoords, displacements, hasDisplacements } = parseInitialXY(payload, nodes, nodeOrder);
     return {
         nodes,
         selectable,
@@ -497,6 +699,9 @@ function dataset(payload, anonymize = false) {
         hasAdaptiveHeights: Boolean(layerHeights),
         isNonUniformHeights,
         zSpacing,
+        hasInitialCoords,
+        displacements,
+        hasDisplacements,
     };
 }
 
@@ -554,6 +759,12 @@ function boundsOf(data) {
             bounds.right = Math.max(bounds.right, point.x);
             bounds.bottom = Math.min(bounds.bottom, point.y);
             bounds.top = Math.max(bounds.top, point.y);
+        }
+        for (const disp of item.displacements ?? []) {
+            bounds.left = Math.min(bounds.left, disp.origX);
+            bounds.right = Math.max(bounds.right, disp.origX);
+            bounds.bottom = Math.min(bounds.bottom, disp.origY);
+            bounds.top = Math.max(bounds.top, disp.origY);
         }
         for (const point of largestComponentNodes(item)) {
             coreXs.push(point.x);
@@ -1376,6 +1587,7 @@ class View {
         this.footprintObjects = [];
         this.plinthObjects = [];
         this.axisObjects = [];
+        this.dispGhostObjects = [];
         this.sortedHeights = [];
         this.ranks = new Map();
         this.bounds = boundsOf([]);
@@ -1497,6 +1709,7 @@ class View {
         this.footprintObjects = [];
         this.plinthObjects = [];
         this.axisObjects = [];
+        this.dispGhostObjects = [];
         this.mapPoints = [];
         this.outlines = 0;
         this.bounds = bounds;
@@ -1571,14 +1784,83 @@ class View {
         this.camera.updateProjectionMatrix();
     }
 
+    buildDisplacementGhosts(state, theme) {
+        this.dispGhostObjects = [];
+        if (!state?.dispGhost || !this.data?.hasDisplacements) return;
+        const displacements = this.data.displacements;
+        if (!displacements.length) return;
+        const { THREE } = this;
+        const zBase = -0.0005;
+        const segPoints = [];
+        const originPoints = [];
+        const targetPoints = [];
+        for (const { node, origX, origY } of displacements) {
+            const [ox, oy] = this.xy({ x: origX, y: origY });
+            const [cx, cy] = this.xy(node);
+            if (Math.hypot(cx - ox, cy - oy) <= 1e-6) continue;
+            segPoints.push(new THREE.Vector3(ox, oy, zBase), new THREE.Vector3(cx, cy, zBase));
+            originPoints.push(new THREE.Vector3(ox, oy, zBase + 0.0001));
+            targetPoints.push(new THREE.Vector3(cx, cy, zBase + 0.0002));
+        }
+        if (!segPoints.length) return;
+        if (typeof THREE.LineSegments === "function") {
+            const lineGeom = new THREE.BufferGeometry().setFromPoints(segPoints);
+            const lineMat = new THREE.LineBasicMaterial({
+                color: theme.dispGhostLine,
+                transparent: true,
+                opacity: 0.85,
+                depthWrite: false,
+            });
+            const lines = new THREE.LineSegments(lineGeom, lineMat);
+            lines.userData.role = "disp_ghost";
+            this.cues.add(lines);
+            this.dispGhostObjects.push(lines);
+        } else {
+            for (let i = 0; i < segPoints.length; i += 2) {
+                const seg = makeLine(THREE, [segPoints[i], segPoints[i + 1]], theme.dispGhostLine, 0.85, false, false, "disp_ghost");
+                this.cues.add(seg);
+                this.dispGhostObjects.push(seg);
+            }
+        }
+        const origGeom = new THREE.BufferGeometry().setFromPoints(originPoints);
+        const origMat = new THREE.PointsMaterial({
+            color: theme.dispGhostOrigin,
+            size: 4.0,
+            sizeAttenuation: false,
+            transparent: true,
+            opacity: 0.78,
+            depthWrite: false,
+        });
+        const origDots = new THREE.Points(origGeom, origMat);
+        origDots.userData.role = "disp_ghost_origin";
+        this.cues.add(origDots);
+        this.dispGhostObjects.push(origDots);
+
+        const tgtGeom = new THREE.BufferGeometry().setFromPoints(targetPoints);
+        const tgtMat = new THREE.PointsMaterial({
+            color: theme.dispGhostLine,
+            size: 4.8,
+            sizeAttenuation: false,
+            transparent: true,
+            opacity: 0.92,
+            depthWrite: false,
+        });
+        const tgtDots = new THREE.Points(tgtGeom, tgtMat);
+        tgtDots.userData.role = "disp_ghost_target";
+        this.cues.add(tgtDots);
+        this.dispGhostObjects.push(tgtDots);
+    }
+
     buildLayerCues(state, node, oneHop, focusColors, theme, style) {
         release(this.cues);
         this.layerFrames = [];
         this.footprintObjects = [];
         this.plinthObjects = [];
         this.axisObjects = [];
+        this.dispGhostObjects = [];
         if (!state.cues) {
-            this.cues.visible = false;
+            this.buildDisplacementGhosts(state, theme);
+            this.cues.visible = this.dispGhostObjects.length > 0;
             return;
         }
         this.cues.visible = true;
@@ -1914,6 +2196,9 @@ class View {
                 this.footprintObjects.push(dropLine);
             }
         }
+
+        // 6. Optional bounded XY displacement ghost vectors on z=0 floor.
+        this.buildDisplacementGhosts(state, theme);
     }
 
     buildVerticalCylinderSegments(x, y, bottom, top, radius, matFactory, role, targetArray, openEnded = false) {
@@ -1996,10 +2281,28 @@ class View {
         this.updateLighting(theme);
 
         const node = this.data.selectable.get(state.selected);
+        const isLayerMulti = (state.colorMode ?? "mono_blue") === "layer_multi";
+        const L = t();
         const degLegend = this.element.querySelector(".degree-legend");
         const swatchRow = this.element.querySelector(".swatch-row");
         if (degLegend) degLegend.hidden = Boolean(node);
         if (swatchRow) swatchRow.hidden = !node;
+        const gradBar = this.element.querySelector(".gradient");
+        if (typeof gradBar?.setAttribute === "function") {
+            gradBar.setAttribute("data-color-mode", isLayerMulti ? "layer_multi" : "mono_blue");
+        }
+        const focusSwatch = this.element.querySelector(".swatch-line");
+        if (typeof focusSwatch?.setAttribute === "function") {
+            focusSwatch.setAttribute("data-color-mode", isLayerMulti ? "layer_multi" : "mono_blue");
+        }
+        const degTitle = this.element.querySelector(".legend-degree-title");
+        if (degTitle) degTitle.textContent = isLayerMulti ? L.legendLayerMultiTitle : L.legendDegreeTitle;
+        const degScale = this.element.querySelector(".legend-degree-scale");
+        if (degScale) degScale.textContent = isLayerMulti ? L.legendLayerMultiScale : L.legendDegreeScale;
+        const focusLegend = this.element.querySelector(".legend-focus");
+        if (focusLegend) focusLegend.textContent = isLayerMulti ? L.legendFocusLayerMulti : L.legendFocus;
+        const dispLegendItem = this.element.querySelector(".swatch-disp-item");
+        if (dispLegendItem) dispLegendItem.hidden = !(state.dispGhost && this.data.hasDisplacements);
         const style = this.styleMode || "fill";
         const outlineMode = style === "outline";
         const focusMode = style === "focus";
@@ -2044,16 +2347,39 @@ class View {
             }
         }
 
-        // Single-hue uniform blue assignment for all Focus edges (eliminating multi-color noise).
+        // Polygon color assignment: mono_blue (single-hue blue) or layer_multi (layer-interpolated soft multi-color).
         const focusFillColor = new this.THREE.Color(theme.focusFill);
         const focusOutlineColor = new this.THREE.Color(theme.focusOutline);
         const polygonFillColor = new this.THREE.Color(theme.polygonFill);
         const polygonOutlineColor = new this.THREE.Color(theme.polygonOutline);
+        const sliceBounds = this.activeSliceBounds();
+        const themeKey = state.theme === "dark" ? "dark" : "light";
+        const edgeLayerColors = (edge) => {
+            if (!isLayerMulti) {
+                return {
+                    idleFill: polygonFillColor,
+                    idleOutline: polygonOutlineColor,
+                    focusFill: focusFillColor,
+                    focusOutline: focusOutlineColor,
+                };
+            }
+            const tNorm = layerColorNormalizedT(edge.height, this.data.maxHeight, sliceBounds);
+            const { fill, outline } = sampleLayerMultiColor(tNorm, themeKey);
+            const fillCol = new this.THREE.Color(fill);
+            const outCol = new this.THREE.Color(outline);
+            return {
+                idleFill: fillCol,
+                idleOutline: outCol,
+                focusFill: fillCol,
+                focusOutline: outCol,
+            };
+        };
         const focusColors = new Map();
         if (node) {
             const sortedIncident = Array.from(selectedEdges).sort(compareIncidentEdges);
             for (const edge of sortedIncident) {
-                focusColors.set(edge, focusOutlineColor.clone());
+                const { focusOutline } = edgeLayerColors(edge);
+                focusColors.set(edge, focusOutline.clone());
             }
         }
         this.focusColors = focusColors;
@@ -2080,6 +2406,7 @@ class View {
                 visibleLevels.add(edge.height);
             }
             const zPos = this.heightToZ(edge.height);
+            const colors = edgeLayerColors(edge);
 
             if (node && isFocus && inRangeVisible) {
                 for (const obj of baseObjects) {
@@ -2087,7 +2414,7 @@ class View {
                     obj.userData.isGhost = false;
                 }
                 const focObjs = buildFocusGlyphs(
-                    this.THREE, entry, focusFillColor, focusOutlineColor, state.opaque, outlineMode, Boolean(state.zghost),
+                    this.THREE, entry, colors.focusFill, colors.focusOutline, state.opaque, outlineMode, Boolean(state.zghost),
                 );
                 for (const obj of focObjs) {
                     obj.visible = true;
@@ -2111,7 +2438,7 @@ class View {
                         object.material.depthWrite = false;
                         object.material.opacity = part === "fill" ? 0.03 : (part === "glyph" ? 0.06 : 0.05);
                     } else if (!node) {
-                        object.material.color.copy(part === "fill" ? polygonFillColor : polygonOutlineColor);
+                        object.material.color.copy(part === "fill" ? colors.idleFill : colors.idleOutline);
                         object.material.depthWrite = false;
                         if (state.zghost) {
                             if (outlineMode) {
@@ -2452,6 +2779,9 @@ class View {
         for (const obj of this.footprintObjects) {
             obj.renderOrder = topToBottom ? -15 : (count - 1) * 20 + 17;
         }
+        for (const obj of this.dispGhostObjects) {
+            obj.renderOrder = topToBottom ? -12 : (count - 1) * 20 + 18;
+        }
         for (const obj of this.axisObjects) {
             obj.renderOrder = count * 20 + 19;
         }
@@ -2564,15 +2894,38 @@ class View {
         };
         const node = this.data.selectable.get(this.state.selected);
         const selectedEdges = new Set(node?.edges ?? []);
+        const isLayerMulti = (this.state.colorMode ?? "mono_blue") === "layer_multi";
+        const sliceBounds = this.activeSliceBounds();
+        const themeKey = this.state.theme === "dark" ? "dark" : "light";
         for (const { edge } of this.entries) {
             if (!this.visible(edge.height) || edge.members.length < 2) continue;
             ctx.beginPath();
             ctx.moveTo(...position(edge.boundary[0]));
             for (const member of edge.boundary.slice(1)) ctx.lineTo(...position(member));
             if (edge.members.length > 2) ctx.closePath();
-            ctx.strokeStyle = selectedEdges.has(edge) ? theme.focusOutline : (node ? theme.overviewContext : theme.overviewIdle);
-            ctx.lineWidth = selectedEdges.has(edge) ? 1.55 : 0.7;
+            const isSel = selectedEdges.has(edge);
+            if (isLayerMulti && (isSel || !node)) {
+                const tNorm = layerColorNormalizedT(edge.height, this.data.maxHeight, sliceBounds);
+                ctx.strokeStyle = sampleLayerMultiColor(tNorm, themeKey).outline;
+            } else {
+                ctx.strokeStyle = isSel ? theme.focusOutline : (node ? theme.overviewContext : theme.overviewIdle);
+            }
+            ctx.lineWidth = isSel ? 1.55 : 0.7;
             ctx.stroke();
+        }
+        if (this.state.dispGhost && this.data.hasDisplacements) {
+            ctx.strokeStyle = theme.dispGhostLine;
+            ctx.lineWidth = 1.05;
+            for (const { node: dispNode, origX, origY } of this.data.displacements) {
+                const [ox, oy] = position({ x: origX, y: origY });
+                const [cx, cy] = position(dispNode);
+                ctx.beginPath();
+                ctx.moveTo(ox, oy);
+                ctx.lineTo(cx, cy);
+                ctx.stroke();
+                ctx.fillStyle = theme.dispGhostOrigin;
+                ctx.fillRect(ox - 1.0, oy - 1.0, 2.0, 2.0);
+            }
         }
         this.mapPoints = [];
         for (const candidate of this.data.nodes.values()) {
@@ -2659,6 +3012,8 @@ async function launch() {
     let hubPillarsEnabled = true;
     let pierceEnabled = true;
     let zghostEnabled = false;
+    let dispGhostEnabled = false;
+    let colorMode = "mono_blue";
     let zSpacingMode = "adaptive";
     let viewAngles = { azimuth: ANGLES.azimuth, elevation: ANGLES.elevation };
 
@@ -2690,6 +3045,8 @@ async function launch() {
             anonymize: anonymizeLabels,
             pierce: UI.pierce ? UI.pierce.checked : pierceEnabled,
             zghost: UI.zghost ? UI.zghost.checked : zghostEnabled,
+            dispGhost: UI.dispGhost ? UI.dispGhost.checked : dispGhostEnabled,
+            colorMode: colorMode === "layer_multi" ? "layer_multi" : "mono_blue",
             zSpacingMode: zSpacingMode === "uniform" ? "uniform" : "adaptive",
         };
     }
@@ -2725,6 +3082,16 @@ async function launch() {
         setAttr("chip-pierce", "title", L.pierceTitle);
         setText("label-zghost", L.zghost);
         setAttr("chip-zghost", "title", L.zghostTitle);
+        setText("label-dispghost", L.dispGhost);
+        setAttr("chip-dispghost", "title", L.dispGhostTitle);
+        setText("label-color-mode", L.colorModeLabel);
+        setAttr("color-mode", "aria-label", L.colorModeGroupAria);
+        if (UI.colorMode) {
+            const cMap = { mono_blue: L.colorMonoBlue, layer_multi: L.colorLayerMulti };
+            for (const btn of UI.colorMode.querySelectorAll(".mode-btn")) {
+                if (cMap[btn.dataset.color]) btn.textContent = cMap[btn.dataset.color];
+            }
+        }
         setText("camera-title", L.cameraTitle);
         setAttr("elevation-presets", "aria-label", L.elevationAria);
         if (UI.elevationPresets) {
@@ -2781,6 +3148,8 @@ async function launch() {
             if (ls) ls.textContent = L.legendSocket;
             const lp = pane.querySelector(".legend-pierce");
             if (lp) lp.textContent = L.legendPierce;
+            const ld = pane.querySelector(".legend-disp");
+            if (ld) ld.textContent = L.legendDisp;
         }
         if (views) {
             for (const view of views) {
@@ -2808,6 +3177,21 @@ async function launch() {
         for (const btn of UI.globalStyle.querySelectorAll(".mode-btn")) {
             btn.setAttribute("aria-pressed", String(btn.dataset.style === sharedMode));
         }
+    }
+    function syncColorModeControls() {
+        if (!UI.colorMode) return;
+        const activeColor = colorMode === "layer_multi" ? "layer_multi" : "mono_blue";
+        for (const btn of UI.colorMode.querySelectorAll(".mode-btn")) {
+            btn.setAttribute("aria-pressed", String(btn.dataset.color === activeColor));
+        }
+    }
+    function syncDispGhostControl() {
+        if (!UI.dispGhost) return;
+        const hasAny = activeViews().some((v) => Boolean(v.data?.hasDisplacements));
+        UI.dispGhost.disabled = !hasAny;
+        UI.dispGhost.checked = hasAny ? dispGhostEnabled : false;
+        const L = t();
+        setAttr("chip-dispghost", "title", hasAny ? L.dispGhostTitle : L.dispGhostUnavailableTitle);
     }
     function syncZSpacingControls() {
         const active = activeViews();
@@ -3158,8 +3542,10 @@ async function launch() {
     }
     function refresh() {
         if (!views) return;
+        syncDispGhostControl();
         const settings = state();
         syncGlobalStyleButtons();
+        syncColorModeControls();
         for (const view of activeViews()) view.prepare(settings);
         syncZSpacingControls();
         updateDetails();
@@ -3295,9 +3681,20 @@ async function launch() {
     if (UI.compareZSpacing) {
         UI.compareZSpacing.addEventListener("click", () => startAdaptiveCompare());
     }
+    if (UI.colorMode) {
+        for (const btn of UI.colorMode.querySelectorAll(".mode-btn")) {
+            btn.addEventListener("click", () => {
+                const mode = btn.dataset.color;
+                if (mode !== "mono_blue" && mode !== "layer_multi") return;
+                colorMode = mode;
+                refresh();
+            });
+        }
+    }
     if (UI.lang) UI.lang.addEventListener("change", () => applyLanguage(UI.lang.value));
     if (UI.pierce) UI.pierce.addEventListener("change", () => { pierceEnabled = UI.pierce.checked; refresh(); });
     if (UI.zghost) UI.zghost.addEventListener("change", () => { zghostEnabled = UI.zghost.checked; refresh(); });
+    if (UI.dispGhost) UI.dispGhost.addEventListener("change", () => { dispGhostEnabled = UI.dispGhost.checked; refresh(); });
     UI.focusZoom.addEventListener("click", focusZoomSelection);
     UI.close.addEventListener("click", () => {
         views[0].zSpacingModeOverride = null;
@@ -3389,6 +3786,17 @@ async function launch() {
     if (params.get("zghost") === "1") {
         zghostEnabled = true;
         if (UI.zghost) UI.zghost.checked = true;
+    }
+    if (params.get("dispghost") === "1") {
+        dispGhostEnabled = true;
+        if (UI.dispGhost) UI.dispGhost.checked = true;
+    } else if (params.get("dispghost") === "0") {
+        dispGhostEnabled = false;
+        if (UI.dispGhost) UI.dispGhost.checked = false;
+    }
+    const colorParam = params.get("color") ?? params.get("colormode");
+    if (colorParam === "layer_multi" || colorParam === "mono_blue") {
+        colorMode = colorParam;
     }
     if (params.get("framing") === "core") framingMode = "core";
     const styleParam = params.get("style");

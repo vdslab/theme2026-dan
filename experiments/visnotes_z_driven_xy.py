@@ -23,7 +23,7 @@ Implements Phase 1B of research_plan_revision.md (Rev. 2, 2026-12-17):
 from __future__ import annotations
 
 import copy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from itertools import groupby
 import math
 from pathlib import Path
@@ -123,6 +123,15 @@ class ZDrivenXYConfig:
     # Guarded lexicographic monotonic acceptance gate (§3.3).
     eps_mvar: float = 0.005
     max_bphys_increase_ratio: float = 0.05
+    # Staged-tau warm-start schedule (§Phase 2 monotonic Pareto guarantee).
+    staged_tau: bool = True
+    tau_stage_step: float = 0.02
+    max_tau_stages: int = 4
+    # Post-Z active piercing suppression after accepted rounds / layer compression.
+    post_piercing_passes: int = 2
+    post_piercing_max_attempts: int = 96
+    # Viewer displacement-ghost metadata ("initial_nodes": [[x0, y0], ...]).
+    include_initial_nodes: bool = True
     # Randomness & backend.
     seed: int = 0
     backend: str = "auto"
@@ -144,6 +153,113 @@ class ZDrivenXYConfig:
             raise ValueError("Invalid area_ratio bounds.")
         if self.max_cliques < 1:
             raise ValueError("max_cliques must be >= 1.")
+        if not math.isfinite(self.tau_stage_step) or self.tau_stage_step <= 0.0:
+            raise ValueError(f"tau_stage_step must be finite and positive, got {self.tau_stage_step!r}")
+        if self.max_tau_stages < 1:
+            raise ValueError(f"max_tau_stages must be >= 1, got {self.max_tau_stages!r}")
+        if self.post_piercing_passes < 0 or self.post_piercing_max_attempts < 0:
+            raise ValueError("post_piercing_passes and post_piercing_max_attempts must be nonnegative.")
+
+
+def build_tau_schedule(
+    target_tau: float,
+    *,
+    step: float = 0.02,
+    max_stages: int = 4,
+) -> tuple[float, ...]:
+    """Build an automatic ascending staged-tau schedule ending at target_tau.
+
+    Examples (step=0.02, max_stages=4):
+      0.00 -> ()
+      0.02 -> (0.02,)
+      0.04 -> (0.02, 0.04)
+      0.05 -> (0.02, 0.04, 0.05)
+      0.06 -> (0.02, 0.04, 0.06)
+      0.08 -> (0.02, 0.04, 0.06, 0.08)
+      0.10 -> (0.02, 0.04, 0.06, 0.10)
+    """
+    tau_f = float(target_tau)
+    if not math.isfinite(tau_f) or tau_f < 0.0:
+        raise ValueError(f"target_tau must be finite and nonnegative, got {target_tau!r}")
+    if tau_f <= 0.0:
+        return ()
+    if max_stages <= 1 or step <= 0.0 or tau_f <= step + 1e-12:
+        return (tau_f,)
+    stages: list[float] = []
+    for k in range(1, int(max_stages)):
+        cand = round(float(k) * float(step), 10)
+        if cand < tau_f - 1e-12:
+            stages.append(cand)
+        else:
+            break
+    stages.append(tau_f)
+    return tuple(stages)
+
+
+def _normalize_tau_schedule(
+    target_tau: float,
+    tau_schedule: Sequence[float] | None,
+    cfg: ZDrivenXYConfig,
+) -> tuple[float, ...]:
+    """Validate and normalize an explicit or automatic staged-tau schedule."""
+    tau_f = float(target_tau)
+    if tau_schedule is None:
+        if tau_f <= 0.0:
+            return ()
+        if cfg.staged_tau:
+            return build_tau_schedule(
+                tau_f,
+                step=float(cfg.tau_stage_step),
+                max_stages=int(cfg.max_tau_stages),
+            )
+        return (tau_f,)
+
+    cleaned: list[float] = []
+    prev = -1.0
+    for raw in tau_schedule:
+        val = float(raw)
+        if not math.isfinite(val) or val < 0.0:
+            raise ValueError(f"tau_schedule values must be finite and nonnegative, got {raw!r}")
+        if val > tau_f + 1e-12:
+            raise ValueError(f"tau_schedule value {val} exceeds target tau {tau_f}.")
+        if val + 1e-12 < prev:
+            raise ValueError(f"tau_schedule must be non-decreasing, got {list(tau_schedule)!r}")
+        prev = val
+        if val <= 0.0:
+            continue
+        clamped = min(val, tau_f)
+        if not cleaned or clamped > cleaned[-1] + 1e-12:
+            cleaned.append(clamped)
+    return tuple(cleaned)
+
+
+def attach_initial_nodes_to_layout(
+    layout: dict[str, Any],
+    ref_data: dict[str, Any],
+    *,
+    inplace: bool = False,
+) -> dict[str, Any]:
+    """Attach lightweight initial XY coordinates (`initial_nodes`: [[x0, y0], ...]) for viewer ghosts.
+
+    Preserves full backward compatibility with all existing layout consumers by adding
+    only a top-level array aligned 1-to-1 with `layout["nodes"]`.
+    """
+    out = layout if inplace else copy.deepcopy(layout)
+    ref_nodes = ref_data.get("nodes", ())
+    ref_by_id = {
+        n["id"]: [float(n["x"]), float(n["y"])]
+        for n in ref_nodes
+        if isinstance(n, dict) and "id" in n and "x" in n and "y" in n
+    }
+    initial_coords: list[list[float]] = []
+    for node in out.get("nodes", ()):
+        nid = node["id"]
+        if nid in ref_by_id:
+            initial_coords.append(list(ref_by_id[nid]))
+        else:
+            initial_coords.append([float(node["x"]), float(node["y"])])
+    out["initial_nodes"] = initial_coords
+    return out
 
 
 def _signed_area_2d(pts: np.ndarray) -> float:
@@ -294,6 +410,13 @@ class BoundedXYWorkspace:
             (min(a, b), max(a, b)) for a, b in extract_overlaps_strtree(data)
         )
 
+    def set_tau(self, stage_tau: float) -> None:
+        """Update active displacement radius while strictly keeping P^(0) reference guards unchanged."""
+        tau_f = float(stage_tau)
+        if not math.isfinite(tau_f) or tau_f < 0.0:
+            raise ValueError(f"stage_tau must be finite and nonnegative, got {stage_tau!r}")
+        self.tau_abs = tau_f * self.s_ref * (1.0 - 1e-11)
+
     def copy_state(self) -> np.ndarray:
         return self.cur_xy.copy()
 
@@ -412,6 +535,7 @@ class BoundedXYWorkspace:
         target_piercings: Sequence[tuple[int, int]] = (),
         layers: np.ndarray | None = None,
         delta_vis: float = 0.03,
+        forbid_same_layer_overlap: bool = False,
     ) -> tuple[bool, str, float, dict[int, np.ndarray], dict[int, tuple[Polygon, float, float, float, tuple[float, float, float, float]]], list[int]]:
         """Validate hard constraints and compute exact local delta E_XY (§2.3(2)).
 
@@ -502,6 +626,43 @@ class BoundedXYWorkspace:
             p = self.cur_polys[e_idx]
             assert p is not None
             return p
+
+        # Optional strict same-layer zero-overlap guard (used by post-Z piercing suppression).
+        if forbid_same_layer_overlap and layers is not None and affected:
+            valid_arr = self.valid_face_arr
+            bx = self.cur_bboxes[valid_arr]
+            for e_idx in affected:
+                e_layer = int(layers[e_idx])
+                poly_e = new_face_info[e_idx][0]
+                nb_box = new_face_info[e_idx][4]
+                mask_new = (
+                    (bx[:, 0] <= nb_box[2])
+                    & (bx[:, 2] >= nb_box[0])
+                    & (bx[:, 1] <= nb_box[3])
+                    & (bx[:, 3] >= nb_box[1])
+                )
+                for nb in valid_arr[mask_new].tolist():
+                    if nb == e_idx or int(layers[nb]) != e_layer:
+                        continue
+                    poly_nb = get_new_poly(nb)
+                    if poly_e.intersects(poly_nb) and float(poly_e.intersection(poly_nb).area) > AREA_TOLERANCE:
+                        return False, "same_layer_overlap", 0.0, clipped, new_face_info, [e_idx, nb]
+            # Also check affected-affected pairs on the same layer whose new boxes overlap.
+            if len(affected) >= 2:
+                for i_pos in range(len(affected)):
+                    ea = affected[i_pos]
+                    la = int(layers[ea])
+                    ba = new_face_info[ea][4]
+                    pa = new_face_info[ea][0]
+                    for j_pos in range(i_pos + 1, len(affected)):
+                        eb = affected[j_pos]
+                        if int(layers[eb]) != la:
+                            continue
+                        bb = new_face_info[eb][4]
+                        if ba[0] <= bb[2] and ba[2] >= bb[0] and ba[1] <= bb[3] and ba[3] >= bb[1]:
+                            pb = new_face_info[eb][0]
+                            if pa.intersects(pb) and float(pa.intersection(pb).area) > AREA_TOLERANCE:
+                                return False, "same_layer_overlap", 0.0, clipped, new_face_info, [ea, eb]
 
         # --- Local exact delta E_XY computation (§2.3(2), vectorized) ---
         delta_e = 0.0
@@ -668,7 +829,7 @@ class BoundedXYWorkspace:
                 d_can += new_c - old_c
             delta_e += self.cfg.w_can * d_can
 
-        # Term 3: Active piercings P_active.
+        # Term 3: Active piercings P_active (with discrete elimination bonus mirroring Term 1 cut_bonus).
         if target_piercings and self.cfg.w_prc > 0.0:
             moved_set = set(moved_ids)
             d_prc = 0.0
@@ -679,11 +840,17 @@ class BoundedXYWorkspace:
                 if old_pf is None:
                     continue
                 old_pt = Point(float(self.cur_xy[v, 0]), float(self.cur_xy[v, 1]))
-                old_d = float(old_pt.distance(old_pf.exterior)) if old_pt.within(old_pf) else 0.0
+                old_in = bool(old_pt.within(old_pf))
+                old_d = float(old_pt.distance(old_pf.exterior)) if old_in else 0.0
                 new_pf = get_new_poly(f)
                 new_pt = Point(float(cand_xy[v, 0]), float(cand_xy[v, 1]))
-                new_d = float(new_pt.distance(new_pf.exterior)) if new_pt.within(new_pf) else 0.0
+                new_in = bool(new_pt.within(new_pf))
+                new_d = float(new_pt.distance(new_pf.exterior)) if new_in else 0.0
                 d_prc += (new_d * new_d - old_d * old_d) * inv_s2
+                if old_in and not new_in:
+                    d_prc -= 0.02
+                elif (not old_in) and new_in:
+                    d_prc += 0.02
             delta_e += self.cfg.w_prc * d_prc
 
         # Term 5: Anchor displacement energy.
@@ -750,6 +917,7 @@ class BoundedXYWorkspace:
         layers: np.ndarray | None = None,
         delta_vis: float = 0.03,
         enable_one_ring_absorption: bool = True,
+        forbid_same_layer_overlap: bool = False,
     ) -> tuple[bool, float, str]:
         """Try line-search steps; if blocked by shape guards, attempt 1-ring shape absorption."""
         last_violated: list[int] = []
@@ -768,6 +936,7 @@ class BoundedXYWorkspace:
                 target_piercings=target_piercings,
                 layers=layers,
                 delta_vis=delta_vis,
+                forbid_same_layer_overlap=forbid_same_layer_overlap,
             )
             if ok:
                 self.commit_move(clipped, info)
@@ -809,6 +978,7 @@ class BoundedXYWorkspace:
                     target_piercings=target_piercings,
                     layers=layers,
                     delta_vis=delta_vis,
+                    forbid_same_layer_overlap=forbid_same_layer_overlap,
                 )
                 if ok:
                     self.commit_move(clipped, info)
@@ -1198,7 +1368,7 @@ def extract_active_piercings(
     polys = [ws.cur_polys[e] for e in ws.valid_face_ids]
     tree = STRtree(polys)
     strict = ws.cfg.penetration_mode == "strict"
-    budget_cutoff = 1.6 * ws.tau_abs + 1e-9
+    budget_cutoff = 2.0 * ws.tau_abs + 1e-9
 
     found: list[tuple[int, int, float]] = []
     for v in range(ws.n_nodes):
@@ -1234,101 +1404,187 @@ def run_piercing_pushout(
     ws: BoundedXYWorkspace,
     layers: np.ndarray,
     delta_vis: float,
+    *,
+    max_attempts: int | None = None,
+    max_passes: int = 1,
+    forbid_same_layer_overlap: bool = False,
 ) -> dict[str, Any]:
-    """Push active pierced vertices outside non-member face boundaries (or retract nearest edge)."""
+    """Push active pierced vertices outside non-member face boundaries (vertex / edge / dual push-retract)."""
     if ws.tau_abs <= 0.0:
-        return {"attempted": 0, "accepted_moves": 0, "eliminated": 0}
-    candidates = extract_active_piercings(ws, layers)
-    if not candidates:
-        return {"attempted": 0, "accepted_moves": 0, "eliminated": 0}
+        return {"attempted": 0, "accepted_moves": 0, "eliminated": 0, "passes_run": 0}
+    eff_max_attempts = int(ws.cfg.max_piercing_per_round if max_attempts is None else max_attempts)
+    eff_max_passes = max(1, int(max_passes))
+    if eff_max_attempts <= 0:
+        return {"attempted": 0, "accepted_moves": 0, "eliminated": 0, "passes_run": 0}
 
     attempted = 0
     accepted = 0
     eliminated = 0
+    passes_run = 0
     margin = max(0.002 * ws.s_ref, 1e-5 * ws.s_ref)
+    failed_pairs: set[tuple[int, int]] = set()
 
-    for v, f_idx, _ in candidates[: int(ws.cfg.max_piercing_per_round)]:
-        poly_f = ws.cur_polys[f_idx]
-        if poly_f is None:
-            continue
-        pt = Point(float(ws.cur_xy[v, 0]), float(ws.cur_xy[v, 1]))
-        if not pt.within(poly_f):
-            continue
-        attempted += 1
-        _, q_pt = nearest_points(pt, poly_f.exterior)
-        vec = np.array([float(q_pt.x) - float(ws.cur_xy[v, 0]), float(q_pt.y) - float(ws.cur_xy[v, 1])], dtype=np.float64)
-        dist = float(np.hypot(vec[0], vec[1]))
-        if dist <= 1e-12 * ws.s_ref:
-            c_vec = ws.cur_xy[v] - np.array([float(poly_f.centroid.x), float(poly_f.centroid.y)], dtype=np.float64)
-            cn = float(np.hypot(c_vec[0], c_vec[1]))
-            u = (c_vec / cn) if cn > 1e-12 * ws.s_ref else np.array([1.0, 0.0], dtype=np.float64)
-        else:
-            u = vec / dist
-        push_dist = dist + margin
+    for _pass_idx in range(eff_max_passes):
+        candidates = extract_active_piercings(ws, layers)
+        if not candidates:
+            break
+        passes_run += 1
+        pass_attempted = 0
+        pass_accepted = 0
+        pass_eliminated = 0
 
-        # Strategy 1: Push vertex v outward past boundary.
-        moved = False
-        if v not in ws.frozen_nodes:
-            ok, _, _ = ws.try_line_search_move(
-                {v: u * push_dist},
-                step_fractions=(1.0, 0.75, 0.5),
-                target_piercings=((v, f_idx),),
-                layers=layers,
-                delta_vis=delta_vis,
-                enable_one_ring_absorption=True,
+        for v, f_idx, _ in candidates:
+            if pass_attempted >= eff_max_attempts:
+                break
+            pair_key = (v, f_idx)
+            if pair_key in failed_pairs:
+                continue
+            poly_f = ws.cur_polys[f_idx]
+            if poly_f is None:
+                continue
+            pt = Point(float(ws.cur_xy[v, 0]), float(ws.cur_xy[v, 1]))
+            if not pt.within(poly_f):
+                continue
+            pass_attempted += 1
+            attempted += 1
+            _, q_pt = nearest_points(pt, poly_f.exterior)
+            vec = np.array(
+                [float(q_pt.x) - float(ws.cur_xy[v, 0]), float(q_pt.y) - float(ws.cur_xy[v, 1])],
+                dtype=np.float64,
             )
-            if ok:
-                accepted += 1
-                moved = True
+            dist = float(np.hypot(vec[0], vec[1]))
+            if dist <= 1e-12 * ws.s_ref:
+                c_vec = ws.cur_xy[v] - np.array([float(poly_f.centroid.x), float(poly_f.centroid.y)], dtype=np.float64)
+                cn = float(np.hypot(c_vec[0], c_vec[1]))
+                u = (c_vec / cn) if cn > 1e-12 * ws.s_ref else np.array([1.0, 0.0], dtype=np.float64)
+            else:
+                u = vec / dist
+            push_dist = dist + margin
 
-        # Strategy 2: Retract the nearest boundary edge endpoints of face f inward.
-        if not moved:
-            ring = ws.face_rings[f_idx]
-            if ring is not None and len(ring) >= 3:
-                q_arr = np.array([float(q_pt.x), float(q_pt.y)], dtype=np.float64)
-                ring_list = ring.tolist()
-                best_seg = None
-                best_seg_d = float("inf")
-                m = len(ring_list)
-                for idx_r in range(m):
-                    u1 = int(ring_list[idx_r])
-                    u2 = int(ring_list[(idx_r + 1) % m])
-                    p1, p2 = ws.cur_xy[u1], ws.cur_xy[u2]
-                    seg = p2 - p1
-                    s2 = float(np.dot(seg, seg))
-                    t_proj = 0.0 if s2 <= 1e-18 else min(1.0, max(0.0, float(np.dot(q_arr - p1, seg) / s2)))
-                    proj = p1 + t_proj * seg
-                    sd = float(np.linalg.norm(q_arr - proj))
-                    if sd < best_seg_d:
-                        best_seg_d = sd
-                        best_seg = (u1, u2)
-                if best_seg is not None:
-                    prop = {
-                        w: -u * (push_dist / math.sqrt(ws.node_degrees[w]))
-                        for w in set(best_seg)
-                        if w not in ws.frozen_nodes
-                    }
-                    if prop:
-                        ok, _, _ = ws.try_line_search_move(
-                            prop,
-                            step_fractions=(1.0, 0.5, 0.25),
-                            target_piercings=((v, f_idx),),
-                            layers=layers,
-                            delta_vis=delta_vis,
-                            enable_one_ring_absorption=True,
-                        )
-                        if ok:
-                            accepted += 1
-                            moved = True
+            # Strategy 1: Push vertex v outward past boundary.
+            moved_any = False
+            cleared = False
+            if v not in ws.frozen_nodes:
+                ok, _, _ = ws.try_line_search_move(
+                    {v: u * push_dist},
+                    step_fractions=(1.0, 0.75, 0.5),
+                    target_piercings=((v, f_idx),),
+                    layers=layers,
+                    delta_vis=delta_vis,
+                    enable_one_ring_absorption=True,
+                    forbid_same_layer_overlap=forbid_same_layer_overlap,
+                )
+                if ok:
+                    accepted += 1
+                    pass_accepted += 1
+                    moved_any = True
+                    poly_f_mid = ws.cur_polys[f_idx]
+                    if poly_f_mid is not None:
+                        pt_mid = Point(float(ws.cur_xy[v, 0]), float(ws.cur_xy[v, 1]))
+                        if not pt_mid.within(poly_f_mid):
+                            cleared = True
+                        else:
+                            # Refresh remaining distance & direction after partial vertex push.
+                            _, q_pt = nearest_points(pt_mid, poly_f_mid.exterior)
+                            vec = np.array(
+                                [float(q_pt.x) - float(ws.cur_xy[v, 0]), float(q_pt.y) - float(ws.cur_xy[v, 1])],
+                                dtype=np.float64,
+                            )
+                            dist = float(np.hypot(vec[0], vec[1]))
+                            if dist > 1e-12 * ws.s_ref:
+                                u = vec / dist
+                            push_dist = dist + margin
 
-        if moved:
-            poly_f_after = ws.cur_polys[f_idx]
-            if poly_f_after is not None:
-                pt_after = Point(float(ws.cur_xy[v, 0]), float(ws.cur_xy[v, 1]))
-                if not pt_after.within(poly_f_after):
-                    eliminated += 1
+            # Locate nearest boundary segment of face f for Strategy 2 & Strategy 3.
+            best_seg: tuple[int, int] | None = None
+            if not cleared:
+                ring = ws.face_rings[f_idx]
+                if ring is not None and len(ring) >= 3:
+                    q_arr = np.array([float(q_pt.x), float(q_pt.y)], dtype=np.float64)
+                    ring_list = ring.tolist()
+                    best_seg_d = float("inf")
+                    m = len(ring_list)
+                    for idx_r in range(m):
+                        u1 = int(ring_list[idx_r])
+                        u2 = int(ring_list[(idx_r + 1) % m])
+                        p1, p2 = ws.cur_xy[u1], ws.cur_xy[u2]
+                        seg = p2 - p1
+                        s2 = float(np.dot(seg, seg))
+                        t_proj = 0.0 if s2 <= 1e-18 else min(1.0, max(0.0, float(np.dot(q_arr - p1, seg) / s2)))
+                        proj = p1 + t_proj * seg
+                        sd = float(np.linalg.norm(q_arr - proj))
+                        if sd < best_seg_d:
+                            best_seg_d = sd
+                            best_seg = (u1, u2)
 
-    return {"attempted": attempted, "accepted_moves": accepted, "eliminated": eliminated}
+            # Strategy 2: Retract the nearest boundary edge endpoints of face f inward.
+            if not cleared and best_seg is not None:
+                prop = {
+                    w: -u * (push_dist / math.sqrt(ws.node_degrees[w]))
+                    for w in set(best_seg)
+                    if w != v and w not in ws.frozen_nodes
+                }
+                if prop:
+                    ok, _, _ = ws.try_line_search_move(
+                        prop,
+                        step_fractions=(1.0, 0.5, 0.25),
+                        target_piercings=((v, f_idx),),
+                        layers=layers,
+                        delta_vis=delta_vis,
+                        enable_one_ring_absorption=True,
+                        forbid_same_layer_overlap=forbid_same_layer_overlap,
+                    )
+                    if ok:
+                        accepted += 1
+                        pass_accepted += 1
+                        moved_any = True
+                        poly_f_mid = ws.cur_polys[f_idx]
+                        if poly_f_mid is not None:
+                            pt_mid = Point(float(ws.cur_xy[v, 0]), float(ws.cur_xy[v, 1]))
+                            if not pt_mid.within(poly_f_mid):
+                                cleared = True
+
+            # Strategy 3: Dual push-retract (move v outward and nearest boundary edge inward simultaneously).
+            if not cleared and best_seg is not None and v not in ws.frozen_nodes:
+                dual_prop: dict[int, np.ndarray] = {v: u * (0.60 * push_dist)}
+                for w in set(best_seg):
+                    if w != v and w not in ws.frozen_nodes:
+                        dual_prop[w] = -u * (0.55 * push_dist / math.sqrt(ws.node_degrees[w]))
+                if len(dual_prop) >= 2:
+                    ok, _, _ = ws.try_line_search_move(
+                        dual_prop,
+                        step_fractions=(1.0, 0.75, 0.5),
+                        target_piercings=((v, f_idx),),
+                        layers=layers,
+                        delta_vis=delta_vis,
+                        enable_one_ring_absorption=True,
+                        forbid_same_layer_overlap=forbid_same_layer_overlap,
+                    )
+                    if ok:
+                        accepted += 1
+                        pass_accepted += 1
+                        moved_any = True
+                        poly_f_mid = ws.cur_polys[f_idx]
+                        if poly_f_mid is not None:
+                            pt_mid = Point(float(ws.cur_xy[v, 0]), float(ws.cur_xy[v, 1]))
+                            if not pt_mid.within(poly_f_mid):
+                                cleared = True
+
+            if cleared:
+                eliminated += 1
+                pass_eliminated += 1
+            elif not moved_any:
+                failed_pairs.add(pair_key)
+
+        if pass_accepted == 0:
+            break
+
+    return {
+        "attempted": attempted,
+        "accepted_moves": accepted,
+        "eliminated": eliminated,
+        "passes_run": passes_run,
+    }
 
 
 def extract_residual_canopy_pairs(
@@ -1610,6 +1866,7 @@ def _finalize_with_adaptive_z_and_audit(
     round_history: list[dict[str, Any]],
     started_at: float,
     method_tag: str,
+    include_initial_nodes: bool = True,
     extra_meta: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run Stage-2 Water-Filling Adaptive Z-Spacing and independent audit."""
@@ -1637,6 +1894,8 @@ def _finalize_with_adaptive_z_and_audit(
         z_step_ratio=delta_vis,
         k_ref=k_ref,
     )
+    if include_initial_nodes:
+        final_layout = attach_initial_nodes_to_layout(final_layout, ref_data, inplace=True)
 
     vis_uniform = evaluate_visibility(
         best_layout,
@@ -1722,16 +1981,155 @@ def _finalize_with_adaptive_z_and_audit(
     return final_layout, report
 
 
-def solve_z_driven_bounded_xy(
-    input_data: dict[str, Any],
-    cfg: ZDrivenXYConfig | None = None,
+def _apply_post_z_piercing_suppression(
+    ws: BoundedXYWorkspace,
+    cand_z: dict[str, Any],
     *,
+    prev_gate_vis: dict[str, Any],
+    baseline_z: dict[str, Any],
+    cfg: ZDrivenXYConfig,
+    delta_vis: float,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run safe post-Z Piercing-Pushout with per-move same-layer overlap & Paradox Guard enforcement."""
+    if (
+        not cfg.enable_piercing_pushout
+        or cfg.post_piercing_passes <= 0
+        or cfg.post_piercing_max_attempts <= 0
+        or ws.tau_abs <= 0.0
+        or int(cand_z["vis"]["penetration_count"]) <= 0
+    ):
+        return cand_z, {"attempted": 0, "accepted_moves": 0, "eliminated": 0, "applied": False}
+
+    pre_post_xy = ws.copy_state()
+    post_stats = run_piercing_pushout(
+        ws,
+        cand_z["layers"],
+        delta_vis,
+        max_attempts=int(cfg.post_piercing_max_attempts),
+        max_passes=int(cfg.post_piercing_passes),
+        forbid_same_layer_overlap=True,
+    )
+    if post_stats["accepted_moves"] <= 0:
+        return cand_z, {
+            "attempted": int(post_stats["attempted"]),
+            "accepted_moves": 0,
+            "eliminated": 0,
+            "applied": False,
+        }
+
+    post_data = ws.export_data(cand_z["layers"])
+    post_ov = extract_overlaps_strtree(post_data)
+    post_vis = evaluate_visibility(
+        post_data,
+        layers=cand_z["layers"],
+        layer_heights=None,
+        z_step_ratio=delta_vis,
+        overlaps=post_ov,
+        penetration_mode=cfg.penetration_mode,
+    )
+    gate_ok, _ = _passes_guarded_monotonic_gate(
+        prev_gate_vis, post_vis, cfg, baseline_vis=baseline_z["vis"],
+    )
+    if (
+        post_vis["overlap_violation_count"] == 0
+        and post_vis["penetration_count"] < cand_z["vis"]["penetration_count"]
+        and post_vis["mvar"] >= cand_z["vis"]["mvar"] - 5e-4
+        and post_vis["b_phys"] <= cand_z["vis"]["b_phys"] * 1.005 + 1e-9
+        and gate_ok
+    ):
+        reduced = int(cand_z["vis"]["penetration_count"]) - int(post_vis["penetration_count"])
+        post_prob = prepare_problem(post_data, reg=cfg.reg, overlaps=post_ov)
+        updated_z = dict(cand_z)
+        updated_z["layout"] = post_data
+        updated_z["overlaps"] = post_ov
+        updated_z["problem"] = post_prob
+        updated_z["omega"] = (
+            len(clique_witness(post_prob.adjacency, max(1, cand_z["k_dsatur"])))
+            if post_prob.n > 0
+            else 0
+        )
+        updated_z["vis"] = post_vis
+        return updated_z, {
+            "attempted": int(post_stats["attempted"]),
+            "accepted_moves": int(post_stats["accepted_moves"]),
+            "eliminated": reduced,
+            "applied": True,
+        }
+
+    ws.restore_state(pre_post_xy)
+    return cand_z, {
+        "attempted": int(post_stats["attempted"]),
+        "accepted_moves": 0,
+        "eliminated": 0,
+        "applied": False,
+    }
+
+
+def _apply_operator_overrides(
+    config: ZDrivenXYConfig,
+    *,
+    enable_clique_breaker: bool | None = None,
+    enable_piercing_pushout: bool | None = None,
+    enable_canopy_slide: bool | None = None,
+) -> ZDrivenXYConfig:
+    updates: dict[str, Any] = {}
+    if enable_clique_breaker is not None:
+        updates["enable_clique_breaker"] = bool(enable_clique_breaker)
+    if enable_piercing_pushout is not None:
+        updates["enable_piercing_pushout"] = bool(enable_piercing_pushout)
+    if enable_canopy_slide is not None:
+        updates["enable_canopy_slide"] = bool(enable_canopy_slide)
+    return replace(config, **updates) if updates else config
+
+
+def _init_operator_totals(config: ZDrivenXYConfig) -> dict[str, dict[str, Any]]:
+    return {
+        "clique_breaker": {
+            "enabled": bool(config.enable_clique_breaker),
+            "attempted": 0,
+            "accepted_moves": 0,
+            "broken_pairs": 0,
+            "cliques_hit": 0,
+        },
+        "piercing_pushout": {
+            "enabled": bool(config.enable_piercing_pushout),
+            "attempted": 0,
+            "accepted_moves": 0,
+            "eliminated": 0,
+            "post_attempted": 0,
+            "post_accepted_moves": 0,
+            "post_eliminated": 0,
+        },
+        "canopy_slide": {
+            "enabled": bool(config.enable_canopy_slide),
+            "attempted": 0,
+            "accepted_moves": 0,
+        },
+    }
+
+
+def _run_staged_z_driven_pipeline(
+    input_data: dict[str, Any],
+    config: ZDrivenXYConfig,
+    *,
+    stage_schedule: tuple[float, ...],
+    capture_taus: tuple[float, ...],
     k_ref: int | None = None,
     delta_vis: float | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Run the full Z-Driven Bounded XY Relaxation + Canopy-Free + Adaptive Z pipeline."""
+    include_initial_nodes: bool = True,
+) -> list[tuple[float, dict[str, Any], dict[str, Any]]]:
+    """Core staged-tau warm-start alternating Z-XY loop with monotonic Pareto guarantee.
+
+    Invariants maintained across every stage `stage_tau`:
+      (i)  Bounded displacement ball is ALWAYS centered at original P^(0):
+           ||p_v - p_v^(0)||_2 <= stage_tau * S_ref.
+      (ii) Cumulative Paradox Guard ALWAYS enforces both non-regression from the
+           previous accepted stage solution AND the baseline (tau=0) guard floor.
+      (iii) If a larger-tau stage finds no accepted improvement (or its full-budget
+           polish fails the guard), the previous stage's verified accepted solution
+           is preserved intact (never rolling back to FixedXY).
+    """
     started_at = time.perf_counter()
-    config = cfg or ZDrivenXYConfig()
 
     # Determine fixed reference K_ref and delta_vis(K_ref) from initial coordinates P^(0).
     init_overlaps = extract_overlaps_strtree(input_data)
@@ -1746,7 +2144,7 @@ def solve_z_driven_bounded_xy(
     init_omega = len(clique_witness(init_problem.adjacency, max(1, k_ref))) if init_problem.n > 0 else 0
 
     # Step 0: Initial Z optimization on P^(0) with final full budget.
-    # This guarantees: (1) tau=0 is strictly subsumed without budget cherry-picking,
+    # Guarantees: (1) tau=0 is strictly subsumed without budget cherry-picking,
     # (2) if all XY rounds are rejected, output is bit-identical to tau=0, and
     # (3) cumulative Paradox Guard compares against the exact tau=0 baseline.
     baseline_z = optimize_z_for_coords(
@@ -1756,188 +2154,449 @@ def solve_z_driven_bounded_xy(
         budget=config.z_budget_final,
         seed=config.seed,
     )
-    best_z = baseline_z
     ws = BoundedXYWorkspace(input_data, config)
+    verified_best_xy = ws.ref_xy.copy()
+    verified_best_z = baseline_z
+    verified_best_stage_tau = 0.0
+
     round_history: list[dict[str, Any]] = [
         {
             "round": 0,
+            "stage_index": 0,
+            "stage_tau": 0.0,
             "stage": "initial_fixed_xy",
             "accepted": True,
             "gate_reason": "baseline",
-            "omega": best_z["omega"],
-            "used_layers": best_z["used_layer_count"],
-            "overlaps": len(best_z["overlaps"]),
-            "mvar": best_z["vis"]["mvar"],
-            "cvr80": best_z["vis"]["cvr80"],
-            "sop50": best_z["vis"]["sop50"],
-            "penetrations": best_z["vis"]["penetration_count"],
-            "b_phys": best_z["vis"]["b_phys"],
-            "elapsed_seconds": best_z["elapsed_seconds"],
+            "omega": baseline_z["omega"],
+            "used_layers": baseline_z["used_layer_count"],
+            "overlaps": len(baseline_z["overlaps"]),
+            "mvar": baseline_z["vis"]["mvar"],
+            "cvr80": baseline_z["vis"]["cvr80"],
+            "sop50": baseline_z["vis"]["sop50"],
+            "penetrations": baseline_z["vis"]["penetration_count"],
+            "b_phys": baseline_z["vis"]["b_phys"],
+            "elapsed_seconds": baseline_z["elapsed_seconds"],
         }
     ]
+    stage_summaries: list[dict[str, Any]] = [
+        {
+            "stage_index": 0,
+            "stage_tau": 0.0,
+            "accepted_in_stage": True,
+            "active_source_tau": 0.0,
+            "omega": int(baseline_z["omega"]),
+            "used_layers": int(baseline_z["used_layer_count"]),
+            "mvar": float(baseline_z["vis"]["mvar"]),
+            "cvr80": float(baseline_z["vis"]["cvr80"]),
+            "sop50": int(baseline_z["vis"]["sop50"]),
+            "penetrations": int(baseline_z["vis"]["penetration_count"]),
+            "b_phys": float(baseline_z["vis"]["b_phys"]),
+            "max_disp_norm": 0.0,
+            "stage_elapsed_seconds": float(baseline_z["elapsed_seconds"]),
+        }
+    ]
+    op_totals = _init_operator_totals(config)
+    any_op_enabled = bool(
+        config.enable_clique_breaker or config.enable_piercing_pushout or config.enable_canopy_slide
+    )
 
-    if config.tau > 0.0 and config.t_alt > 0 and ws.n_valid_faces > 0:
-        best_xy = ws.copy_state()
-        work_z = best_z
-        xy_ever_accepted = False
-        for r in range(1, int(config.t_alt) + 1):
-            r_t0 = time.perf_counter()
-            cur_layers = work_z["layers"]
-            cur_problem = work_z["problem"]
+    def _snapshot(target_tau: float, executed_schedule: list[float], stage_elapsed: float) -> tuple[float, dict[str, Any], dict[str, Any]]:
+        cfg_snap = replace(config, tau=float(target_tau))
+        layout, rep = _finalize_with_adaptive_z_and_audit(
+            input_data,
+            verified_best_z,
+            k_ref=k_ref,
+            delta_vis=delta_vis,
+            cfg=cfg_snap,
+            round_history=copy.deepcopy(round_history),
+            started_at=started_at,
+            method_tag="proposed_z_bounded_xy",
+            include_initial_nodes=include_initial_nodes,
+            extra_meta={
+                "initial_omega": int(init_omega),
+                "initial_overlaps": len(init_overlaps),
+                "initial_nonsharing_overlaps": int(init_w0),
+                "tau_schedule": list(executed_schedule),
+                "active_source_tau": float(verified_best_stage_tau),
+                "stage_elapsed_seconds": float(stage_elapsed),
+                "stages": copy.deepcopy(stage_summaries),
+                "operator_stats": copy.deepcopy(op_totals),
+                "enabled_operators": {
+                    "clique_breaker": bool(config.enable_clique_breaker),
+                    "piercing_pushout": bool(config.enable_piercing_pushout),
+                    "canopy_slide": bool(config.enable_canopy_slide),
+                },
+            },
+        )
+        return float(target_tau), layout, rep
 
-            # Step 1: Z-diagnosed bottleneck extraction.
-            omega_r, near_max_cliques = extract_bounded_near_max_cliques(
-                cur_problem,
-                layers=cur_layers,
-                max_cliques=config.max_cliques,
-                slack=config.clique_slack,
-                seed=config.seed + r * 97,
-            )
+    results: list[tuple[float, dict[str, Any], dict[str, Any]]] = []
+    captured_flags = [False] * len(capture_taus)
 
-            # Step 2a-2b: Dedicated XY operators with local E_XY & hard guards.
-            op_stats: dict[str, Any] = {}
-            if config.enable_clique_breaker:
-                op_stats["clique_breaker"] = run_clique_breaker(ws, near_max_cliques, cur_layers, delta_vis)
-            if config.enable_piercing_pushout:
-                op_stats["piercing_pushout"] = run_piercing_pushout(ws, cur_layers, delta_vis)
-            if config.enable_canopy_slide:
-                op_stats["canopy_slide"] = run_canopy_slide(ws, cur_layers, delta_vis)
+    def _maybe_capture(cur_tau: float, executed_schedule: list[float], stage_elapsed: float) -> None:
+        for idx, cap_t in enumerate(capture_taus):
+            if not captured_flags[idx] and abs(cap_t - cur_tau) <= 1e-12:
+                results.append(_snapshot(cap_t, executed_schedule, stage_elapsed))
+                captured_flags[idx] = True
 
-            total_xy_moves = sum(int(st.get("accepted_moves", 0)) for st in op_stats.values())
-            if total_xy_moves == 0:
+    _maybe_capture(0.0, [], float(baseline_z["elapsed_seconds"]))
+
+    executed_schedule: list[float] = []
+    for stage_idx, stage_tau in enumerate(stage_schedule, start=1):
+        s_t0 = time.perf_counter()
+        executed_schedule.append(float(stage_tau))
+        ws.set_tau(stage_tau)
+        # Warm-start from previous stage's verified accepted solution (never reset to P^(0)).
+        ws.restore_state(verified_best_xy)
+
+        stage_accepted_final = False
+        if stage_tau > 0.0 and config.t_alt > 0 and ws.n_valid_faces > 0 and any_op_enabled:
+            stage_best_xy = verified_best_xy.copy()
+            stage_best_z = verified_best_z
+            stage_best_budget = int(config.z_budget_final)
+            stage_xy_accepted = False
+            work_z = verified_best_z
+
+            for r in range(1, int(config.t_alt) + 1):
+                r_t0 = time.perf_counter()
+                cur_layers = work_z["layers"]
+                cur_problem = work_z["problem"]
+
+                # Step 1: Z-diagnosed bottleneck extraction (skip clique search if Clique-Breaker is off).
+                if config.enable_clique_breaker:
+                    omega_r, near_max_cliques = extract_bounded_near_max_cliques(
+                        cur_problem,
+                        layers=cur_layers,
+                        max_cliques=config.max_cliques,
+                        slack=config.clique_slack,
+                        seed=config.seed + (stage_idx - 1) * 1009 + r * 97,
+                    )
+                else:
+                    omega_r = int(work_z["omega"])
+                    near_max_cliques = []
+
+                # Step 2a-2b: Dedicated XY operators with local E_XY & hard guards.
+                op_stats: dict[str, Any] = {}
+                if config.enable_clique_breaker:
+                    cb_st = run_clique_breaker(ws, near_max_cliques, cur_layers, delta_vis)
+                    op_stats["clique_breaker"] = {"enabled": True, **cb_st}
+                    op_totals["clique_breaker"]["attempted"] += int(cb_st["attempted"])
+                    op_totals["clique_breaker"]["accepted_moves"] += int(cb_st["accepted_moves"])
+                    op_totals["clique_breaker"]["broken_pairs"] += int(cb_st["broken_pairs"])
+                    op_totals["clique_breaker"]["cliques_hit"] += int(cb_st["cliques_hit"])
+                else:
+                    op_stats["clique_breaker"] = {
+                        "enabled": False,
+                        "attempted": 0,
+                        "accepted_moves": 0,
+                        "broken_pairs": 0,
+                        "cliques_hit": 0,
+                    }
+
+                if config.enable_piercing_pushout:
+                    pp_st = run_piercing_pushout(ws, cur_layers, delta_vis)
+                    op_stats["piercing_pushout"] = {"enabled": True, **pp_st}
+                    op_totals["piercing_pushout"]["attempted"] += int(pp_st["attempted"])
+                    op_totals["piercing_pushout"]["accepted_moves"] += int(pp_st["accepted_moves"])
+                    op_totals["piercing_pushout"]["eliminated"] += int(pp_st["eliminated"])
+                else:
+                    op_stats["piercing_pushout"] = {
+                        "enabled": False,
+                        "attempted": 0,
+                        "accepted_moves": 0,
+                        "eliminated": 0,
+                    }
+
+                if config.enable_canopy_slide:
+                    cs_st = run_canopy_slide(ws, cur_layers, delta_vis)
+                    op_stats["canopy_slide"] = {"enabled": True, **cs_st}
+                    op_totals["canopy_slide"]["attempted"] += int(cs_st["attempted"])
+                    op_totals["canopy_slide"]["accepted_moves"] += int(cs_st["accepted_moves"])
+                else:
+                    op_stats["canopy_slide"] = {
+                        "enabled": False,
+                        "attempted": 0,
+                        "accepted_moves": 0,
+                    }
+
+                total_xy_moves = sum(int(st.get("accepted_moves", 0)) for st in op_stats.values())
+                if total_xy_moves == 0:
+                    round_history.append({
+                        "round": r,
+                        "stage_index": stage_idx,
+                        "stage_tau": float(stage_tau),
+                        "stage": "z_driven_xy",
+                        "accepted": False,
+                        "gate_reason": "no_xy_move_found",
+                        "omega_before": omega_r,
+                        "op_stats": op_stats,
+                        "elapsed_seconds": time.perf_counter() - r_t0,
+                    })
+                    break
+
+                # Step 2c: Re-solve Z on candidate XY with paired seed and apply cumulative guarded monotonic gate.
+                cand_data = ws.export_data()
+                r_budget = config.z_budget_final if r == int(config.t_alt) else config.z_budget_mid
+                cand_z = optimize_z_for_coords(
+                    cand_data,
+                    delta_vis=delta_vis,
+                    cfg=config,
+                    budget=r_budget,
+                    seed=config.seed,
+                )
+                accepted, gate_reason = _passes_guarded_monotonic_gate(
+                    stage_best_z["vis"], cand_z["vis"], config, baseline_vis=baseline_z["vis"],
+                )
                 round_history.append({
                     "round": r,
+                    "stage_index": stage_idx,
+                    "stage_tau": float(stage_tau),
                     "stage": "z_driven_xy",
-                    "accepted": False,
-                    "gate_reason": "no_xy_move_found",
-                    "omega_before": omega_r,
+                    "accepted": accepted,
+                    "gate_reason": gate_reason,
+                    "omega": cand_z["omega"],
+                    "used_layers": cand_z["used_layer_count"],
+                    "overlaps": len(cand_z["overlaps"]),
+                    "mvar": cand_z["vis"]["mvar"],
+                    "cvr80": cand_z["vis"]["cvr80"],
+                    "sop50": cand_z["vis"]["sop50"],
+                    "penetrations": cand_z["vis"]["penetration_count"],
+                    "b_phys": cand_z["vis"]["b_phys"],
                     "op_stats": op_stats,
                     "elapsed_seconds": time.perf_counter() - r_t0,
                 })
-                break
-
-            # Step 2c: Re-solve Z on candidate XY with paired seed and apply cumulative guarded monotonic gate.
-            cand_data = ws.export_data()
-            r_budget = config.z_budget_final if r == int(config.t_alt) else config.z_budget_mid
-            cand_z = optimize_z_for_coords(
-                cand_data,
-                delta_vis=delta_vis,
-                cfg=config,
-                budget=r_budget,
-                seed=config.seed,
-            )
-            accepted, gate_reason = _passes_guarded_monotonic_gate(
-                best_z["vis"], cand_z["vis"], config, baseline_vis=baseline_z["vis"],
-            )
-            round_history.append({
-                "round": r,
-                "stage": "z_driven_xy",
-                "accepted": accepted,
-                "gate_reason": gate_reason,
-                "omega": cand_z["omega"],
-                "used_layers": cand_z["used_layer_count"],
-                "overlaps": len(cand_z["overlaps"]),
-                "mvar": cand_z["vis"]["mvar"],
-                "cvr80": cand_z["vis"]["cvr80"],
-                "sop50": cand_z["vis"]["sop50"],
-                "penetrations": cand_z["vis"]["penetration_count"],
-                "b_phys": cand_z["vis"]["b_phys"],
-                "op_stats": op_stats,
-                "elapsed_seconds": time.perf_counter() - r_t0,
-            })
-            if accepted:
-                # Optional safe post-Z Piercing-Pushout when layer compression introduced new piercings.
-                if (
-                    config.enable_piercing_pushout
-                    and cand_z["vis"]["penetration_count"] > baseline_z["vis"]["penetration_count"]
-                ):
-                    pre_post_xy = ws.copy_state()
-                    post_stats = run_piercing_pushout(ws, cand_z["layers"], delta_vis)
-                    if post_stats["eliminated"] > 0:
-                        post_data = ws.export_data(cand_z["layers"])
-                        post_ov = extract_overlaps_strtree(post_data)
-                        post_vis = evaluate_visibility(
-                            post_data,
-                            layers=cand_z["layers"],
-                            layer_heights=None,
-                            z_step_ratio=delta_vis,
-                            overlaps=post_ov,
-                            penetration_mode=config.penetration_mode,
-                        )
-                        if (
-                            post_vis["overlap_violation_count"] == 0
-                            and post_vis["penetration_count"] < cand_z["vis"]["penetration_count"]
-                            and post_vis["mvar"] >= cand_z["vis"]["mvar"] - 1e-4
-                        ):
-                            post_prob = prepare_problem(post_data, reg=config.reg, overlaps=post_ov)
-                            cand_z = dict(cand_z)
-                            cand_z["layout"] = post_data
-                            cand_z["overlaps"] = post_ov
-                            cand_z["problem"] = post_prob
-                            cand_z["omega"] = (
-                                len(clique_witness(post_prob.adjacency, max(1, cand_z["k_dsatur"])))
-                                if post_prob.n > 0
-                                else 0
-                            )
-                            cand_z["vis"] = post_vis
-                            round_history[-1]["post_piercing_eliminated"] = int(post_stats["eliminated"])
-                            round_history[-1]["penetrations"] = int(post_vis["penetration_count"])
-                            round_history[-1]["mvar"] = float(post_vis["mvar"])
-                        else:
-                            ws.restore_state(pre_post_xy)
-                best_z = cand_z
-                best_xy = ws.copy_state()
-                work_z = cand_z
-                xy_ever_accepted = True
-            else:
-                # Allow continuing to next round if overlaps/cliques were strictly reduced
-                # (intermediate bridge), while strictly rolling back to best_xy if final gate fails.
-                if r < int(config.t_alt) and (
-                    len(cand_z["overlaps"]) < len(work_z["overlaps"])
-                    or cand_z["omega"] < work_z["omega"]
-                ):
+                if accepted:
+                    # Safe post-Z Piercing-Pushout to suppress piercings after layer compression / Z re-solve.
+                    cand_z, post_info = _apply_post_z_piercing_suppression(
+                        ws,
+                        cand_z,
+                        prev_gate_vis=stage_best_z["vis"],
+                        baseline_z=baseline_z,
+                        cfg=config,
+                        delta_vis=delta_vis,
+                    )
+                    op_totals["piercing_pushout"]["post_attempted"] += int(post_info["attempted"])
+                    if post_info["applied"]:
+                        op_totals["piercing_pushout"]["post_accepted_moves"] += int(post_info["accepted_moves"])
+                        op_totals["piercing_pushout"]["post_eliminated"] += int(post_info["eliminated"])
+                        round_history[-1]["post_piercing_eliminated"] = int(post_info["eliminated"])
+                        round_history[-1]["penetrations"] = int(cand_z["vis"]["penetration_count"])
+                        round_history[-1]["mvar"] = float(cand_z["vis"]["mvar"])
+                    stage_best_z = cand_z
+                    stage_best_xy = ws.copy_state()
+                    stage_best_budget = int(r_budget)
                     work_z = cand_z
+                    stage_xy_accepted = True
                 else:
-                    ws.restore_state(best_xy)
-                    break
+                    # Allow intermediate bridge round if overlaps/cliques strictly decreased,
+                    # while restoring stage_best_xy on rejection.
+                    if r < int(config.t_alt) and (
+                        len(cand_z["overlaps"]) < len(work_z["overlaps"])
+                        or cand_z["omega"] < work_z["omega"]
+                    ):
+                        work_z = cand_z
+                    else:
+                        ws.restore_state(stage_best_xy)
+                        break
 
-        # Restore strictly best accepted coordinates (guarantees monotonic Paradox Guard).
-        ws.restore_state(best_xy)
+            # Restore stage's best accepted coordinates before stage-end verification.
+            ws.restore_state(stage_best_xy)
 
-        # If XY was accepted at an intermediate mid-budget round, re-solve Z once with final full budget
-        # and verify it still passes the cumulative Paradox Guard against baseline_z (no cherry-picking).
-        if xy_ever_accepted and best_z["solver_report"]["iterations"] < config.z_budget_final and config.z_budget_final > config.z_budget_mid:
-            polished_z = optimize_z_for_coords(
-                ws.export_data(),
-                delta_vis=delta_vis,
-                cfg=config,
-                budget=config.z_budget_final,
-                seed=config.seed,
-            )
-            ok_final, _ = _passes_guarded_monotonic_gate(
-                baseline_z["vis"], polished_z["vis"], config, baseline_vis=baseline_z["vis"],
-            )
-            if ok_final:
-                best_z = polished_z
+            if stage_xy_accepted:
+                if (
+                    stage_best_budget < int(config.z_budget_final)
+                    and config.z_budget_final > config.z_budget_mid
+                ):
+                    polished_z = optimize_z_for_coords(
+                        ws.export_data(),
+                        delta_vis=delta_vis,
+                        cfg=config,
+                        budget=config.z_budget_final,
+                        seed=config.seed,
+                    )
+                    ok_final, polish_reason = _passes_guarded_monotonic_gate(
+                        verified_best_z["vis"], polished_z["vis"], config, baseline_vis=baseline_z["vis"],
+                    )
+                    if ok_final:
+                        polished_z, post_info = _apply_post_z_piercing_suppression(
+                            ws,
+                            polished_z,
+                            prev_gate_vis=verified_best_z["vis"],
+                            baseline_z=baseline_z,
+                            cfg=config,
+                            delta_vis=delta_vis,
+                        )
+                        op_totals["piercing_pushout"]["post_attempted"] += int(post_info["attempted"])
+                        if post_info["applied"]:
+                            op_totals["piercing_pushout"]["post_accepted_moves"] += int(post_info["accepted_moves"])
+                            op_totals["piercing_pushout"]["post_eliminated"] += int(post_info["eliminated"])
+                        verified_best_z = polished_z
+                        verified_best_xy = ws.copy_state()
+                        verified_best_stage_tau = float(stage_tau)
+                        stage_accepted_final = True
+                    else:
+                        # Roll back to PREVIOUS STAGE's verified accepted solution (never back to FixedXY).
+                        ws.restore_state(verified_best_xy)
+                        round_history.append({
+                            "round": int(config.t_alt) + 1,
+                            "stage_index": stage_idx,
+                            "stage_tau": float(stage_tau),
+                            "stage": "stage_polish_rollback",
+                            "accepted": False,
+                            "gate_reason": polish_reason,
+                            "omega": polished_z["omega"],
+                            "used_layers": polished_z["used_layer_count"],
+                            "mvar": polished_z["vis"]["mvar"],
+                            "b_phys": polished_z["vis"]["b_phys"],
+                        })
+                else:
+                    verified_best_z = stage_best_z
+                    verified_best_xy = stage_best_xy.copy()
+                    verified_best_stage_tau = float(stage_tau)
+                    stage_accepted_final = True
             else:
-                # Roll back cleanly to exact tau=0 baseline if full-budget Z violates guard.
-                ws.restore_state(ws.ref_xy)
-                best_z = baseline_z
+                # Preserve previous stage's verified accepted solution unchanged.
+                ws.restore_state(verified_best_xy)
 
-    return _finalize_with_adaptive_z_and_audit(
+        cur_max_disp = (
+            float(np.linalg.norm(verified_best_xy - ws.ref_xy, axis=1).max() / ws.s_ref)
+            if ws.n_nodes > 0
+            else 0.0
+        )
+        stage_elapsed = time.perf_counter() - s_t0
+        stage_summaries.append({
+            "stage_index": stage_idx,
+            "stage_tau": float(stage_tau),
+            "accepted_in_stage": stage_accepted_final,
+            "active_source_tau": float(verified_best_stage_tau),
+            "omega": int(verified_best_z["omega"]),
+            "used_layers": int(verified_best_z["used_layer_count"]),
+            "mvar": float(verified_best_z["vis"]["mvar"]),
+            "cvr80": float(verified_best_z["vis"]["cvr80"]),
+            "sop50": int(verified_best_z["vis"]["sop50"]),
+            "penetrations": int(verified_best_z["vis"]["penetration_count"]),
+            "b_phys": float(verified_best_z["vis"]["b_phys"]),
+            "max_disp_norm": cur_max_disp,
+            "stage_elapsed_seconds": float(stage_elapsed),
+        })
+        _maybe_capture(stage_tau, executed_schedule, stage_elapsed)
+
+    # Capture any remaining requested target tau not equal to the final stage (e.g., empty schedule for tau>0).
+    for idx, cap_t in enumerate(capture_taus):
+        if not captured_flags[idx]:
+            results.append(_snapshot(cap_t, executed_schedule, 0.0))
+            captured_flags[idx] = True
+
+    return results
+
+
+def solve_z_driven_bounded_xy(
+    input_data: dict[str, Any],
+    cfg: ZDrivenXYConfig | None = None,
+    *,
+    k_ref: int | None = None,
+    delta_vis: float | None = None,
+    tau_schedule: Sequence[float] | None = None,
+    include_initial_nodes: bool | None = None,
+    enable_clique_breaker: bool | None = None,
+    enable_piercing_pushout: bool | None = None,
+    enable_canopy_slide: bool | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run the full Z-Driven Bounded XY Relaxation + Canopy-Free + Adaptive Z pipeline.
+
+    Supports staged-tau warm-start (`tau_schedule` or automatic staged schedule via
+    `cfg.staged_tau`) so larger tau values strictly build on smaller accepted solutions
+    and never roll back to FixedXY when a larger-tau step is rejected by Paradox Guard.
+    """
+    config = _apply_operator_overrides(
+        cfg or ZDrivenXYConfig(),
+        enable_clique_breaker=enable_clique_breaker,
+        enable_piercing_pushout=enable_piercing_pushout,
+        enable_canopy_slide=enable_canopy_slide,
+    )
+    eff_include_initial = (
+        bool(config.include_initial_nodes) if include_initial_nodes is None else bool(include_initial_nodes)
+    )
+    stages = _normalize_tau_schedule(config.tau, tau_schedule, config)
+    results = _run_staged_z_driven_pipeline(
         input_data,
-        best_z,
+        config,
+        stage_schedule=stages,
+        capture_taus=(float(config.tau),),
         k_ref=k_ref,
         delta_vis=delta_vis,
-        cfg=config,
-        round_history=round_history,
-        started_at=started_at,
-        method_tag="proposed_z_bounded_xy",
-        extra_meta={
-            "initial_omega": int(init_omega),
-            "initial_overlaps": len(init_overlaps),
-            "initial_nonsharing_overlaps": int(init_w0),
-        },
+        include_initial_nodes=eff_include_initial,
+    )
+    _, final_layout, report = results[-1]
+    return final_layout, report
+
+
+def run_staged_tau_sweep(
+    input_data: dict[str, Any],
+    taus: Sequence[float] = (0.0, 0.02, 0.04, 0.06, 0.10),
+    cfg: ZDrivenXYConfig | None = None,
+    *,
+    k_ref: int | None = None,
+    delta_vis: float | None = None,
+    auto_fill_intermediate: bool = False,
+    include_initial_nodes: bool | None = None,
+    enable_clique_breaker: bool | None = None,
+    enable_piercing_pushout: bool | None = None,
+    enable_canopy_slide: bool | None = None,
+) -> list[tuple[float, dict[str, Any], dict[str, Any]]]:
+    """Run a single monotonic staged-tau Pareto sweep over ascending `taus`.
+
+    Each stage warm-starts from the previous stage's verified accepted solution while
+    strictly preserving P^(0)-anchored displacement balls, all local shape/topology
+    guards, and the cumulative Paradox Guard. Returns [(tau, layout, report), ...].
+    """
+    if not taus:
+        raise ValueError("taus must be a non-empty ascending sequence.")
+    clean_taus: list[float] = []
+    prev = -1.0
+    for raw in taus:
+        val = float(raw)
+        if not math.isfinite(val) or val < 0.0:
+            raise ValueError(f"taus must be finite and nonnegative, got {raw!r}")
+        if val + 1e-12 < prev:
+            raise ValueError(f"taus must be non-decreasing, got {list(taus)!r}")
+        prev = val
+        if not clean_taus or val > clean_taus[-1] + 1e-12:
+            clean_taus.append(val)
+
+    base_cfg = _apply_operator_overrides(
+        cfg or ZDrivenXYConfig(),
+        enable_clique_breaker=enable_clique_breaker,
+        enable_piercing_pushout=enable_piercing_pushout,
+        enable_canopy_slide=enable_canopy_slide,
+    )
+    max_tau = clean_taus[-1]
+    config = replace(base_cfg, tau=float(max_tau))
+    eff_include_initial = (
+        bool(config.include_initial_nodes) if include_initial_nodes is None else bool(include_initial_nodes)
+    )
+
+    pos_taus = [t for t in clean_taus if t > 0.0]
+    if auto_fill_intermediate and pos_taus:
+        merged: list[float] = []
+        auto_grid = build_tau_schedule(
+            max_tau, step=float(config.tau_stage_step), max_stages=int(config.max_tau_stages),
+        )
+        for val in sorted(list(auto_grid) + pos_taus):
+            if not merged or val > merged[-1] + 1e-12:
+                merged.append(float(val))
+        stage_schedule = tuple(merged)
+    else:
+        stage_schedule = tuple(pos_taus)
+
+    return _run_staged_z_driven_pipeline(
+        input_data,
+        config,
+        stage_schedule=stage_schedule,
+        capture_taus=tuple(clean_taus),
+        k_ref=k_ref,
+        delta_vis=delta_vis,
+        include_initial_nodes=eff_include_initial,
     )
 
 
@@ -1947,6 +2606,7 @@ def solve_blind_xy_sep(
     *,
     k_ref: int | None = None,
     delta_vis: float | None = None,
+    include_initial_nodes: bool | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Controlled 2D separation baseline (Blind-XY-Sep) under identical tau & shape guards.
 
@@ -2120,6 +2780,9 @@ def solve_blind_xy_sep(
             "b_phys": z_res["vis"]["b_phys"],
         }
     ]
+    eff_include_initial = (
+        bool(config.include_initial_nodes) if include_initial_nodes is None else bool(include_initial_nodes)
+    )
     return _finalize_with_adaptive_z_and_audit(
         input_data,
         z_res,
@@ -2129,6 +2792,7 @@ def solve_blind_xy_sep(
         round_history=round_history,
         started_at=started_at,
         method_tag="blind_xy_sep",
+        include_initial_nodes=eff_include_initial,
         extra_meta={
             "blind_backend": blind_backend,
             "blind_steps_accepted": blind_steps_accepted,

@@ -1,6 +1,7 @@
 # 実装・検証報告 visnotes_z_driven_xy_01（Phase 1A/1B：固定ステップ WYSIWYG 統一・Z 駆動有界 XY 緩和エンジン・カラー可読性比較）
 
 - **実験 ID**: `visnotes_z_driven_xy_01`
+- **esa 投稿 URL**: https://vdslab.esa.io/posts/9573（全体ビジュアル比較画像 4 枚アップロード・添付完了、警告ゼロ）
 - **対象ブランチ**: `feat/visnotes-z-driven-bounded-xy`
 - **対象研究計画**: [research_plan_revision.md](../../../research_plan_revision.md)（2026-12-17 改訂第 2 版、esa #9570）
 - **目的**: 徹底視覚監査（`visual_readability_audit_20261217.md`）で特定された「描画・評価スケール乖離」「全面赤塗り・混色」「固定 XY の偶然重なりクリーク天井」を解消するため、Phase 1A（固定ステップ WYSIWYG `canonical_z_step(K_ref)` 統一、新知覚・メンタルマップ指標、$J_{\mathrm{vis}}$ / Adaptive Z 診断、新レンダラ）および Phase 1B（Z 駆動・有界 XY 緩和エンジン `experiments/visnotes_z_driven_xy.py` と統制対照 `Blind-XY-Sep`）を実装し、単体テストおよび公開 5 ベンチマーク実データ上で動作・品質・視覚可読性を検証する。
