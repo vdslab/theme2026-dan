@@ -5,6 +5,7 @@
 - **対象研究計画**: [research_plan_revision.md](../../../research_plan_revision.md)（2026-12-17 改訂第 3 版 `/boost` §4.2, §5.1, §5.2）
 - **実行日時 (UTC)**: 2026-12-18 02:49:40 → 05:42:34（総実測時間 `10,347.5s` ≒ 2 時間 52 分 28 秒）
 - **独立監査総括**: **全 77 / 77 レコード `verified = true`**（フェア手法 73 / 73 全件 `triple_fairness_passed = true`、XY–Z パラドックス対照 `Qu2022-Style-Reg` 4 件は `z_verified = true` かつ 3 重フェアネス違反内訳を完全開示、全 77 件で同層重なり違反 `0`・高さ順序違反 `0`、Water-Filling KKT 最大残差 `2.73e-14 < 1e-10`、6 点連続 $\tau$ パレート単調性 4 / 4 全件 PASS）。
+- **esa 投稿 URL**: https://vdslab.esa.io/posts/9602（全体ビジュアル比較画像 4 枚添付済み）
 
 ---
 
