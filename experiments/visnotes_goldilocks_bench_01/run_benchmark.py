@@ -415,16 +415,36 @@ def load_verified_run(run_json_path: Path) -> dict[str, Any] | None:
     return None
 
 
-def collect_provenance(search_lib: Path, kernel_lib: Path) -> dict[str, Any]:
+def collect_provenance(
+    search_lib: Path,
+    kernel_lib: Path,
+    out_dir: Path | None = None,
+) -> dict[str, Any]:
     git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     git_branch = subprocess.check_output(
         ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT, text=True
     ).strip()
-    dirty_lines = [
+    out_rel_posix: str | None = None
+    if out_dir is not None:
+        try:
+            out_rel_posix = out_dir.resolve().relative_to(ROOT).as_posix().rstrip("/")
+        except ValueError:
+            out_rel_posix = None
+
+    raw_status_lines = [
         line
         for line in subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).splitlines()
         if line.strip()
     ]
+    dirty_lines: list[str] = []
+    own_output_untracked_ignored: list[str] = []
+    for line in raw_status_lines:
+        if out_rel_posix and line.startswith("?? "):
+            rel_entry = line[3:].strip().strip('"').replace("\\", "/").rstrip("/")
+            if rel_entry == out_rel_posix or rel_entry.startswith(out_rel_posix + "/"):
+                own_output_untracked_ignored.append(line)
+                continue
+        dirty_lines.append(line)
     return {
         "experiment_id": EXPERIMENT_ID,
         "started_utc": datetime.now(timezone.utc).isoformat(),
@@ -432,6 +452,7 @@ def collect_provenance(search_lib: Path, kernel_lib: Path) -> dict[str, Any]:
         "git_commit": git_commit,
         "git_dirty": bool(dirty_lines),
         "git_dirty_files": dirty_lines,
+        "own_output_untracked_ignored": own_output_untracked_ignored,
         "compact_search_library": (
             str(search_lib.relative_to(ROOT).as_posix()) if search_lib.is_relative_to(ROOT) else str(search_lib)
         ),
@@ -1707,23 +1728,38 @@ def main(argv: list[str] | None = None) -> int:
 
     search_lib = DEFAULT_SEARCH_LIBRARY
     kernel_lib = DEFAULT_KERNEL_LIBRARY
-    provenance = collect_provenance(search_lib, kernel_lib)
+    out_dir = args.out_dir.resolve()
+    provenance = collect_provenance(search_lib, kernel_lib, out_dir=out_dir)
 
-    if provenance["git_dirty"] and not args.allow_dirty and not (args.dry_run or args.estimate_time or args.aggregate_only):
+    if provenance["git_dirty"] and not args.allow_dirty and not (args.dry_run or args.estimate_time):
         raise RuntimeError(
             "Working tree is dirty (git_dirty=True). Commit changes first or pass --allow-dirty.\n"
             + "\n".join(provenance["git_dirty_files"][:20])
         )
 
+    def _expand_csv_tokens(items: list[str] | None) -> list[str]:
+        if not items:
+            return []
+        out_tokens: list[str] = []
+        for item in items:
+            for tok in str(item).split(","):
+                t = tok.strip()
+                if t:
+                    out_tokens.append(t)
+        return out_tokens
+
+    ds_tokens = _expand_csv_tokens(args.datasets)
     selected_specs = (
-        [s for s in DATASET_SPECS if s.key in set(args.datasets)]
-        if args.datasets
+        [s for s in DATASET_SPECS if s.key in set(ds_tokens)]
+        if ds_tokens
         else list(DATASET_SPECS)
     )
     if not selected_specs:
         raise ValueError(f"No matching datasets in {args.datasets}")
 
     selected_methods = list(args.methods) if args.methods else [m[0] for m in MAIN_METHOD_ORDER]
+    args.ablation_datasets = _expand_csv_tokens(args.ablation_datasets)
+    args.pareto_datasets = _expand_csv_tokens(args.pareto_datasets)
 
     plan = build_execution_plan(
         selected_specs=selected_specs,
