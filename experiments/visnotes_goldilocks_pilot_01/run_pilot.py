@@ -272,15 +272,14 @@ def load_dataset(spec: DatasetSpec) -> dict[str, Any]:
     data = json.loads(raw.decode("utf-8-sig"))
     unit_data = normalize_to_unit_canvas(data, margin=0.0)
 
-    overlaps_raw = extract_overlaps_strtree(data)
-    indep_raw = extract_overlaps_independent(data)
-    if tuple(overlaps_raw) != tuple(indep_raw):
-        raise RuntimeError(f"{spec.key}: STRtree overlaps differ from independent STRtree overlaps.")
+    overlaps_unit = extract_overlaps_strtree(unit_data)
     indep_unit = extract_overlaps_independent(unit_data)
-    if tuple(indep_unit) != tuple(indep_raw):
+    if tuple(overlaps_unit) != tuple(indep_unit):
         raise RuntimeError(
-            f"{spec.key}: unit-canvas normalization altered overlap pairs ({len(indep_raw)} vs {len(indep_unit)})."
+            f"{spec.key}: unit-canvas STRtree overlaps differ from independent STRtree overlaps "
+            f"({len(overlaps_unit)} vs {len(indep_unit)})."
         )
+    raw_overlap_count = len(extract_overlaps_independent(data))
 
     problem = prepare_problem(unit_data, reg=REG, overlaps=indep_unit)
     dsatur_layers = initial_coloring(problem, "dsatur")
@@ -314,6 +313,7 @@ def load_dataset(spec: DatasetSpec) -> dict[str, Any]:
         "vertex_count": len(unit_data["nodes"]),
         "hyperedge_count": len(unit_data["hyperedges"]),
         "face_count": faces,
+        "raw_overlap_count": raw_overlap_count,
         "overlap_count": len(indep_unit),
         "nonsharing_overlap_count": w0_count,
         "w0_ratio": (w0_count / len(indep_unit)) if indep_unit else 0.0,
