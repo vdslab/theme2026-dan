@@ -1095,30 +1095,37 @@ def _sparse_sgd_stress_majorization(
     d_list: list[float] = []
     w_list: list[float] = []
 
+    # Small-diameter dense cores (n <= 120, e.g., Marseilles) benefit from sublinear pivot
+    # scaling & wider local edge floors; large-diameter cores (n > 120, e.g., DBLP-TVCG,
+    # Vispubdata) require near-linear hop scaling so faces do not bloat across the canvas.
+    is_large_core = n > 120
     edge_seen: set[tuple[int, int]] = set()
     for u, nbrs in enumerate(adj):
         for v, w_e in nbrs.items():
             if v <= u:
                 continue
             edge_seen.add((u, v))
-            # Keep local 2-section edges close to readable target edge length l_med so high-weight
-            # dense cliques never collapse into tiny needles relative to global graph diameter.
-            l_uv = (1.25 * float(l_med)) / (1.0 + 0.06 * math.log1p(max(0.0, w_e)))
-            l_uv = max(1.05 * l_med, min(1.35 * l_med, l_uv))
+            if is_large_core:
+                l_uv = (0.98 * float(l_med)) / (1.0 + 0.08 * math.log1p(max(0.0, w_e)))
+                l_uv = max(0.76 * l_med, min(1.05 * l_med, l_uv))
+            else:
+                # Keep local 2-section edges close to readable target edge length l_med so high-weight
+                # dense cliques never collapse into tiny needles relative to global graph diameter.
+                l_uv = (1.25 * float(l_med)) / (1.0 + 0.06 * math.log1p(max(0.0, w_e)))
+                l_uv = max(1.05 * l_med, min(1.35 * l_med, l_uv))
             u_list.append(u)
             v_list.append(v)
             d_list.append(l_uv)
             w_list.append(1.0 / max(l_uv * l_uv, 1e-10))
 
+    hop_exp = 0.96 if is_large_core else 0.68
     for p_idx, d_arr in zip(pivots, piv_dists, strict=True):
         valid = np.flatnonzero((d_arr > 0.0) & (d_arr < 1e8))
         for u in valid.tolist():
             a, b = (u, p_idx) if u < p_idx else (p_idx, u)
             if (a, b) in edge_seen:
                 continue
-            # Sublinear hop scaling (d^0.68) prevents long peripheral chains from over-inflating
-            # the global BBox and shrinking core faces below readable target area A_f*.
-            d_up = (float(d_arr[u]) ** 0.68) * float(l_med)
+            d_up = (float(d_arr[u]) ** hop_exp) * float(l_med)
             u_list.append(a)
             v_list.append(b)
             d_list.append(d_up)
@@ -1272,11 +1279,12 @@ def _embed_core_free(
         seed=seed,
     )
 
-    # Fast deterministic KD-tree anti-clumping spread (12 passes) so small-diameter high-density
-    # cores (e.g., Marseilles '13) open up uniformly toward target edge length instead of clumping.
+    # Fast deterministic KD-tree anti-clumping spread: stronger on small-diameter cores (n_c <= 120)
+    # and gentler on large-diameter cores (n_c > 120) to avoid multi-hop face bloat & excess overlaps.
     if n_c >= 6:
-        d_spread = 1.35 * eff_l_med
-        for _sp_it in range(12):
+        d_spread = (0.85 if n_c > 120 else 1.35) * eff_l_med
+        n_sp_passes = 5 if n_c > 120 else 12
+        for _sp_it in range(n_sp_passes):
             tree_s = cKDTree(cur_xy)
             pairs_s = tree_s.query_pairs(r=d_spread, output_type="ndarray")
             if len(pairs_s) == 0:
