@@ -2269,7 +2269,7 @@ def selective_per_layer_starrized_repair(
         trial_rings = [list(r) for r in cur_rings]
         backoff_alpha = np.zeros(len(cur_xy), dtype=np.float64)
         indiv_lb, indiv_ub, d_v_min = _compute_exact_fairness_limits(ref_clean, target_scales, mode)
-        backoff_steps = 4 if is_large_rep else 12
+        backoff_steps = 6 if is_large_rep else 12
         backoff_inc = 0.50 if is_large_rep else 0.35
         for _step in range(backoff_steps):
             touch_vs: set[int] = set()
@@ -2307,8 +2307,9 @@ def selective_per_layer_starrized_repair(
             if not touch_vs:
                 break
 
+            snap_now = (_step >= backoff_steps - 2)
             for v in touch_vs:
-                backoff_alpha[v] = min(1.0, backoff_alpha[v] + backoff_inc)
+                backoff_alpha[v] = 1.0 if snap_now else min(1.0, backoff_alpha[v] + backoff_inc)
                 a_v = float(backoff_alpha[v])
                 trial_xy[v] = (1.0 - a_v) * cur_xy[v] + a_v * fallback_xy[v]
             trial_xy = _project_to_box_and_ball(trial_xy, ref_xy, mode=mode, tau=tau, margin=0.002)
@@ -2328,13 +2329,9 @@ def selective_per_layer_starrized_repair(
                     else:
                         trial_rings[f] = _ensure_ccw_ring(trial_xy, ring)
 
-        # Follow up with pinpoint polish on the locally backed-off layout before checking
-        trial_xy, trial_rings = _pinpoint_fairness_polish(
-            ref_clean, trial_xy, trial_rings, target_scales, ref_xy,
-            mode=mode, tau=tau, enable_starrize=enable_starrize,
-            max_micro_passes=(12 if is_large_rep else 18),
-            protect_hubs=is_large_rep,
-        )
+        # First verify backed-off layout directly BEFORE calling pinpoint polish!
+        # Calling pinpoint polish unconditionally on an already-fair Z-fixed layout expands
+        # borderline valid faces (< 1.03*indiv_lb) and can re-trigger same-layer collisions.
         trial_layers = cur_layers
         t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
         t_bad = _same_layer_violation_pairs(t_data, trial_layers) if enforce_same_layer else []
@@ -2342,22 +2339,70 @@ def selective_per_layer_starrized_repair(
             trial_layers = _local_recolor_violations(t_data, trial_layers)
             t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
             t_bad = _same_layer_violation_pairs(t_data, trial_layers)
-        if not t_bad:
-            # Same-layer zero-violation is already verified by `not t_bad`; pass layers=None to skip redundant O(F^2) scan
-            t_fair = evaluate_goldilocks_fairness(
+
+        t_fair = (
+            evaluate_goldilocks_fairness(
                 ref_clean, t_data, mode=mode, tau=tau,
                 k_ref=k_ref, delta_vis=delta_vis, layers=None,
             )
-            if t_fair["passed"]:
-                cur_xy, cur_rings, cur_layers = trial_xy, trial_rings, trial_layers
-                fairness = t_fair
-                bad_pairs = []
-                used_selective_blend = True
-                local_backoff_verts = int(np.count_nonzero(backoff_alpha > 0.0))
+            if not t_bad
+            else {"passed": False}
+        )
+
+        # Only run pinpoint polish if fairness is still unsatisfied after local backoff
+        if not t_fair["passed"]:
+            trial_xy, trial_rings = _pinpoint_fairness_polish(
+                ref_clean, trial_xy, trial_rings, target_scales, ref_xy,
+                mode=mode, tau=tau, enable_starrize=enable_starrize,
+                max_micro_passes=(12 if is_large_rep else 18),
+                protect_hubs=is_large_rep,
+            )
+            trial_layers = cur_layers
+            t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
+            t_bad = _same_layer_violation_pairs(t_data, trial_layers) if enforce_same_layer else []
+            if t_bad and allow_local_recolor:
+                trial_layers = _local_recolor_violations(t_data, trial_layers)
+                t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
+                t_bad = _same_layer_violation_pairs(t_data, trial_layers)
+            elif t_bad and not allow_local_recolor:
+                # Snap ONLY newly colliding vertices back to fallback_xy (preserving 90%+ C3 improvement)
+                for _snap_it in range(2):
+                    snap_vs: set[int] = set()
+                    for fa, fb in t_bad:
+                        snap_vs.update(trial_rings[fa])
+                        snap_vs.update(trial_rings[fb])
+                    if not snap_vs:
+                        break
+                    for v in snap_vs:
+                        backoff_alpha[v] = 1.0
+                        trial_xy[v] = fallback_xy[v]
+                    if fallback_rings is not None:
+                        for f, ring in enumerate(trial_rings):
+                            if any(v in snap_vs for v in ring):
+                                if all(backoff_alpha[v] >= 1.0 - 1e-12 for v in ring):
+                                    trial_rings[f] = list(fallback_rings[f])
+                                elif len(ring) >= 3:
+                                    trial_rings[f] = _ensure_ccw_ring(trial_xy, ring)
+                    t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
+                    t_bad = _same_layer_violation_pairs(t_data, trial_layers)
+                    if not t_bad:
+                        break
+            if not t_bad:
+                t_fair = evaluate_goldilocks_fairness(
+                    ref_clean, t_data, mode=mode, tau=tau,
+                    k_ref=k_ref, delta_vis=delta_vis, layers=None,
+                )
+
+        if not t_bad and t_fair["passed"]:
+            cur_xy, cur_rings, cur_layers = trial_xy, trial_rings, trial_layers
+            fairness = t_fair
+            bad_pairs = []
+            used_selective_blend = True
+            local_backoff_verts = int(np.count_nonzero(backoff_alpha > 0.0))
 
     # Final fallback safety net (only if local backoff + pinpoint polish still failed!)
     if (bad_pairs or not fairness["passed"]) and fallback_xy is not None:
-        alphas = (0.50, 1.0) if is_large_rep else (0.25, 0.50, 0.75, 1.0)
+        alphas = (0.50, 0.75, 0.90, 1.0) if is_large_rep else (0.25, 0.50, 0.75, 1.0)
         for alpha in alphas:
             trial_xy = (1.0 - alpha) * cur_xy + alpha * fallback_xy
             trial_rings_in = fallback_rings if (alpha == 1.0 and fallback_rings is not None) else cur_rings
@@ -3211,13 +3256,13 @@ def solve_goldilocks_co_layout(
     p4_history: dict[str, Any] = {}
     cached_spacing: dict[str, Any] | None = None
 
-    # In large Anchored mode, keep target polygon areas close to native input scale (up to 1.35x)
-    # so C++17 regularization never tries to inflate collapsed 0.95pt cores by 9x inside a small tau-ball!
+    # In large Anchored mode, keep target polygon areas very close to native input scale (up to 1.08x)
+    # so C++17 regularization improves angles & clearance without inflating tight omega_0=K cores!
     if is_large and cfg.mode == "anchored":
         a_ref_arr = np.array([abs(_signed_area(ref_xy, r)) for r in ref_rings], dtype=np.float64)
         eff_target_area = np.where(
             area_star > 0.0,
-            np.minimum(area_star, np.maximum(1.35 * np.maximum(a_ref_arr, 1e-8), a_min * 1.15)),
+            np.minimum(area_star, np.maximum(1.08 * np.maximum(a_ref_arr, 1e-8), a_min * 1.12)),
             area_star,
         )
     else:
@@ -3236,15 +3281,185 @@ def solve_goldilocks_co_layout(
         # =====================================================================
         # Phase 2-3 Outer Loop: Hinge Unfolder + Stage C1(r=1)/C2 + SP3 Z + Fast Gate
         # =====================================================================
+        def _eval_outer_candidate(
+            iter_idx: int,
+            start_xy: np.ndarray,
+            start_rings: list[list[int]],
+            start_layers: np.ndarray,
+            cand_fan_targets: list[tuple[int, int, float]],
+            *,
+            allow_post_hinge: bool,
+            fallback_base_xy: np.ndarray,
+            fallback_base_rings: list[list[int]],
+        ) -> tuple[
+            np.ndarray,
+            list[list[int]],
+            np.ndarray,
+            dict[str, Any],
+            set[tuple[int, int]],
+            dict[str, Any],
+            dict[str, Any],
+            dict[str, Any],
+        ]:
+            """Run C1(r=1)/C2 -> DSATUR -> optional post-Z H2-C -> repair -> fast audit."""
+            w_xy = start_xy.copy()
+            w_rings = [list(ring) for ring in start_rings]
+            w_layers = start_layers.copy()
+
+            w_xy, w_rings = _apply_dynamic_starrize(
+                w_xy, w_rings, r_star,
+                enable_starrize=cfg.enable_starrize,
+                ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+            )
+            kernel.update_rings(_rings_to_flat_i32(w_rings, face_offsets_csr), face_target_area=eff_target_area)
+
+            w_data_pre = _build_layout_dict(ref_clean, w_xy, w_rings, w_layers)
+            w_overlaps = extract_overlaps_independent(w_data_pre)
+            _, _, v_mask = _compute_face_centroids_and_bboxes(w_xy, w_rings)
+            m_pairs = (
+                _select_merge_layer_pairs(w_layers, w_overlaps, v_mask, max_pairs=2)
+                if cfg.enable_layer_masking
+                else set()
+            )
+
+            # Stage C1: Global Breath & De-clumping (r == 1 on preconditioner starts only;
+            # radial_declump & anchored_native starts are already low-overlap, so go straight to C2!)
+            if iter_idx == 1 and not p1_source.startswith(("radial_declump", "anchored_native")):
+                c1_kw = _build_stage_kernel_inputs(
+                    w_data_pre, w_xy, w_rings, w_layers, target_scales,
+                    stage="c1", cfg=eff_cfg, delta_vis=dv,
+                    merge_layer_pairs=m_pairs,
+                    fan_targets=cand_fan_targets,
+                    community_ids=community_ids,
+                    whisker_edges=whisker_edges,
+                    layer_masking=cfg.enable_layer_masking,
+                    area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                    face_target_area_override=eff_target_area,
+                )
+                w_xy, c1_st = _run_lbfgs_stage(
+                    kernel, w_xy, ref_xy, c1_kw,
+                    maxiter=c1_iters, mode=cfg.mode, tau=cfg.tau,
+                )
+                w_xy, w_rings = _apply_dynamic_starrize(
+                    w_xy, w_rings, r_star,
+                    enable_starrize=cfg.enable_starrize,
+                    ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+                )
+                kernel.update_rings(_rings_to_flat_i32(w_rings, face_offsets_csr), face_target_area=eff_target_area)
+            else:
+                c1_st = {"nit": 0, "e_init": 0.0, "e_final": 0.0}
+
+            # Stage C2: Layer-Compression Fanning on P_same U P_merge (cross-layer strictly zero!)
+            w_data_c2 = _build_layout_dict(ref_clean, w_xy, w_rings, w_layers)
+            c2_kw = _build_stage_kernel_inputs(
+                w_data_c2, w_xy, w_rings, w_layers, target_scales,
+                stage="c2", cfg=eff_cfg, delta_vis=dv,
+                merge_layer_pairs=m_pairs,
+                fan_targets=cand_fan_targets,
+                community_ids=community_ids,
+                whisker_edges=whisker_edges,
+                layer_masking=cfg.enable_layer_masking,
+                area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                face_target_area_override=eff_target_area,
+            )
+            w_xy, c2_st = _run_lbfgs_stage(
+                kernel, w_xy, ref_xy, c2_kw,
+                maxiter=c2_iters, mode=cfg.mode, tau=cfg.tau,
+            )
+
+            # Dynamic starrize (skip per-face swelling on large graphs to prevent overlap explosion)
+            w_xy, w_rings = _apply_dynamic_starrize(
+                w_xy, w_rings, r_star,
+                enable_starrize=cfg.enable_starrize,
+                ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+            )
+            if not is_large:
+                w_xy = _repair_area_and_proximity(
+                    w_xy, w_rings, a_min, a_max, d_min, ref_xy,
+                    mode=cfg.mode, tau=cfg.tau, max_passes=6, area_star=area_star,
+                )
+                w_xy, w_rings = _apply_dynamic_starrize(
+                    w_xy, w_rings, r_star,
+                    enable_starrize=cfg.enable_starrize,
+                    ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+                )
+
+            # Phase 3: Ultra-fast direct DSATUR Z Re-optimization (~0.05-0.3s, zero crossing-table overhead!)
+            c_data_z = _build_layout_dict(ref_clean, w_xy, w_rings)
+            c_ov_z = extract_overlaps_independent(c_data_z)
+            c_layers = _fast_dsatur_layers(c_data_z, overlaps=c_ov_z)
+            c_ov_valid = True
+
+            # Post-Z Move H2-C thin-layer elimination attempt (strictly accepted only when K decreases!)
+            if allow_post_hinge and int(c_layers.max()) + 1 > 2:
+                post_h_in = _build_layout_dict(ref_clean, w_xy, w_rings, c_layers)
+                post_h_data, post_h_layers, _ = run_hinge_unfolder(
+                    post_h_in,
+                    c_layers,
+                    target_scales=hinge_scales,
+                    mode=cfg.mode,
+                    tau=cfg.tau,
+                    ref_xy=ref_xy,
+                    time_budget=min(2.5, 0.5 * eff_cfg.hinge_time_budget),
+                    max_peel_size=48,
+                    seed=cfg.seed + 211 * iter_idx,
+                )
+                post_h_layers_arr = compact(np.asarray(post_h_layers, dtype=np.int64))
+                if int(post_h_layers_arr.max()) < int(c_layers.max()):
+                    ph_xy, ph_rings = _extract_xy_and_rings(post_h_data)
+                    ph_xy = _project_to_box_and_ball(ph_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
+                    w_xy, w_rings, c_layers = ph_xy, ph_rings, post_h_layers_arr
+                    c_ov_valid = False
+
+            # Repair & fast deterministic gate (on large graphs defer strict area swelling to Phase 4)
+            if not is_large:
+                w_xy, w_rings, c_layers, r_stats = selective_per_layer_starrized_repair(
+                    ref_clean, w_xy, w_rings, c_layers, target_scales,
+                    mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
+                    enable_starrize=cfg.enable_starrize,
+                    enforce_same_layer=True,
+                    allow_local_recolor=True,
+                    fallback_xy=fallback_base_xy,
+                    fallback_rings=fallback_base_rings,
+                )
+                c_ov_valid = False
+            else:
+                c_data_tmp = _build_layout_dict(ref_clean, w_xy, w_rings, c_layers)
+                if _same_layer_violation_pairs(c_data_tmp, c_layers):
+                    c_layers = _local_recolor_violations(c_data_tmp, c_layers)
+                r_stats = {"deferred_large_repair": True}
+
+            c_data = _build_layout_dict(ref_clean, w_xy, w_rings, c_layers)
+            c_fast = _evaluate_candidate_fast(
+                ref_clean, c_data, c_layers,
+                delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
+                ref_overlap_count=ref_overlap_count,
+                skip_fairness=is_large,
+                overlaps=(c_ov_z if (is_large and c_ov_valid) else None),
+            )
+            return w_xy, w_rings, c_layers, c_fast, m_pairs, c1_st, c2_st, r_stats
+
         for r in range(1, eff_t_outer + 1):
             t_iter = time.perf_counter()
+            pre_h_xy = best_xy.copy()
+            pre_h_rings = [list(ring) for ring in best_rings]
+            pre_h_layers = best_layers.copy()
+            pre_h_fast = best_fast
+
             work_xy = best_xy.copy()
             work_rings = [list(ring) for ring in best_rings]
             work_layers = best_layers.copy()
 
-            # 2A: Move H2-A/B/C Hinge Unfolder
+            # 2A: Move H2-A/B/C Hinge Unfolder with monotonic non-degradation guards:
+            #   (G1A) Only inject H2-A fan_targets when Hinge actually committed >= 1 move/drop;
+            #         unfulfilled virtual fan targets on zero-move rounds distort C1/C2 energy.
+            #   (G1B) If Hinge intervened yet the Hinge-guided C1/C2 candidate is rejected by the
+            #         outer gate, directly compare against a clean no-Hinge C1/C2 candidate from
+            #         the same pre-Hinge state and keep the strictly better valid state.
             fan_targets: list[tuple[int, int, float]] = []
             hinge_rep: dict[str, Any] = {"skipped": True}
+            hinge_moved = False
+            hinge_banked_drop = False
             if cfg.enable_hinge_unfolder:
                 work_data_h = _build_layout_dict(ref_clean, work_xy, work_rings, work_layers)
                 h_data, h_layers, hinge_rep = run_hinge_unfolder(
@@ -3258,179 +3473,104 @@ def solve_goldilocks_co_layout(
                     max_peel_size=48,
                     seed=cfg.seed + 101 * r,
                 )
-                fan_targets = list(hinge_rep.get("fan_targets", []))
-                h_xy, h_rings = _extract_xy_and_rings(h_data)
-                h_xy = _project_to_box_and_ball(h_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
-                h_layers_arr = compact(np.asarray(h_layers, dtype=np.int64))
-                work_xy = h_xy
-                work_rings = h_rings
-                work_layers = h_layers_arr
+                h2a_cnt = int(hinge_rep.get("h2a_moves", 0))
+                h2b_cnt = int(hinge_rep.get("h2b_moves", 0))
+                k_drop_cnt = int(hinge_rep.get("layers_removed_total", 0))
+                hinge_moved = (h2a_cnt > 0 or h2b_cnt > 0 or k_drop_cnt > 0)
+                if hinge_moved:
+                    fan_targets = list(hinge_rep.get("fan_targets", []))
+                    h_xy, h_rings = _extract_xy_and_rings(h_data)
+                    h_xy = _project_to_box_and_ball(h_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
+                    h_layers_arr = compact(np.asarray(h_layers, dtype=np.int64))
+                    work_xy = h_xy
+                    work_rings = h_rings
+                    work_layers = h_layers_arr
 
-                # Immediately bank Hinge Unfolder result if it reduced K cleanly!
-                if int(h_layers_arr.max()) + 1 < int(best_fast["used_layer_count"]):
-                    if not is_large:
-                        hb_xy, hb_rings, hb_layers, _ = selective_per_layer_starrized_repair(
-                            ref_clean, work_xy, work_rings, work_layers, target_scales,
-                            mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
-                            enable_starrize=cfg.enable_starrize,
-                            enforce_same_layer=True,
-                            allow_local_recolor=True,
-                            fallback_xy=best_xy,
-                            fallback_rings=best_rings,
+                    # Immediately bank Hinge Unfolder result if it reduced K cleanly!
+                    if int(h_layers_arr.max()) + 1 < int(best_fast["used_layer_count"]):
+                        if not is_large:
+                            hb_xy, hb_rings, hb_layers, _ = selective_per_layer_starrized_repair(
+                                ref_clean, work_xy, work_rings, work_layers, target_scales,
+                                mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
+                                enable_starrize=cfg.enable_starrize,
+                                enforce_same_layer=True,
+                                allow_local_recolor=True,
+                                fallback_xy=best_xy,
+                                fallback_rings=best_rings,
+                            )
+                        else:
+                            hb_xy, hb_rings, hb_layers = work_xy.copy(), [list(ring) for ring in work_rings], work_layers.copy()
+                        hb_data = _build_layout_dict(ref_clean, hb_xy, hb_rings, hb_layers)
+                        hb_fast = _evaluate_candidate_fast(
+                            ref_clean, hb_data, hb_layers,
+                            delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
+                            ref_overlap_count=ref_overlap_count, skip_fairness=is_large,
                         )
-                    else:
-                        hb_xy, hb_rings, hb_layers = work_xy.copy(), [list(ring) for ring in work_rings], work_layers.copy()
-                    hb_data = _build_layout_dict(ref_clean, hb_xy, hb_rings, hb_layers)
-                    hb_fast = _evaluate_candidate_fast(
-                        ref_clean, hb_data, hb_layers,
-                        delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-                        ref_overlap_count=ref_overlap_count, skip_fairness=is_large,
-                    )
-                    hb_acc, _ = _passes_fast_outer_gate(best_fast, hb_fast, require_fairness=(not is_large))
-                    if hb_acc:
-                        best_xy = hb_xy.copy()
-                        best_rings = [list(ring) for ring in hb_rings]
-                        best_layers = hb_layers.copy()
-                        best_fast = hb_fast
-                        work_xy = hb_xy.copy()
-                        work_rings = [list(ring) for ring in hb_rings]
-                        work_layers = hb_layers.copy()
+                        hb_acc, _ = _passes_fast_outer_gate(best_fast, hb_fast, require_fairness=(not is_large))
+                        if hb_acc:
+                            best_xy = hb_xy.copy()
+                            best_rings = [list(ring) for ring in hb_rings]
+                            best_layers = hb_layers.copy()
+                            best_fast = hb_fast
+                            work_xy = hb_xy.copy()
+                            work_rings = [list(ring) for ring in hb_rings]
+                            work_layers = hb_layers.copy()
+                            hinge_banked_drop = True
 
-            # Sync rings into C++17 kernel before Stage C1/C2
-            work_xy, work_rings = _apply_dynamic_starrize(
-                work_xy, work_rings, r_star,
-                enable_starrize=cfg.enable_starrize,
-                ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
-            )
-            kernel.update_rings(_rings_to_flat_i32(work_rings, face_offsets_csr), face_target_area=eff_target_area)
-
-            # Determine focused merge layer pairs M (strictly <= 2 thin-layer pairs to keep cross-layer mask pure)
-            work_data_pre = _build_layout_dict(ref_clean, work_xy, work_rings, work_layers)
-            work_overlaps = extract_overlaps_independent(work_data_pre)
-            _, _, valid_mask = _compute_face_centroids_and_bboxes(work_xy, work_rings)
-            merge_pairs = (
-                _select_merge_layer_pairs(work_layers, work_overlaps, valid_mask, max_pairs=2)
-                if cfg.enable_layer_masking
-                else set()
-            )
-
-            # Stage C1: Global Breath & De-clumping (r == 1 on preconditioner starts only;
-            # radial_declump & anchored_native starts are already low-overlap, so go straight to C2!)
-            if r == 1 and not p1_source.startswith(("radial_declump", "anchored_native")):
-                c1_kwargs = _build_stage_kernel_inputs(
-                    work_data_pre, work_xy, work_rings, work_layers, target_scales,
-                    stage="c1", cfg=eff_cfg, delta_vis=dv,
-                    merge_layer_pairs=merge_pairs,
-                    fan_targets=fan_targets,
-                    community_ids=community_ids,
-                    whisker_edges=whisker_edges,
-                    layer_masking=cfg.enable_layer_masking,
-                    area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
-                    face_target_area_override=eff_target_area,
-                )
-                work_xy, c1_stats = _run_lbfgs_stage(
-                    kernel, work_xy, ref_xy, c1_kwargs,
-                    maxiter=c1_iters, mode=cfg.mode, tau=cfg.tau,
-                )
-                work_xy, work_rings = _apply_dynamic_starrize(
-                    work_xy, work_rings, r_star,
-                    enable_starrize=cfg.enable_starrize,
-                    ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
-                )
-                kernel.update_rings(_rings_to_flat_i32(work_rings, face_offsets_csr), face_target_area=eff_target_area)
-            else:
-                c1_stats = {"nit": 0, "e_init": 0.0, "e_final": 0.0}
-
-            # Stage C2: Layer-Compression Fanning on P_same U P_merge (cross-layer strictly zero!)
-            work_data_c2 = _build_layout_dict(ref_clean, work_xy, work_rings, work_layers)
-            c2_kwargs = _build_stage_kernel_inputs(
-                work_data_c2, work_xy, work_rings, work_layers, target_scales,
-                stage="c2", cfg=eff_cfg, delta_vis=dv,
-                merge_layer_pairs=merge_pairs,
-                fan_targets=fan_targets,
-                community_ids=community_ids,
-                whisker_edges=whisker_edges,
-                layer_masking=cfg.enable_layer_masking,
-                area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
-                face_target_area_override=eff_target_area,
-            )
-            work_xy, c2_stats = _run_lbfgs_stage(
-                kernel, work_xy, ref_xy, c2_kwargs,
-                maxiter=c2_iters, mode=cfg.mode, tau=cfg.tau,
-            )
-
-            # Dynamic starrize (skip per-face swelling on large graphs to prevent overlap explosion)
-            work_xy, work_rings = _apply_dynamic_starrize(
-                work_xy, work_rings, r_star,
-                enable_starrize=cfg.enable_starrize,
-                ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
-            )
-            if not is_large:
-                work_xy = _repair_area_and_proximity(
-                    work_xy, work_rings, a_min, a_max, d_min, ref_xy,
-                    mode=cfg.mode, tau=cfg.tau, max_passes=6, area_star=area_star,
-                )
-                work_xy, work_rings = _apply_dynamic_starrize(
-                    work_xy, work_rings, r_star,
-                    enable_starrize=cfg.enable_starrize,
-                    ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
-                )
-
-            # Phase 3: Ultra-fast direct DSATUR Z Re-optimization (~0.05-0.3s, zero crossing-table overhead!)
-            cand_data_z = _build_layout_dict(ref_clean, work_xy, work_rings)
-            cand_ov_z = extract_overlaps_independent(cand_data_z)
-            cand_layers = _fast_dsatur_layers(cand_data_z, overlaps=cand_ov_z)
-            cand_ov_valid = True
-
-            # Post-Z Move H2-C thin-layer elimination attempt
-            if cfg.enable_hinge_unfolder and int(cand_layers.max()) + 1 > 2:
-                post_h_in = _build_layout_dict(ref_clean, work_xy, work_rings, cand_layers)
-                post_h_data, post_h_layers, _ = run_hinge_unfolder(
-                    post_h_in,
-                    cand_layers,
-                    target_scales=hinge_scales,
-                    mode=cfg.mode,
-                    tau=cfg.tau,
-                    ref_xy=ref_xy,
-                    time_budget=min(2.5, 0.5 * eff_cfg.hinge_time_budget),
-                    max_peel_size=48,
-                    seed=cfg.seed + 211 * r,
-                )
-                post_h_layers_arr = compact(np.asarray(post_h_layers, dtype=np.int64))
-                if int(post_h_layers_arr.max()) < int(cand_layers.max()):
-                    ph_xy, ph_rings = _extract_xy_and_rings(post_h_data)
-                    ph_xy = _project_to_box_and_ball(ph_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
-                    work_xy, work_rings, cand_layers = ph_xy, ph_rings, post_h_layers_arr
-                    cand_ov_valid = False
-
-            # Repair & fast deterministic gate (on large graphs defer strict area swelling to Phase 4)
-            if not is_large:
-                work_xy, work_rings, cand_layers, rep_stats = selective_per_layer_starrized_repair(
-                    ref_clean, work_xy, work_rings, cand_layers, target_scales,
-                    mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
-                    enable_starrize=cfg.enable_starrize,
-                    enforce_same_layer=True,
-                    allow_local_recolor=True,
-                    fallback_xy=best_xy,
-                    fallback_rings=best_rings,
-                )
-                cand_ov_valid = False
-            else:
-                cand_data_tmp = _build_layout_dict(ref_clean, work_xy, work_rings, cand_layers)
-                if _same_layer_violation_pairs(cand_data_tmp, cand_layers):
-                    cand_layers = _local_recolor_violations(cand_data_tmp, cand_layers)
-                rep_stats = {"deferred_large_repair": True}
-
-            cand_data = _build_layout_dict(ref_clean, work_xy, work_rings, cand_layers)
-            cand_fast = _evaluate_candidate_fast(
-                ref_clean, cand_data, cand_layers,
-                delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-                ref_overlap_count=ref_overlap_count,
-                skip_fairness=is_large,
-                overlaps=(cand_ov_z if (is_large and cand_ov_valid) else None),
+            (
+                work_xy, work_rings, cand_layers, cand_fast,
+                merge_pairs, c1_stats, c2_stats, rep_stats,
+            ) = _eval_outer_candidate(
+                r, work_xy, work_rings, work_layers, fan_targets,
+                allow_post_hinge=cfg.enable_hinge_unfolder,
+                fallback_base_xy=best_xy,
+                fallback_base_rings=best_rings,
             )
 
             accepted, reason = _passes_fast_outer_gate(best_fast, cand_fast, require_fairness=(not is_large))
+            hinge_fallback_tried = False
+            hinge_fallback_accepted = False
+            need_no_hinge_check = (
+                hinge_moved
+                and (not hinge_banked_drop)
+                and (
+                    (not accepted)
+                    or ((not is_large) and int(cand_fast["used_layer_count"]) >= int(pre_h_fast["used_layer_count"]))
+                )
+            )
+            if need_no_hinge_check:
+                # Guard G1B: Hinge moved geometry / injected fan_targets without dropping K (or got
+                # rejected) -> directly compare against clean no-Hinge C1/C2 from pre_h and keep
+                # whichever valid candidate is strictly better in (K, overlaps, -q_fast)!
+                hinge_fallback_tried = True
+                (
+                    fb_xy, fb_rings, fb_layers, fb_fast,
+                    fb_merge, fb_c1, fb_c2, fb_rep,
+                ) = _eval_outer_candidate(
+                    r, pre_h_xy, pre_h_rings, pre_h_layers, [],
+                    allow_post_hinge=False,
+                    fallback_base_xy=pre_h_xy,
+                    fallback_base_rings=pre_h_rings,
+                )
+                fb_acc, fb_reason = _passes_fast_outer_gate(best_fast, fb_fast, require_fairness=(not is_large))
+                if fb_acc:
+                    fb_key = (
+                        int(fb_fast["used_layer_count"]),
+                        int(fb_fast["overlap_pair_count"]),
+                        -float(fb_fast["q_fast"]),
+                    )
+                    cand_key = (
+                        int(cand_fast["used_layer_count"]),
+                        int(cand_fast["overlap_pair_count"]),
+                        -float(cand_fast["q_fast"]),
+                    )
+                    if (not accepted) or (fb_key < cand_key):
+                        work_xy, work_rings, cand_layers, cand_fast = fb_xy, fb_rings, fb_layers, fb_fast
+                        merge_pairs, c1_stats, c2_stats, rep_stats = fb_merge, fb_c1, fb_c2, fb_rep
+                        accepted = True
+                        reason = f"hinge_fallback_{fb_reason}"
+                        hinge_fallback_accepted = True
+
             if accepted:
                 best_xy = work_xy.copy()
                 best_rings = [list(ring) for ring in work_rings]
@@ -3442,6 +3582,9 @@ def solve_goldilocks_co_layout(
                     "iter": r,
                     "merge_layer_pairs": [list(p) for p in sorted(merge_pairs)],
                     "fan_target_count": len(fan_targets),
+                    "hinge_moved": bool(hinge_moved),
+                    "hinge_fallback_tried": bool(hinge_fallback_tried),
+                    "hinge_fallback_accepted": bool(hinge_fallback_accepted),
                     "hinge_summary": {
                         k: v for k, v in hinge_rep.items()
                         if k in (
@@ -4068,7 +4211,7 @@ def solve_blind_goldilocks_2d(
         a_ref_b = np.array([abs(_signed_area(ref_xy, r)) for r in ref_rings], dtype=np.float64)
         eff_target_area_b = np.where(
             area_star > 0.0,
-            np.minimum(area_star, np.maximum(1.35 * np.maximum(a_ref_b, 1e-8), a_min * 1.15)),
+            np.minimum(area_star, np.maximum(1.08 * np.maximum(a_ref_b, 1e-8), a_min * 1.12)),
             area_star,
         )
     else:

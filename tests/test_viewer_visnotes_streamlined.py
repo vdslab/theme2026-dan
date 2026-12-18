@@ -34,7 +34,6 @@ class ViewerStreamlinedTests(unittest.TestCase):
             "xray-toggle",
             "cues-toggle",
             "opaque-toggle",
-            "fillet-toggle",
             "hub-pillars-toggle",
             "anonymize-toggle",
         )
@@ -49,6 +48,7 @@ class ViewerStreamlinedTests(unittest.TestCase):
             "focus-zoom",
             "lang-mode",
             "global-style",
+            "fillet-toggle",
             "pierce-toggle",
             "zghost-toggle",
             "elevation-presets",
@@ -68,7 +68,8 @@ class ViewerStreamlinedTests(unittest.TestCase):
         for dom_id in required_ids:
             self.assertIn(f'id="{dom_id}"', html, f"Essential control missing in HTML: {dom_id}")
 
-        # Pierce Rings is enabled by default for immediate C1/C3 diagnostic visibility
+        # Rounded fillet contours and Pierce Rings are enabled by default (Rev. 4 §4.1 & C1/C3 visibility)
+        self.assertRegex(html, r'<input\s+id="fillet-toggle"\s+type="checkbox"\s+checked>')
         self.assertRegex(html, r'<input\s+id="pierce-toggle"\s+type="checkbox"\s+checked>')
         # Only 2 elevation presets (35° 2.5D and 90° Top) and 4 C1 azimuths
         self.assertEqual(re.findall(r'data-el="(\d+)"', html), ["35", "90"])

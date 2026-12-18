@@ -1555,6 +1555,7 @@ def run_hinge_unfolder(
         "h2b_moves": int(h2b_moves),
         "h2c_layers_removed": int(h2c_layers_removed),
         "kempe_swaps": int(kempe_swaps),
+        "moved_total": int(h2a_moves + h2b_moves + kempe_swaps + h2c_layers_removed),
         "case_counts": case_counts,
         "fan_targets": fan_targets,
         "fan_target_count": len(fan_targets),

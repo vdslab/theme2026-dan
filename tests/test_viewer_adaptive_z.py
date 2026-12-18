@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import re
 import shutil
@@ -257,10 +258,12 @@ class TestViewerAdaptiveZ(unittest.TestCase):
         self.assertNotIn("linear-gradient", grad_rule.group(1))
         self.assertIn("#3b82f6", grad_rule.group(1))
 
-        # Legend copy in HTML and JS I18N (ja/en) must reflect uniform blue default polygons.
-        self.assertIn("ポリゴン面（統一青）", self.html_text)
-        self.assertIn("Focus 辺（統一青・濃青輪郭）", self.html_text)
+        # Legend copy in HTML (Rev. 4 default layer_multi) and JS I18N (ja/en) must remain consistent.
+        self.assertIn("層別ソフト多色（下層 → 上層）", self.html_text)
+        self.assertIn("Focus 辺（層別ソフト多色・濃色輪郭）", self.html_text)
         self.assertIn("Context 辺（淡青）", self.html_text)
+        self.assertIn("ポリゴン面（統一青）", self.js_text)
+        self.assertIn("Focus 辺（統一青・濃青輪郭）", self.js_text)
         self.assertIn("Polygon faces (uniform blue)", self.js_text)
         self.assertIn("Focus edges (uniform blue)", self.js_text)
         self.assertIn("Context edges (pale blue)", self.js_text)
@@ -271,23 +274,39 @@ class TestViewerAdaptiveZ(unittest.TestCase):
         self.assertNotIn("palette:", self.js_text, "Legacy multi-color palette array should be removed from THEMES")
 
     def test_layer_multi_and_dispghost_ui_controls_present(self) -> None:
-        for req_id in ("label-color-mode", "color-mode", "chip-dispghost", "dispghost-toggle", "label-dispghost"):
+        for req_id in (
+            "label-color-mode",
+            "color-mode",
+            "chip-fillet",
+            "fillet-toggle",
+            "label-fillet",
+            "chip-dispghost",
+            "dispghost-toggle",
+            "label-dispghost",
+        ):
             self.assertIn(req_id, self.inspector.id_set, f"Required UI control missing: {req_id}")
         self.assertEqual(
             self.inspector.color_buttons,
-            [("mono_blue", "true"), ("layer_multi", "false")],
-            "Color mode buttons must default to mono_blue pressed and offer layer_multi toggle",
+            [("layer_multi", "true"), ("mono_blue", "false")],
+            "Color mode buttons must default to layer_multi pressed and offer mono_blue toggle",
         )
+        self.assertIn("checked", self.inspector.elements_by_id["fillet-toggle"])
         for marker in (
             "LAYER_MULTI_STOPS",
+            "FILLET_RATIO = 0.14",
+            "function polygonSignedArea2D(",
+            "function filletPolygonRing2D(",
             "function layerColorNormalizedT(",
             "function sampleLayerMultiColor(",
             "function parseInitialXY(",
+            "isNarrowZSliceBand(",
+            "buildZSlicePillars(",
             "buildDisplacementGhosts(",
             'params.get("color")',
             'params.get("dispghost")',
+            'params.get("fillet")',
         ):
-            self.assertIn(marker, self.js_text, f"Missing layer_multi / displacement ghost symbol: {marker}")
+            self.assertIn(marker, self.js_text, f"Missing Rev. 4 viewer symbol: {marker}")
 
     def test_adaptive_z_symbols_and_z_axis_tracking(self) -> None:
         for symbol in (
@@ -745,6 +764,7 @@ for (const themeName of ["light", "dark"]) {
         anonymize: false,
         pierce: true,
         zghost: false,
+        colorMode: "mono_blue",
         zSpacingMode: "adaptive",
     });
 
@@ -780,6 +800,7 @@ for (const themeName of ["light", "dark"]) {
         anonymize: false,
         pierce: true,
         zghost: true,
+        colorMode: "mono_blue",
         zSpacingMode: "adaptive",
     });
 
@@ -1199,10 +1220,19 @@ for (const bad of [null, "bad", [[Number.NaN, 0]], [{ id: 999, x: 0, y: 0 }]]) {
 
 // 8. View.buildDisplacementGhosts() builds z=0 vectors & dots when dispGhost=true and clears when false.
 class MockColor {
-    constructor(v = 0xffffff) { this.v = v; }
-    set(v) { this.v = v; return this; }
-    clone() { return new MockColor(this.v); }
-    copy(o) { this.v = o.v; return this; }
+    constructor(v = 0xffffff) { this.r = 1; this.g = 1; this.b = 1; this.set(v); }
+    set(v) {
+        if (v instanceof MockColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; }
+        let n = 0xffffff;
+        if (typeof v === "string" && v.startsWith("#")) n = Number.parseInt(v.slice(1), 16);
+        else if (typeof v === "number") n = v;
+        this.r = ((n >> 16) & 255) / 255;
+        this.g = ((n >> 8) & 255) / 255;
+        this.b = (n & 255) / 255;
+        return this;
+    }
+    clone() { return new MockColor(this); }
+    copy(o) { this.r = o.r; this.g = o.g; this.b = o.b; return this; }
 }
 class MockVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
 class MockVec3 {
@@ -1340,6 +1370,698 @@ assert.equal(view.dispGhostObjects.length, 0);
             proc.returncode,
             0,
             f"Node runtime displacement ghost test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
+        )
+
+    def test_runtime_fillet_geometry_helper_via_node(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed on PATH")
+
+        stripped_js = re.sub(
+            r"launch\(\)\.catch\([\s\S]*?\);\s*$",
+            "",
+            self.js_text,
+        )
+        self.assertNotEqual(stripped_js, self.js_text, "Failed to strip launch() bootstrap for Node harness")
+
+        harness = (
+            'import assert from "node:assert/strict";\n'
+            "globalThis.document = { getElementById: () => null };\n"
+            + stripped_js
+            + """
+
+const assertAllFinite = (pts, label) => {
+    for (const p of pts) {
+        assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y), `${label} contains non-finite coordinate`);
+    }
+};
+
+// 1. Normal convex square: 14% interior fillet produces 3*4=12 simple vertices, positive area < origArea.
+const square = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+];
+const filletedSq = filletPolygonRing2D(square, FILLET_RATIO, 2);
+assert.equal(filletedSq.length, 12);
+assertAllFinite(filletedSq, "square");
+assert.equal(simpleRing(filletedSq), true);
+const origSqArea = Math.abs(polygonSignedArea2D(square));
+const newSqArea = Math.abs(polygonSignedArea2D(filletedSq));
+assert.ok(newSqArea > 0.85 * origSqArea && newSqArea < origSqArea, `Unexpected filleted square area ${newSqArea}`);
+// Check inset is strictly interior [0, 1]^2 and <= 14% of edge length from original corners.
+for (const p of filletedSq) {
+    assert.ok(p.x >= -1e-9 && p.x <= 1 + 1e-9 && p.y >= -1e-9 && p.y <= 1 + 1e-9);
+}
+
+// 2. Concave L-shape polygon: strictly simple, orientation preserved, zero NaN.
+const concaveL = [
+    { x: 0, y: 0 },
+    { x: 2, y: 0 },
+    { x: 2, y: 0.6 },
+    { x: 0.6, y: 0.6 },
+    { x: 0.6, y: 2 },
+    { x: 0, y: 2 },
+];
+const filletedL = filletPolygonRing2D(concaveL, FILLET_RATIO, 2);
+assert.ok(filletedL.length >= concaveL.length);
+assertAllFinite(filletedL, "concaveL");
+assert.equal(simpleRing(filletedL), true);
+assert.ok(polygonSignedArea2D(concaveL) * polygonSignedArea2D(filletedL) > 0);
+
+// 3. Polygon with tiny near-degenerate edge (1e-9): no NaN, positive area, simple ring.
+const tinyEdgePoly = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1 + 1e-9, y: 1e-9 },
+    { x: 0.5, y: 1 },
+];
+const filletedTiny = filletPolygonRing2D(tinyEdgePoly, FILLET_RATIO, 2);
+assertAllFinite(filletedTiny, "tinyEdgePoly");
+assert.ok(filletedTiny.length >= 3);
+assert.ok(Math.abs(polygonSignedArea2D(filletedTiny)) > 0.1);
+assert.equal(simpleRing(filletedTiny), true);
+
+// 4. < 3 vertices, empty, degenerate collinear zero-area, self-intersecting bowtie, NaN injection.
+assert.deepEqual(filletPolygonRing2D([]), []);
+assert.equal(filletPolygonRing2D([{ x: 0, y: 0 }]).length, 1);
+assert.equal(filletPolygonRing2D([{ x: 0, y: 0 }, { x: 1, y: 0 }]).length, 2);
+
+const collinear = [{ x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 1, y: 0 }];
+const filletedCol = filletPolygonRing2D(collinear);
+assertAllFinite(filletedCol, "collinear");
+assert.equal(filletedCol.length, 3);
+
+const bowtie = [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: 0, y: 1 }];
+const filletedBowtie = filletPolygonRing2D(bowtie);
+assertAllFinite(filletedBowtie, "bowtie");
+assert.equal(filletedBowtie.length, 4);
+
+const withNaN = [{ x: 0, y: 0 }, { x: Number.NaN, y: 1 }, { x: 1, y: 0 }, { x: 0.5, y: 1 }];
+const filletedNaN = filletPolygonRing2D(withNaN);
+assertAllFinite(filletedNaN, "withNaN");
+assert.ok(filletedNaN.length >= 3);
+
+// 5. buildFilletedRing keeps original vertex markers aligned when View.rebuild(..., useFillet=true) runs.
+class MockColor {
+    constructor(v = 0xffffff) { this.r = 1; this.g = 1; this.b = 1; this.set(v); }
+    set(v) {
+        if (v instanceof MockColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; }
+        let n = 0xffffff;
+        if (typeof v === "string" && v.startsWith("#")) n = Number.parseInt(v.slice(1), 16);
+        else if (typeof v === "number") n = v;
+        this.r = ((n >> 16) & 255) / 255;
+        this.g = ((n >> 8) & 255) / 255;
+        this.b = (n & 255) / 255;
+        return this;
+    }
+    clone() { return new MockColor(this); }
+    copy(o) { this.r = o.r; this.g = o.g; this.b = o.b; return this; }
+}
+class MockVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
+class MockVec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    equals(o) { return this.x === o.x && this.y === o.y && this.z === o.z; }
+}
+class MockAttr { constructor(arr, s) { this.array = arr; this.itemSize = s; } }
+class MockGeometry {
+    constructor() { this.attrs = new Map(); this.userData = {}; }
+    setFromPoints(pts) { this.points = pts; return this; }
+    setAttribute(name, attr) { this.attrs.set(name, attr); return this; }
+    setIndex(idx) { this.index = idx; return this; }
+    computeVertexNormals() {}
+    dispose() {}
+}
+class MockMaterial {
+    constructor(opts = {}) { this.color = new MockColor(opts.color ?? 0xffffff); this.opacity = opts.opacity ?? 1; }
+    dispose() {}
+}
+class MockObject {
+    constructor(geometry = null, material = null) {
+        this.geometry = geometry;
+        this.material = material;
+        this.position = new MockVec3();
+        this.scale = new MockVec3(1, 1, 1);
+        this.visible = true;
+        this.userData = {};
+    }
+    computeLineDistances() {}
+}
+class MockGroup extends MockObject {
+    constructor() { super(); this.children = []; }
+    add(...objs) { this.children.push(...objs); }
+    clear() { this.children = []; }
+    traverse(fn) {
+        fn(this);
+        for (const child of this.children) {
+            if (typeof child.traverse === "function") child.traverse(fn);
+            else fn(child);
+        }
+    }
+}
+const MockTHREE = {
+    Color: MockColor,
+    Vector2: MockVec2,
+    Vector3: MockVec3,
+    Float32BufferAttribute: MockAttr,
+    BufferGeometry: MockGeometry,
+    RingGeometry: MockGeometry,
+    MeshBasicMaterial: MockMaterial,
+    MeshStandardMaterial: MockMaterial,
+    LineBasicMaterial: MockMaterial,
+    LineDashedMaterial: MockMaterial,
+    PointsMaterial: MockMaterial,
+    Mesh: MockObject,
+    Line: MockObject,
+    LineLoop: MockObject,
+    Points: MockObject,
+    Group: MockGroup,
+    DoubleSide: 2,
+    BackSide: 1,
+    ShapeUtils: {
+        area(pts) {
+            let sum = 0;
+            for (let i = 0; i < pts.length; i++) {
+                const a = pts[i];
+                const b = pts[(i + 1) % pts.length];
+                sum += a.x * b.y - b.x * a.y;
+            }
+            return sum / 2;
+        },
+        triangulateShape(pts) {
+            const tris = [];
+            for (let i = 1; i < pts.length - 1; i++) tris.push([0, i, i + 1]);
+            return tris;
+        },
+    },
+};
+
+const parsed = dataset({
+    nodes: [
+        { id: 0, x: 0, y: 0 },
+        { id: 1, x: 1, y: 0 },
+        { id: 2, x: 1, y: 1 },
+        { id: 3, x: 0, y: 1 },
+    ],
+    hyperedges: [{ id: 0, nodes: [0, 1, 2, 3], layer: 0 }],
+});
+const bnd = boundsOf([parsed]);
+const view = Object.create(View.prototype);
+view.THREE = MockTHREE;
+view.slot = "a";
+view.styleMode = "fill";
+view.objects = new MockGroup();
+view.focusGroup = new MockGroup();
+view.highlight = new MockGroup();
+view.cues = new MockGroup();
+view.lights = {};
+view.renderer = { setClearColor() {} };
+view.camera = { zoom: 1 };
+view.element = { hidden: false, querySelector: () => ({ textContent: "", hidden: false }) };
+view.zSpacingModeOverride = null;
+view.data = parsed;
+view.rebuild(bnd, "light", true);
+assert.equal(view.entries[0].ring.length, 12);
+assert.equal(view.entries[0].rawRing.length, 4);
+assert.equal(view.levelPoints.length, 1);
+assert.equal(view.levelPoints[0].mesh.geometry.points.length, 4);
+// Original vertex dots remain at exact corners (-0.5, -0.5) etc., unaffected by fillet inset.
+const [origX0, origY0] = view.xy(parsed.nodes.get(0));
+const dot0 = view.levelPoints[0].mesh.geometry.points[0];
+assert.ok(Math.abs(dot0.x - origX0) < 1e-12 && Math.abs(dot0.y - origY0) < 1e-12);
+"""
+        )
+
+        proc = subprocess.run(
+            [node, "--input-type=module"],
+            input=harness,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Node runtime fillet geometry test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
+        )
+
+    def test_runtime_ondemand_pillars_and_layer_multi_depth_via_node(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed on PATH")
+
+        stripped_js = re.sub(
+            r"launch\(\)\.catch\([\s\S]*?\);\s*$",
+            "",
+            self.js_text,
+        )
+        self.assertNotEqual(stripped_js, self.js_text, "Failed to strip launch() bootstrap for Node harness")
+
+        harness = (
+            'import assert from "node:assert/strict";\n'
+            "globalThis.document = { getElementById: () => null };\n"
+            + stripped_js
+            + """
+
+// 1. Neutral-slate hubPillar token (never crimson) & depth-attenuated layer_multi style.
+assert.equal(THEMES.light.hubPillar.toLowerCase(), "#475569");
+assert.notEqual(THEMES.light.hubPillar.toLowerCase(), "#be123c");
+const loStyle = sampleLayerMultiColor(0.0, "light");
+const hiStyle = sampleLayerMultiColor(1.0, "light");
+assert.ok(hiStyle.edgeScale > loStyle.edgeScale, "Upper layer edgeScale must exceed lower layer edgeScale");
+assert.ok(hiStyle.fillScale > loStyle.fillScale, "Upper layer fillScale must exceed lower layer fillScale");
+
+class MockColor {
+    constructor(v = 0xffffff) { this.set(v); }
+    set(v) {
+        if (v instanceof MockColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; }
+        let n = 0xffffff;
+        if (typeof v === "string" && v.startsWith("#")) n = Number.parseInt(v.slice(1), 16);
+        else if (typeof v === "number") n = v;
+        this.r = ((n >> 16) & 255) / 255;
+        this.g = ((n >> 8) & 255) / 255;
+        this.b = (n & 255) / 255;
+        return this;
+    }
+    clone() { return new MockColor(this); }
+    copy(o) { this.r = o.r; this.g = o.g; this.b = o.b; return this; }
+    getHexString() {
+        const toByte = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0");
+        return "#" + toByte(this.r) + toByte(this.g) + toByte(this.b);
+    }
+}
+class MockVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
+class MockVec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    equals(o) { return this.x === o.x && this.y === o.y && this.z === o.z; }
+}
+class MockAttr {
+    constructor(arr, itemSize) { this.array = arr; this.itemSize = itemSize; this.needsUpdate = false; }
+    setXYZ(i, x, y, z) { this.array[i * 3] = x; this.array[i * 3 + 1] = y; this.array[i * 3 + 2] = z; }
+}
+class MockGeometry {
+    constructor() { this.attrs = new Map(); this.userData = {}; }
+    setFromPoints(pts) { this.points = pts; return this; }
+    setAttribute(name, attr) { this.attrs.set(name, attr); return this; }
+    getAttribute(name) { return this.attrs.get(name); }
+    setIndex(idx) { this.index = idx; return this; }
+    computeVertexNormals() {}
+    dispose() {}
+}
+class MockMaterial {
+    constructor(opts = {}) {
+        this.color = new MockColor(opts.color ?? 0xffffff);
+        this.emissive = opts.emissive !== undefined ? new MockColor(opts.emissive) : null;
+        this.opacity = opts.opacity ?? 1;
+        this.transparent = opts.transparent ?? false;
+        this.depthWrite = opts.depthWrite ?? true;
+    }
+    dispose() {}
+}
+class MockObject {
+    constructor(geometry = null, material = null) {
+        this.geometry = geometry;
+        this.material = material;
+        this.position = new MockVec3();
+        this.scale = new MockVec3(1, 1, 1);
+        this.visible = true;
+        this.userData = {};
+    }
+    computeLineDistances() {}
+}
+class MockGroup extends MockObject {
+    constructor() { super(); this.children = []; }
+    add(...objs) { this.children.push(...objs); }
+    clear() { this.children = []; }
+    traverse(fn) {
+        fn(this);
+        for (const child of this.children) {
+            if (typeof child.traverse === "function") child.traverse(fn);
+            else fn(child);
+        }
+    }
+}
+const MockTHREE = {
+    Color: MockColor,
+    Vector2: MockVec2,
+    Vector3: MockVec3,
+    Float32BufferAttribute: MockAttr,
+    BufferGeometry: MockGeometry,
+    RingGeometry: MockGeometry,
+    MeshBasicMaterial: MockMaterial,
+    MeshStandardMaterial: MockMaterial,
+    LineBasicMaterial: MockMaterial,
+    LineDashedMaterial: MockMaterial,
+    PointsMaterial: MockMaterial,
+    Mesh: MockObject,
+    Line: MockObject,
+    LineLoop: MockObject,
+    Points: MockObject,
+    Group: MockGroup,
+    DoubleSide: 2,
+    BackSide: 1,
+    ShapeUtils: {
+        area(pts) {
+            let sum = 0;
+            for (let i = 0; i < pts.length; i++) {
+                const a = pts[i];
+                const b = pts[(i + 1) % pts.length];
+                sum += a.x * b.y - b.x * a.y;
+            }
+            return sum / 2;
+        },
+        triangulateShape(pts) {
+            const tris = [];
+            for (let i = 1; i < pts.length - 1; i++) tris.push([0, i, i + 1]);
+            return tris;
+        },
+    },
+};
+
+// 8-layer dataset (0..7) so narrow 5-layer Z-slice [1, 4] is distinct from full overview [0, 7].
+const parsed = dataset({
+    nodes: [
+        { id: 0, x: 0.5, y: 0.5 },
+        { id: 1, x: 0.0, y: 0.0 },
+        { id: 2, x: 1.0, y: 0.0 },
+        { id: 3, x: 1.0, y: 1.0 },
+        { id: 4, x: 0.0, y: 1.0 },
+    ],
+    hyperedges: [
+        { id: 0, nodes: [0, 1, 2], layer: 0 },
+        { id: 1, nodes: [0, 2, 3], layer: 2 },
+        { id: 2, nodes: [0, 3, 4], layer: 4 },
+        { id: 3, nodes: [0, 1, 4], layer: 7 },
+    ],
+});
+const bnd = boundsOf([parsed]);
+const view = Object.create(View.prototype);
+view.THREE = MockTHREE;
+view.slot = "a";
+view.styleMode = "fill";
+view.objects = new MockGroup();
+view.focusGroup = new MockGroup();
+view.highlight = new MockGroup();
+view.cues = new MockGroup();
+view.lights = {};
+view.renderer = { setClearColor() {} };
+view.camera = { zoom: 1 };
+view.element = { hidden: false, querySelector: () => ({ textContent: "", hidden: false }) };
+view.zSpacingModeOverride = null;
+view.data = parsed;
+view.rebuild(bnd, "light", true);
+
+const baseState = {
+    selected: null,
+    low: 0,
+    high: 7,
+    step: 0.05,
+    expand: 1.0,
+    theme: "light",
+    lang: "ja",
+    framing: "full",
+    xray: false,
+    cues: false,
+    opaque: false,
+    fillet: true,
+    hubPillars: false,
+    anonymize: false,
+    pierce: true,
+    zghost: false,
+    dispGhost: false,
+    colorMode: "layer_multi",
+    zSpacingMode: "adaptive",
+};
+
+// A. Static full overview: ZERO vertical pillars (no crimson birdcage) + depth-attenuated outlines.
+view.prepare(baseState);
+assert.equal(view.pillarSegments.length, 0);
+assert.equal(view.subPillarSegments.length, 0);
+assert.equal(view.highlight.visible, false);
+const lowBoundary = view.entries[0].objects.find((o) => o.userData.facePart === "boundary");
+const topBoundary = view.entries[3].objects.find((o) => o.userData.facePart === "boundary");
+assert.ok(
+    topBoundary.material.opacity > lowBoundary.material.opacity,
+    `Expected top layer outline opacity (${topBoundary.material.opacity}) > bottom (${lowBoundary.material.opacity})`,
+);
+
+// B. Narrow 5-layer Z-slice [1, 4] without vertex selection: subtle neutral-slate pillars clipped to [1, 4].
+view.prepare({ ...baseState, low: 1, high: 4, zghost: true });
+assert.equal(view.pillarSegments.length, 0);
+assert.ok(view.subPillarSegments.length > 0, "Expected subtle neutral-slate pillars inside 5-layer Z-slice");
+assert.equal(view.highlight.visible, true);
+for (const seg of view.subPillarSegments) {
+    assert.equal(seg.userData.role, "pillar_slice");
+    assert.equal(seg.material.color.getHexString(), "#475569");
+    assert.ok(seg.userData.lowerHeight >= 1 - 1e-8 && seg.userData.upperHeight <= 4 + 1e-8);
+}
+
+// C. On-demand 1-hop vertex selection: main vertical pillar & sockets appear cleanly.
+const hubKey = parsed.nodes.get(0).key;
+view.prepare({ ...baseState, selected: hubKey });
+assert.ok(view.pillarSegments.length > 0, "Selected vertex must display on-demand vertical pillar");
+assert.ok(view.socketMeshes.length > 0, "Selected vertex must display contact sockets");
+assert.equal(view.highlight.visible, true);
+"""
+        )
+
+        proc = subprocess.run(
+            [node, "--input-type=module"],
+            input=harness,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Node runtime on-demand pillar & layer_multi test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
+        )
+
+    def test_real_pilot_layouts_load_via_node(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed on PATH")
+
+        cases_dir = ROOT / "results" / "experiments" / "visnotes_goldilocks_pilot_01" / "cases"
+        if not cases_dir.exists():
+            self.skipTest(f"Pilot layouts directory not present: {cases_dir}")
+
+        datasets = ("marseille_fixed", "dblp_tvcg", "dblp_tpami_2020", "vispubdata_2010_2021_lcc")
+        methods = ("proposed_free", "proposed_anchored_025", "blind_goldilocks_2d", "proposed_fixedxy")
+        layout_paths: list[str] = []
+        for ds in datasets:
+            for method in methods:
+                p = cases_dir / ds / method / "seed-0" / "layout.json"
+                self.assertTrue(p.is_file(), f"Missing pilot layout JSON: {p}")
+                layout_paths.append(str(p))
+
+        self.assertEqual(len(layout_paths), 16)
+
+        stripped_js = re.sub(
+            r"launch\(\)\.catch\([\s\S]*?\);\s*$",
+            "",
+            self.js_text,
+        )
+        self.assertNotEqual(stripped_js, self.js_text, "Failed to strip launch() bootstrap for Node harness")
+
+        paths_json = json.dumps(layout_paths)
+        harness = (
+            'import assert from "node:assert/strict";\n'
+            'import fs from "node:fs";\n'
+            "globalThis.document = { getElementById: () => null };\n"
+            + stripped_js
+            + f"\nconst LAYOUT_PATHS = {paths_json};\n"
+            + """
+
+class MockColor {
+    constructor(v = 0xffffff) { this.r = 1; this.g = 1; this.b = 1; this.set(v); }
+    set(v) {
+        if (v instanceof MockColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; }
+        let n = 0xffffff;
+        if (typeof v === "string" && v.startsWith("#")) n = Number.parseInt(v.slice(1), 16);
+        else if (typeof v === "number") n = v;
+        this.r = ((n >> 16) & 255) / 255;
+        this.g = ((n >> 8) & 255) / 255;
+        this.b = (n & 255) / 255;
+        return this;
+    }
+    clone() { return new MockColor(this); }
+    copy(o) { this.r = o.r; this.g = o.g; this.b = o.b; return this; }
+}
+class MockVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
+class MockVec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    equals(o) { return this.x === o.x && this.y === o.y && this.z === o.z; }
+}
+class MockAttr {
+    constructor(arr, s) { this.array = arr; this.itemSize = s; this.needsUpdate = false; }
+    setXYZ(i, x, y, z) { this.array[i * 3] = x; this.array[i * 3 + 1] = y; this.array[i * 3 + 2] = z; }
+}
+class MockGeometry {
+    constructor() { this.attrs = new Map(); this.userData = {}; }
+    setFromPoints(pts) { this.points = pts; return this; }
+    setAttribute(name, attr) { this.attrs.set(name, attr); return this; }
+    getAttribute(name) { return this.attrs.get(name); }
+    setIndex(idx) { this.index = idx; return this; }
+    computeVertexNormals() {}
+    dispose() {}
+}
+class MockMaterial {
+    constructor(opts = {}) { this.color = new MockColor(opts.color ?? 0xffffff); this.opacity = opts.opacity ?? 1; }
+    dispose() {}
+}
+class MockObject {
+    constructor(geometry = null, material = null) {
+        this.geometry = geometry;
+        this.material = material;
+        this.position = new MockVec3();
+        this.scale = new MockVec3(1, 1, 1);
+        this.visible = true;
+        this.userData = {};
+    }
+    computeLineDistances() {}
+}
+class MockGroup extends MockObject {
+    constructor() { super(); this.children = []; }
+    add(...objs) { this.children.push(...objs); }
+    clear() { this.children = []; }
+    traverse(fn) {
+        fn(this);
+        for (const child of this.children) {
+            if (typeof child.traverse === "function") child.traverse(fn);
+            else fn(child);
+        }
+    }
+}
+const MockTHREE = {
+    Color: MockColor,
+    Vector2: MockVec2,
+    Vector3: MockVec3,
+    Float32BufferAttribute: MockAttr,
+    BufferGeometry: MockGeometry,
+    RingGeometry: MockGeometry,
+    MeshBasicMaterial: MockMaterial,
+    MeshStandardMaterial: MockMaterial,
+    LineBasicMaterial: MockMaterial,
+    LineDashedMaterial: MockMaterial,
+    PointsMaterial: MockMaterial,
+    Mesh: MockObject,
+    Line: MockObject,
+    LineLoop: MockObject,
+    LineSegments: MockObject,
+    Points: MockObject,
+    Group: MockGroup,
+    DoubleSide: 2,
+    BackSide: 1,
+    ShapeUtils: {
+        area(pts) {
+            let sum = 0;
+            for (let i = 0; i < pts.length; i++) {
+                const a = pts[i];
+                const b = pts[(i + 1) % pts.length];
+                sum += a.x * b.y - b.x * a.y;
+            }
+            return sum / 2;
+        },
+        triangulateShape(pts) {
+            const tris = [];
+            for (let i = 1; i < pts.length - 1; i++) tris.push([0, i, i + 1]);
+            return tris;
+        },
+    },
+};
+
+let verifiedCount = 0;
+for (const filePath of LAYOUT_PATHS) {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, ""));
+    const parsed = dataset(raw);
+    assert.ok(parsed.nodes.size > 0, `${filePath}: empty nodes`);
+    assert.ok(parsed.edges.length > 0, `${filePath}: empty hyperedges`);
+    assert.equal(parsed.hasAdaptiveHeights, true, `${filePath}: expected valid layer_heights`);
+    assert.ok(parsed.zSpacing && parsed.zSpacing.z_step_ratio > 0, `${filePath}: expected valid z_step_ratio`);
+
+    const bnd = boundsOf([parsed]);
+    const view = Object.create(View.prototype);
+    view.THREE = MockTHREE;
+    view.slot = "a";
+    view.styleMode = "fill";
+    view.objects = new MockGroup();
+    view.focusGroup = new MockGroup();
+    view.highlight = new MockGroup();
+    view.cues = new MockGroup();
+    view.lights = {};
+    view.renderer = { setClearColor() {} };
+    view.camera = { zoom: 1 };
+    view.element = { hidden: false, querySelector: () => ({ textContent: "", hidden: false }) };
+    view.zSpacingModeOverride = null;
+    view.data = parsed;
+    view.rebuild(bnd, "light", true);
+
+    assert.equal(view.entries.length, parsed.edges.length);
+    for (const entry of view.entries) {
+        for (const p of entry.ring) {
+            assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y), `${filePath}: NaN in filleted ring`);
+        }
+    }
+
+    const idleState = {
+        selected: null,
+        low: 0,
+        high: parsed.maxHeight,
+        step: parsed.zSpacing.z_step_ratio,
+        expand: 1.0,
+        theme: "light",
+        lang: "ja",
+        framing: "full",
+        xray: false,
+        cues: false,
+        opaque: false,
+        fillet: true,
+        hubPillars: false,
+        anonymize: false,
+        pierce: true,
+        zghost: false,
+        dispGhost: false,
+        colorMode: "layer_multi",
+        zSpacingMode: "adaptive",
+    };
+    view.prepare(idleState);
+    assert.equal(view.pillarSegments.length, 0, `${filePath}: idle full view must have 0 main pillars`);
+    assert.equal(view.subPillarSegments.length, 0, `${filePath}: idle full view must have 0 hub pillars`);
+    assert.equal(view.highlight.visible, false, `${filePath}: idle full view highlight must be hidden`);
+
+    // Pick a multi-layer shared vertex for on-demand 1-hop verification.
+    let sharedNode = null;
+    for (const n of parsed.nodes.values()) {
+        const layers = new Set(n.edges.map((e) => e.height));
+        if (layers.size >= 2) { sharedNode = n; break; }
+    }
+    assert.ok(sharedNode !== null, `${filePath}: expected at least one multi-layer shared vertex`);
+    view.prepare({ ...idleState, selected: sharedNode.key });
+    assert.equal(view.highlight.visible, true, `${filePath}: 1-hop selection must activate highlight`);
+    assert.ok(view.pillarSegments.length > 0, `${filePath}: 1-hop selection must display on-demand pillar`);
+    verifiedCount++;
+}
+assert.equal(verifiedCount, 16);
+"""
+        )
+
+        proc = subprocess.run(
+            [node, "--input-type=module"],
+            input=harness,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Node real pilot layout load test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
         )
 
 

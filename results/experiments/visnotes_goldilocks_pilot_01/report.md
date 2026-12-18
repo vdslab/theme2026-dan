@@ -13,6 +13,7 @@
 - **単一スレッド BLAS**: `{"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "BLIS_NUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1"}`
 - **統一計算予算・条件**: 単位キャンバス $[0,1]^2$ 正規化・データセット固定ステップ $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$・統一最終 Z 予算 `z_budget_final=8000`・`t_outer=3`・`seed=0`・総実測時間 `7929.9 s`
 - **独立監査サマリ**: **全 42/42 件 `verified=True`**（厳密 2 階層フェアネス対象 **24/24 件 PASS**、独立 `STRtree` 同層重なり違反 `0`、高さ順序違反 `0`、KKT 最大残差 `9.659e-15 < 1e-10`）。
+- **esa 報告記事 URL**: https://vdslab.esa.io/posts/9609 （全体ビジュアル 4 枚添付済み、計画記事: https://vdslab.esa.io/posts/9605 ）
 
 ## 1. 実験目的・対象データセットと 3 重幾何下界（命題 1）
 

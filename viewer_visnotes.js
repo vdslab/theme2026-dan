@@ -20,6 +20,7 @@ const UI = {
     pierce: byId("pierce-toggle"),
     zghost: byId("zghost-toggle"),
     dispGhost: byId("dispghost-toggle"),
+    fillet: byId("fillet-toggle"),
     colorMode: byId("color-mode"),
     globalStyle: byId("global-style"),
     elevationPresets: byId("elevation-presets"),
@@ -57,6 +58,8 @@ const I18N = {
         dispGhost: "XY 変位線",
         dispGhostTitle: "有界 XY 緩和による初期位置から緩和後位置への変位ベクトルを底面 z=0 に表示",
         dispGhostUnavailableTitle: "初期 XY 座標情報がないため無効",
+        fillet: "角丸輪郭",
+        filletTitle: "ポリゴン角を凸安全フィレット（最大 14%）で滑らかに丸め、元頂点にマーカーを表示",
         colorModeLabel: "ポリゴン色",
         colorModeGroupAria: "ポリゴン配色モード",
         colorMonoBlue: "単色ブルー",
@@ -163,6 +166,8 @@ const I18N = {
         dispGhost: "XY Displ.",
         dispGhostTitle: "Show bounded XY relaxation displacement vectors from initial to relaxed positions on z=0",
         dispGhostUnavailableTitle: "Disabled (no initial XY coordinates in JSON)",
+        fillet: "Rounded",
+        filletTitle: "Apply convex-safe rounded corner fillets (up to 14% inset) while keeping markers on original vertices",
         colorModeLabel: "Polygon Color",
         colorModeGroupAria: "Polygon color mode",
         colorMonoBlue: "Mono Blue",
@@ -263,7 +268,7 @@ const THEMES = {
         contextFill: "#bfdbfe",
         pillar: "#be123c",
         pillarSub: "#64748b",
-        hubPillar: "#be123c",
+        hubPillar: "#475569",
         socketOuter: "#ffffff",
         socketCore: "#ffffff",
         nodeFocus: "#334155",
@@ -308,7 +313,7 @@ const THEMES = {
         contextFill: "#1e3a8a",
         pillar: "#fde047",
         pillarSub: "#94a3b8",
-        hubPillar: "#fde047",
+        hubPillar: "#94a3b8",
         socketOuter: "#0b1120",
         socketCore: "#0b1120",
         nodeFocus: "#f1f5f9",
@@ -348,7 +353,7 @@ const THEMES = {
 const LAYER_STEP = 0.01;
 const ANGLES = { azimuth: Math.PI / 4, elevation: 35 * Math.PI / 180 };
 const EPSILON = 1e-8;
-const FILLET_RATIO = 0.10;
+const FILLET_RATIO = 0.14;
 const FOCUS_SLAB_DEPTH = 0.0024;
 const ONE_HOP_PAD = 0.02;
 
@@ -413,15 +418,21 @@ function sampleLayerMultiColor(tNorm, themeKey = "light") {
     const fill = rgbToHex(r, g, bl);
     let outline;
     if (themeKey === "dark") {
+        const lift = 0.46 + 0.18 * u;
         outline = rgbToHex(
-            r + (1 - r) * 0.58,
-            g + (1 - g) * 0.58,
-            bl + (1 - bl) * 0.58,
+            r + (1 - r) * lift,
+            g + (1 - g) * lift,
+            bl + (1 - bl) * lift,
         );
     } else {
-        outline = rgbToHex(r * 0.45, g * 0.45, bl * 0.45);
+        // Synchronized with render_goldilocks_visuals.py layer_multi_depth_style:
+        // upper layers get crisper darker outlines; lower layers softer.
+        const dark = 0.40 + 0.14 * (1 - u);
+        outline = rgbToHex(r * dark, g * dark, bl * dark);
     }
-    return { fill, outline };
+    const fillScale = 0.78 + 0.30 * u;
+    const edgeScale = 0.52 + 0.48 * u;
+    return { fill, outline, fillScale, edgeScale };
 }
 
 function parseInitialXY(payload, nodesMap, nodeOrder) {
@@ -885,49 +896,98 @@ function cleanRing(points) {
     return out;
 }
 
-function buildFilletedRing(THREE, ring, ratio = FILLET_RATIO, steps = 3) {
-    if (ring.length < 3 || ratio <= 0) return ring;
-    const n = ring.length;
-    const out = [];
+function polygonSignedArea2D(points) {
+    if (!Array.isArray(points) || points.length < 3) return 0;
+    let sum = 0;
+    const n = points.length;
     for (let i = 0; i < n; i++) {
-        const prev = ring[(i - 1 + n) % n];
-        const curr = ring[i];
-        const next = ring[(i + 1) % n];
-        const d1x = prev.x - curr.x;
-        const d1y = prev.y - curr.y;
-        const d2x = next.x - curr.x;
-        const d2y = next.y - curr.y;
-        const l1 = Math.hypot(d1x, d1y);
-        const l2 = Math.hypot(d2x, d2y);
-        if (l1 < 1e-6 || l2 < 1e-6) {
-            out.push(curr);
-            continue;
-        }
-        const u1x = d1x / l1;
-        const u1y = d1y / l1;
-        const u2x = d2x / l2;
-        const u2y = d2y / l2;
-        const cosAngle = u1x * u2x + u1y * u2y;
-        if (cosAngle < -0.995) {
-            out.push(curr);
-            continue;
-        }
-        const cut = Math.min(l1, l2) * Math.min(ratio, 0.25);
-        const ax = curr.x + u1x * cut;
-        const ay = curr.y + u1y * cut;
-        const bx = curr.x + u2x * cut;
-        const by = curr.y + u2y * cut;
-        for (let s = 0; s <= steps; s++) {
-            const u = s / steps;
-            const omt = 1 - u;
-            const px = omt * omt * ax + 2 * omt * u * curr.x + u * u * bx;
-            const py = omt * omt * ay + 2 * omt * u * curr.y + u * u * by;
-            out.push(new THREE.Vector3(px, py, 0));
+        const a = points[i];
+        const b = points[(i + 1) % n];
+        sum += a.x * b.y - b.x * a.y;
+    }
+    return 0.5 * sum;
+}
+
+function filletPolygonRing2D(points, ratio = FILLET_RATIO, steps = 2) {
+    if (!Array.isArray(points)) return [];
+    const finitePts = [];
+    for (const pt of points) {
+        if (pt && typeof pt.x === "number" && typeof pt.y === "number" && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+            finitePts.push({ x: pt.x, y: pt.y });
         }
     }
-    const cleaned = cleanRing(out);
-    if (cleaned.length >= 3 && simpleRing(cleaned)) return cleaned;
-    return ring;
+    if (finitePts.length < 3) return finitePts;
+    const cleaned = cleanRing(finitePts);
+    if (cleaned.length < 3) return cleaned;
+    const baseRatio = Math.min(0.20, Math.max(0.0, Number.isFinite(ratio) ? ratio : FILLET_RATIO));
+    if (baseRatio <= 0) return cleaned;
+    const origArea = polygonSignedArea2D(cleaned);
+    if (!Number.isFinite(origArea) || Math.abs(origArea) <= 1e-12) return cleaned;
+    if (!simpleRing(cleaned)) return cleaned;
+
+    const segSteps = Math.max(2, Math.min(6, Math.round(Number.isFinite(steps) ? steps : 2)));
+    const attemptFillet = (f) => {
+        const n = cleaned.length;
+        const out = [];
+        for (let i = 0; i < n; i++) {
+            const prev = cleaned[(i - 1 + n) % n];
+            const curr = cleaned[i];
+            const next = cleaned[(i + 1) % n];
+            const d1x = prev.x - curr.x;
+            const d1y = prev.y - curr.y;
+            const d2x = next.x - curr.x;
+            const d2y = next.y - curr.y;
+            const l1 = Math.hypot(d1x, d1y);
+            const l2 = Math.hypot(d2x, d2y);
+            if (!Number.isFinite(l1) || !Number.isFinite(l2) || l1 < 1e-7 || l2 < 1e-7) {
+                out.push({ x: curr.x, y: curr.y });
+                continue;
+            }
+            const u1x = d1x / l1;
+            const u1y = d1y / l1;
+            const u2x = d2x / l2;
+            const u2y = d2y / l2;
+            const cosAngle = Math.min(1, Math.max(-1, u1x * u2x + u1y * u2y));
+            if (cosAngle < -0.995 || cosAngle > 0.995) {
+                out.push({ x: curr.x, y: curr.y });
+                continue;
+            }
+            // Convex-safe interior inset bounded by at most f of the shorter adjacent edge.
+            const cut = Math.min(l1, l2) * f;
+            const ax = curr.x + u1x * cut;
+            const ay = curr.y + u1y * cut;
+            const bx = curr.x + u2x * cut;
+            const by = curr.y + u2y * cut;
+            for (let s = 0; s <= segSteps; s++) {
+                const u = s / segSteps;
+                const omt = 1 - u;
+                const px = omt * omt * ax + 2 * omt * u * curr.x + u * u * bx;
+                const py = omt * omt * ay + 2 * omt * u * curr.y + u * u * by;
+                if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+                out.push({ x: px, y: py });
+            }
+        }
+        const res = cleanRing(out);
+        if (res.length < 3) return null;
+        const newArea = polygonSignedArea2D(res);
+        if (!Number.isFinite(newArea) || Math.abs(newArea) <= 1e-12) return null;
+        if (origArea * newArea <= 0) return null;
+        if (!simpleRing(res)) return null;
+        return res;
+    };
+
+    const primary = attemptFillet(baseRatio);
+    if (primary) return primary;
+    const gentler = attemptFillet(baseRatio * 0.5);
+    if (gentler) return gentler;
+    return cleaned;
+}
+
+function buildFilletedRing(THREE, ring, ratio = FILLET_RATIO, steps = 2) {
+    if (!Array.isArray(ring) || ring.length < 3 || ratio <= 0) return ring;
+    const filleted = filletPolygonRing2D(ring, ratio, steps);
+    if (!filleted || filleted.length < 3) return ring;
+    return filleted.map((p) => new THREE.Vector3(p.x, p.y, 0));
 }
 
 function makeShapeFromRing(THREE, ring) {
@@ -1316,7 +1376,7 @@ function makeTextSprite(THREE, text, colorHex, opts = {}) {
     return sprite;
 }
 
-function baseGlyphs(THREE, edge, xy, fillColor, outlineColor = fillColor, useFillet = false) {
+function baseGlyphs(THREE, edge, xy, fillColor, outlineColor = fillColor, useFillet = true) {
     const sourcePoints = edge.renderCoords && edge.members.length > 2
         ? edge.renderCoords.map((pt) => new THREE.Vector3(...xy(pt), 0))
         : edge.boundary.map((node) => new THREE.Vector3(...xy(node), 0));
@@ -1347,7 +1407,7 @@ function baseGlyphs(THREE, edge, xy, fillColor, outlineColor = fillColor, useFil
         return { objects: [ribbon], outlineOnly: false, ring: sourcePoints, rawRing: sourcePoints, kind: "binary" };
     }
     const rawRing = cleanRing(sourcePoints);
-    const ring = useFillet ? buildFilletedRing(THREE, rawRing, FILLET_RATIO, 3) : rawRing;
+    const ring = useFillet ? buildFilletedRing(THREE, rawRing, FILLET_RATIO, 2) : rawRing;
     const outlineGeom = makePolygonRibbonGeometry(THREE, ring, 0.00105, 0);
     const outlineMat = new THREE.MeshBasicMaterial({
         color: outlineColor,
@@ -1689,7 +1749,7 @@ class View {
         this.element.querySelector(".dataset").textContent = label;
     }
 
-    rebuild(bounds, themeKey, useFillet = false) {
+    rebuild(bounds, themeKey, useFillet = true) {
         release(this.focusGroup);
         release(this.objects);
         this.objects.add(this.focusGroup);
@@ -1759,10 +1819,11 @@ class View {
                 pointsByHeight.get(height).push(vertex);
             }
         }
+        const dotSize = this.entries.length <= 450 ? 3.4 : 2.6;
         for (const [height, vertices] of pointsByHeight) {
             const geometry = new THREE.BufferGeometry().setFromPoints(vertices.map(({ x, y }) => new THREE.Vector3(x, y, 0)));
             const material = new THREE.PointsMaterial({
-                color: theme.pointIdle, size: 2.6, sizeAttenuation: false, transparent: true, opacity: 0.68, depthWrite: false,
+                color: theme.pointIdle, size: dotSize, sizeAttenuation: false, transparent: true, opacity: 0.72, depthWrite: false,
             });
             const mesh = new THREE.Points(geometry, material);
             mesh.userData.role = "node_sphere";
@@ -2226,6 +2287,48 @@ class View {
         }
     }
 
+    isNarrowZSliceBand(sliceBounds) {
+        if (!this.data || !sliceBounds) return false;
+        if (!(this.data.maxHeight > EPSILON)) return false;
+        const narrowed = sliceBounds.low > EPSILON || sliceBounds.high < this.data.maxHeight - EPSILON;
+        return narrowed && (sliceBounds.high - sliceBounds.low <= 5 + EPSILON);
+    }
+
+    buildZSlicePillars(state, theme, sliceBounds) {
+        if (!this.data || !sliceBounds) return;
+        const { low: sLow, high: sHigh } = sliceBounds;
+        const hubScale = state.framing === "core" && this.bounds.core ? Math.max(0.42, this.bounds.core.scale) : 1;
+        const radius = 0.0012 * hubScale;
+        for (const node of this.data.nodes.values()) {
+            const occ = Array.from(new Set(node.edges.map((e) => e.height))).sort((a, b) => a - b);
+            if (occ.length < 2) continue;
+            const lo = occ[0];
+            const hi = occ.at(-1);
+            if (hi < sLow - EPSILON || lo > sHigh + EPSILON) continue;
+            const loDraw = Math.max(lo, sLow);
+            const hiDraw = Math.min(hi, sHigh);
+            if (hiDraw - loDraw <= EPSILON) continue;
+            const [hx, hy] = this.xy(node);
+            this.buildVerticalCylinderSegments(
+                hx,
+                hy,
+                loDraw,
+                hiDraw,
+                radius,
+                () => makeStandardMaterial(this.THREE, {
+                    color: theme.hubPillar,
+                    roughness: 0.55,
+                    metalness: 0.02,
+                    transparent: true,
+                    opacity: 0.30,
+                    depthWrite: false,
+                }),
+                "pillar_slice",
+                this.subPillarSegments,
+            );
+        }
+    }
+
     buildTopHubPillars(state, theme) {
         if (!state.hubPillars || !this.data) return;
         const candidates = [];
@@ -2281,7 +2384,7 @@ class View {
         this.updateLighting(theme);
 
         const node = this.data.selectable.get(state.selected);
-        const isLayerMulti = (state.colorMode ?? "mono_blue") === "layer_multi";
+        const isLayerMulti = (state.colorMode ?? "layer_multi") === "layer_multi";
         const L = t();
         const degLegend = this.element.querySelector(".degree-legend");
         const swatchRow = this.element.querySelector(".swatch-row");
@@ -2361,10 +2464,12 @@ class View {
                     idleOutline: polygonOutlineColor,
                     focusFill: focusFillColor,
                     focusOutline: focusOutlineColor,
+                    fillScale: 1.0,
+                    edgeScale: 1.0,
                 };
             }
             const tNorm = layerColorNormalizedT(edge.height, this.data.maxHeight, sliceBounds);
-            const { fill, outline } = sampleLayerMultiColor(tNorm, themeKey);
+            const { fill, outline, fillScale, edgeScale } = sampleLayerMultiColor(tNorm, themeKey);
             const fillCol = new this.THREE.Color(fill);
             const outCol = new this.THREE.Color(outline);
             return {
@@ -2372,6 +2477,8 @@ class View {
                 idleOutline: outCol,
                 focusFill: fillCol,
                 focusOutline: outCol,
+                fillScale,
+                edgeScale,
             };
         };
         const focusColors = new Map();
@@ -2440,20 +2547,29 @@ class View {
                     } else if (!node) {
                         object.material.color.copy(part === "fill" ? colors.idleFill : colors.idleOutline);
                         object.material.depthWrite = false;
+                        let baseAlpha;
                         if (state.zghost) {
                             if (outlineMode) {
-                                object.material.opacity = part === "fill" ? 0.06 : (part === "glyph" ? 0.88 : 0.86);
+                                baseAlpha = part === "fill" ? 0.06 : (part === "glyph" ? 0.88 : 0.86);
                             } else if (state.opaque) {
-                                object.material.opacity = part === "fill" ? 0.88 : (part === "glyph" ? 0.96 : 0.94);
+                                baseAlpha = part === "fill" ? 0.88 : (part === "glyph" ? 0.96 : 0.94);
                             } else {
-                                object.material.opacity = part === "fill" ? 0.42 : (part === "glyph" ? 0.94 : 0.92);
+                                baseAlpha = part === "fill" ? 0.42 : (part === "glyph" ? 0.94 : 0.92);
                             }
                         } else if (outlineMode) {
-                            object.material.opacity = part === "fill" ? 0.035 : (part === "glyph" ? 0.72 : 0.68);
+                            baseAlpha = part === "fill" ? 0.035 : (part === "glyph" ? 0.72 : 0.68);
                         } else if (state.opaque) {
-                            object.material.opacity = part === "fill" ? 0.78 : (part === "glyph" ? 0.94 : 0.92);
+                            baseAlpha = part === "fill" ? 0.78 : (part === "glyph" ? 0.94 : 0.92);
                         } else {
-                            object.material.opacity = part === "fill" ? 0.16 : (part === "glyph" ? 0.86 : 0.84);
+                            baseAlpha = part === "fill" ? 0.20 : (part === "glyph" ? 0.90 : 0.88);
+                        }
+                        if (isLayerMulti && !state.opaque) {
+                            const scale = part === "fill" ? colors.fillScale : colors.edgeScale;
+                            const loClamp = part === "fill" ? 0.03 : 0.22;
+                            const hiClamp = part === "fill" ? 0.60 : 0.96;
+                            object.material.opacity = Math.min(hiClamp, Math.max(loClamp, baseAlpha * scale));
+                        } else {
+                            object.material.opacity = baseAlpha;
                         }
                     } else if (isPierced) {
                         object.material.color.copy(part === "fill" ? contextFillColor : pierceEdgeColor);
@@ -2516,7 +2632,11 @@ class View {
         this.nodeSphereMesh = null;
 
         if (!node) {
-            this.buildTopHubPillars(state, theme);
+            if (this.isNarrowZSliceBand(sliceBounds)) {
+                this.buildZSlicePillars(state, theme, sliceBounds);
+            } else {
+                this.buildTopHubPillars(state, theme);
+            }
             this.highlight.visible = this.subPillarSegments.length > 0;
             return;
         }
@@ -2894,14 +3014,23 @@ class View {
         };
         const node = this.data.selectable.get(this.state.selected);
         const selectedEdges = new Set(node?.edges ?? []);
-        const isLayerMulti = (this.state.colorMode ?? "mono_blue") === "layer_multi";
+        const isLayerMulti = (this.state.colorMode ?? "layer_multi") === "layer_multi";
+        const useFillet = this.state.fillet !== false;
         const sliceBounds = this.activeSliceBounds();
         const themeKey = this.state.theme === "dark" ? "dark" : "light";
         for (const { edge } of this.entries) {
             if (!this.visible(edge.height) || edge.members.length < 2) continue;
+            const screenPts = edge.boundary.map((member) => {
+                const [px, py] = position(member);
+                return { x: px, y: py };
+            });
+            const drawPts = (useFillet && edge.members.length > 2)
+                ? filletPolygonRing2D(screenPts, FILLET_RATIO, 2)
+                : screenPts;
+            if (drawPts.length < 2) continue;
             ctx.beginPath();
-            ctx.moveTo(...position(edge.boundary[0]));
-            for (const member of edge.boundary.slice(1)) ctx.lineTo(...position(member));
+            ctx.moveTo(drawPts[0].x, drawPts[0].y);
+            for (let i = 1; i < drawPts.length; i++) ctx.lineTo(drawPts[i].x, drawPts[i].y);
             if (edge.members.length > 2) ctx.closePath();
             const isSel = selectedEdges.has(edge);
             if (isLayerMulti && (isSel || !node)) {
@@ -3008,12 +3137,12 @@ async function launch() {
     let xrayEnabled = false;
     let cuesEnabled = true;
     let opaqueEnabled = false;
-    let filletEnabled = false;
-    let hubPillarsEnabled = true;
+    let filletEnabled = true;
+    let hubPillarsEnabled = false;
     let pierceEnabled = true;
     let zghostEnabled = false;
     let dispGhostEnabled = false;
-    let colorMode = "mono_blue";
+    let colorMode = "layer_multi";
     let zSpacingMode = "adaptive";
     let viewAngles = { azimuth: ANGLES.azimuth, elevation: ANGLES.elevation };
 
@@ -3040,13 +3169,13 @@ async function launch() {
             xray: xrayEnabled,
             cues: cuesEnabled,
             opaque: opaqueEnabled,
-            fillet: filletEnabled,
+            fillet: UI.fillet ? UI.fillet.checked : filletEnabled,
             hubPillars: hubPillarsEnabled,
             anonymize: anonymizeLabels,
             pierce: UI.pierce ? UI.pierce.checked : pierceEnabled,
             zghost: UI.zghost ? UI.zghost.checked : zghostEnabled,
             dispGhost: UI.dispGhost ? UI.dispGhost.checked : dispGhostEnabled,
-            colorMode: colorMode === "layer_multi" ? "layer_multi" : "mono_blue",
+            colorMode: colorMode === "mono_blue" ? "mono_blue" : "layer_multi",
             zSpacingMode: zSpacingMode === "uniform" ? "uniform" : "adaptive",
         };
     }
@@ -3078,6 +3207,8 @@ async function launch() {
         for (const btn of UI.globalStyle.querySelectorAll(".mode-btn")) {
             if (modeMap[btn.dataset.style]) btn.textContent = modeMap[btn.dataset.style];
         }
+        setText("label-fillet", L.fillet);
+        setAttr("chip-fillet", "title", L.filletTitle);
         setText("label-pierce", L.pierce);
         setAttr("chip-pierce", "title", L.pierceTitle);
         setText("label-zghost", L.zghost);
@@ -3136,12 +3267,13 @@ async function launch() {
             if (cap) cap.textContent = L.xyMap;
             const ov = pane.querySelector(".overview");
             if (ov) ov.setAttribute("aria-label", L.xyMapAria(upper));
+            const isLM = colorMode !== "mono_blue";
             const degT = pane.querySelector(".legend-degree-title");
-            if (degT) degT.textContent = L.legendDegreeTitle;
+            if (degT) degT.textContent = isLM ? L.legendLayerMultiTitle : L.legendDegreeTitle;
             const degS = pane.querySelector(".legend-degree-scale");
-            if (degS) degS.textContent = L.legendDegreeScale;
+            if (degS) degS.textContent = isLM ? L.legendLayerMultiScale : L.legendDegreeScale;
             const lf = pane.querySelector(".legend-focus");
-            if (lf) lf.textContent = L.legendFocus;
+            if (lf) lf.textContent = isLM ? L.legendFocusLayerMulti : L.legendFocus;
             const lc = pane.querySelector(".legend-ctx");
             if (lc) lc.textContent = L.legendCtx;
             const ls = pane.querySelector(".legend-socket");
@@ -3180,7 +3312,7 @@ async function launch() {
     }
     function syncColorModeControls() {
         if (!UI.colorMode) return;
-        const activeColor = colorMode === "layer_multi" ? "layer_multi" : "mono_blue";
+        const activeColor = colorMode === "mono_blue" ? "mono_blue" : "layer_multi";
         for (const btn of UI.colorMode.querySelectorAll(".mode-btn")) {
             btn.setAttribute("aria-pressed", String(btn.dataset.color === activeColor));
         }
@@ -3692,6 +3824,14 @@ async function launch() {
         }
     }
     if (UI.lang) UI.lang.addEventListener("change", () => applyLanguage(UI.lang.value));
+    if (UI.fillet) {
+        UI.fillet.addEventListener("change", () => {
+            filletEnabled = UI.fillet.checked;
+            const st = state();
+            for (const view of views) view.rebuild(bounds, st.theme, st.fillet);
+            refresh();
+        });
+    }
     if (UI.pierce) UI.pierce.addEventListener("change", () => { pierceEnabled = UI.pierce.checked; refresh(); });
     if (UI.zghost) UI.zghost.addEventListener("change", () => { zghostEnabled = UI.zghost.checked; refresh(); });
     if (UI.dispGhost) UI.dispGhost.addEventListener("change", () => { dispGhostEnabled = UI.dispGhost.checked; refresh(); });
@@ -3774,8 +3914,15 @@ async function launch() {
     if (params.get("xray") === "1") xrayEnabled = true;
     if (params.get("cues") === "0") cuesEnabled = false;
     if (params.get("opaque") === "1") opaqueEnabled = true;
-    if (params.get("fillet") === "1") filletEnabled = true;
-    if (params.get("hubpillars") === "0") hubPillarsEnabled = false;
+    if (params.get("fillet") === "0") {
+        filletEnabled = false;
+        if (UI.fillet) UI.fillet.checked = false;
+    } else if (params.get("fillet") === "1") {
+        filletEnabled = true;
+        if (UI.fillet) UI.fillet.checked = true;
+    }
+    if (params.get("hubpillars") === "1") hubPillarsEnabled = true;
+    else if (params.get("hubpillars") === "0") hubPillarsEnabled = false;
     if (params.get("pierce") === "0") {
         pierceEnabled = false;
         if (UI.pierce) UI.pierce.checked = false;

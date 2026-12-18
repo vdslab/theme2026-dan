@@ -375,6 +375,32 @@ class TestHingeUnfolder(unittest.TestCase):
         self.assertEqual(rep["k_after"], 1, msg=f"Expected both peeled faces safely packed on layer 0 without mutual clash: {rep}")
         ok_cnt, bad_cnt = _verify_all_faces_simple_ccw(out_data)
         self.assertEqual((ok_cnt, bad_cnt), (4, 0))
+        self.assertGreater(rep["moved_total"], 0)
+
+    def test_hinge_zero_move_preserves_geometry_and_reports_moved_total(self) -> None:
+        """When K == 1 (no excess layers), Hinge Unfolder makes 0 moves and leaves geometry bit-exact."""
+        nodes = [
+            {"id": "a", "x": 0.20, "y": 0.20},
+            {"id": "b", "x": 0.45, "y": 0.20},
+            {"id": "c", "x": 0.32, "y": 0.42},
+            {"id": "d", "x": 0.60, "y": 0.60},
+            {"id": "e", "x": 0.85, "y": 0.60},
+            {"id": "f", "x": 0.72, "y": 0.82},
+        ]
+        edges = [
+            {"id": "f0", "nodes": ["a", "b", "c"]},
+            {"id": "f1", "nodes": ["d", "e", "f"]},
+        ]
+        data = {"nodes": nodes, "hyperedges": edges}
+        init_layers = np.array([0, 0], dtype=np.int64)
+        out_data, out_layers, rep = run_hinge_unfolder(data, init_layers, mode="free", time_budget=2.0, seed=0)
+        self.assertEqual(rep["k_before"], 1)
+        self.assertEqual(rep["k_after"], 1)
+        self.assertEqual(rep["moved_total"], 0)
+        self.assertEqual(_verify_zero_same_layer_overlaps(out_data, out_layers), 0)
+        orig_xy = np.array([[n["x"], n["y"]] for n in nodes], dtype=np.float64)
+        out_xy = np.array([[n["x"], n["y"]] for n in out_data["nodes"]], dtype=np.float64)
+        self.assertTrue(np.allclose(orig_xy, out_xy, atol=1e-12))
 
 
 class TestRealDatasetsPreconditionerSmoke(unittest.TestCase):

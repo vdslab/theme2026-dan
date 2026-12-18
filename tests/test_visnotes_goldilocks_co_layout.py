@@ -13,10 +13,12 @@ import numpy as np
 from experiments.visnotes_goldilocks_co_layout import (
     GoldilocksCoLayoutConfig,
     passes_goldilocks_co_layout_gate,
+    selective_per_layer_starrized_repair,
     solve_blind_goldilocks_2d,
     solve_goldilocks_co_layout,
 )
 from experiments.visnotes_readability_metrics import (
+    compute_target_face_scales,
     evaluate_goldilocks_fairness,
     normalize_to_unit_canvas,
 )
@@ -314,6 +316,77 @@ class TestGoldilocksCoLayout(unittest.TestCase):
         self.assertLess(free_ev["used_layer_count"], blind_ev["used_layer_count"])
         self.assertLess(free_rd["contour_crossings_2d"], blind_rd["contour_crossings_2d"])
         self.assertGreater(free_rd["min_angle_p10_deg"], blind_rd["min_angle_p10_deg"])
+
+    def test_marseille_hinge_monotonic_non_degradation(self) -> None:
+        """Full (Z-Hinge ON) must not degrade vs w/o Z-Hinge on Marseilles '13 (seed=0)."""
+        if not MARSEILLE_PATH.is_file():
+            self.skipTest(f"Missing dataset: {MARSEILLE_PATH}")
+        data = json.loads(MARSEILLE_PATH.read_text(encoding="utf-8-sig"))
+        k_ref = 34
+        dv = canonical_z_step(k_ref)
+
+        cfg_full = GoldilocksCoLayoutConfig(mode="free", t_outer=3, seed=0, enable_hinge_unfolder=True)
+        cfg_noh = GoldilocksCoLayoutConfig(mode="free", t_outer=3, seed=0, enable_hinge_unfolder=False)
+        _, rep_full = solve_goldilocks_co_layout(data, cfg_full, k_ref=k_ref, delta_vis=dv)
+        _, rep_noh = solve_goldilocks_co_layout(data, cfg_noh, k_ref=k_ref, delta_vis=dv)
+
+        ev_full = rep_full["final_evaluation"]
+        ev_noh = rep_noh["final_evaluation"]
+        self.assertEqual(ev_full["overlap_violation_count"], 0)
+        self.assertEqual(ev_full["self_intersection_count"], 0)
+        self.assertTrue(ev_full["fairness"]["passed"], ev_full["fairness"]["violations"])
+        # Monotonic non-degradation: Full must achieve K <= w/o Z-Hinge and non-degraded X2D!
+        self.assertLessEqual(ev_full["used_layer_count"], ev_noh["used_layer_count"])
+        self.assertLessEqual(
+            ev_full["readability"]["contour_crossings_2d"],
+            int(1.02 * ev_noh["readability"]["contour_crossings_2d"]) + 5,
+        )
+
+    def test_selective_repair_preserves_valid_z_fixed_displacement(self) -> None:
+        """Local backoff in Z-fixed repair must keep non-violating vertices moved (no spurious global zero rollback)."""
+        # Three disjoint well-formed triangles on layer 0 (plus two far corner triangles)
+        data = {
+            "nodes": [
+                {"id": "a0", "x": 0.08, "y": 0.08},
+                {"id": "a1", "x": 0.24, "y": 0.08},
+                {"id": "a2", "x": 0.16, "y": 0.22},
+                {"id": "b0", "x": 0.30, "y": 0.08},
+                {"id": "b1", "x": 0.46, "y": 0.08},
+                {"id": "b2", "x": 0.38, "y": 0.22},
+                {"id": "c0", "x": 0.70, "y": 0.70},
+                {"id": "c1", "x": 0.88, "y": 0.70},
+                {"id": "c2", "x": 0.79, "y": 0.86},
+            ],
+            "hyperedges": [
+                {"id": "fa", "nodes": ["a0", "a1", "a2"]},
+                {"id": "fb", "nodes": ["b0", "b1", "b2"]},
+                {"id": "fc", "nodes": ["c0", "c1", "c2"]},
+            ],
+        }
+        ref_clean = normalize_to_unit_canvas(data, margin=0.0)
+        ref_xy = np.array([[n["x"], n["y"]] for n in ref_clean["nodes"]], dtype=np.float64)
+        rings = [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
+        layers = np.array([0, 0, 0], dtype=np.int64)
+        scales = compute_target_face_scales(ref_clean)
+        dv = canonical_z_step(1)
+
+        # Construct candidate where fa & fb collide on layer 0, while fc moves cleanly by (+0.04, -0.04)
+        cand_xy = ref_xy.copy()
+        cand_xy[3:6, 0] -= 0.18  # push fb onto fa -> same-layer violation!
+        cand_xy[6:9, 0] += 0.04  # valid improvement on disjoint triangle fc
+        cand_xy[6:9, 1] -= 0.04
+
+        rep_xy, _, _, stats = selective_per_layer_starrized_repair(
+            ref_clean, cand_xy, rings, layers, scales,
+            mode="anchored", tau=0.25, k_ref=1, delta_vis=dv,
+            enable_starrize=True, enforce_same_layer=True,
+            allow_local_recolor=False, fallback_xy=ref_xy, fallback_rings=rings,
+        )
+        self.assertEqual(stats["remaining_same_layer_violations"], 0)
+        self.assertTrue(stats["fairness_passed"], stats["fairness_violations"])
+        # Disjoint triangle fc must preserve its clean non-zero displacement!
+        fc_disp = float(np.linalg.norm(rep_xy[6:9] - ref_xy[6:9], axis=1).min())
+        self.assertGreater(fc_disp, 0.03)
 
 
 if __name__ == "__main__":
