@@ -43,6 +43,8 @@ from typing import Any, Sequence
 import numpy as np
 from scipy.optimize import minimize
 from scipy.spatial import cKDTree
+from shapely import STRtree
+from shapely.geometry import box as shapely_box
 
 from experiments.cluster_detangler import (
     ClusterDetanglerConfig,
@@ -68,6 +70,7 @@ from experiments.visnotes_co_unfolding_diag import (
     DEFAULT_MIN_DIST_REL_FLOOR,
     DEFAULT_PAD_RATIO,
     REG_EPS,
+    _extract_canopy_pairs_fast,
     compute_layer_pressure_diagnostics,
     compute_padded_canvas,
     evaluate_triple_fairness,
@@ -129,20 +132,21 @@ class CoUnfoldConfig:
     enable_canopy_sep: bool = True
     enable_local_polish: bool = True
     # Elastic-to-Rigid C++17 kernel schedule (§3.2) — calibrated so sep_2d, void,
-    # canopy_proj, and shape_arap_reg stay on comparable energetic scales.
-    phase_e_rigid: tuple[float, ...] = (3.0, 1.0)
-    phase_e_guard: float = 8.0
+    # canopy_proj, and shape_arap_reg stay on comparable energetic scales without
+    # Phase-R ARAP over-stiffness pulling unfolded clusters back into overlaps.
+    phase_e_rigid: tuple[float, ...] = (2.0, 0.8)
+    phase_e_guard: float = 6.0
     phase_e_iters: int = 55
-    phase_r_rigid: tuple[float, ...] = (8.0, 20.0)
-    phase_r_guard: float = 45.0
+    phase_r_rigid: tuple[float, ...] = (2.5, 4.5)
+    phase_r_guard: float = 30.0
     phase_r_iters: int = 45
-    single_stage_rigid: float = 20.0
-    single_stage_guard: float = 45.0
-    w_sep: float = 3.2
-    w_void: float = 6.0
+    single_stage_rigid: float = 4.5
+    single_stage_guard: float = 30.0
+    w_sep: float = 3.6
+    w_void: float = 2.2
     w_tgt: float = 1.0
-    w_grid: float = 0.80
-    w_can: float = 45.0
+    w_grid: float = 0.85
+    w_can: float = 280.0
     w_box: float = 200.0
     w_anc_bounded: float = 0.05
     # Diagnostics & Cluster Detangler settings.
@@ -223,9 +227,13 @@ def _to_z_driven_cfg(cfg: CoUnfoldConfig, *, tau_local: float = 0.04) -> ZDriven
     )
 
 
-def _to_detangler_cfg(cfg: CoUnfoldConfig) -> ClusterDetanglerConfig:
+def _to_detangler_cfg(cfg: CoUnfoldConfig, *, headroom: bool = False) -> ClusterDetanglerConfig:
     mode = cfg.resolved_mode
     tau_val = float("inf") if mode == "free" else float(cfg.tau)
+    b_tot_min = min(0.95, float(cfg.bounded_total_area_min) + 0.02) if headroom else float(cfg.bounded_total_area_min)
+    b_med_min = min(0.95, float(cfg.bounded_median_area_min) + 0.02) if headroom else float(cfg.bounded_median_area_min)
+    f_med_min = min(0.92, float(cfg.free_median_area_min) + 0.03) if headroom else float(cfg.free_median_area_min)
+    f_reg_max = max(1.02, float(cfg.free_mean_reg_max_mult) * 0.965) if headroom else float(cfg.free_mean_reg_max_mult)
     return ClusterDetanglerConfig(
         mode=mode,
         tau=tau_val,
@@ -238,14 +246,14 @@ def _to_detangler_cfg(cfg: CoUnfoldConfig) -> ClusterDetanglerConfig:
         seed=cfg.seed,
         max_span_ratio=cfg.max_span_ratio,
         bounded_area_bounds=cfg.bounded_area_bounds,
-        bounded_total_area_min=cfg.bounded_total_area_min,
-        bounded_median_area_min=cfg.bounded_median_area_min,
+        bounded_total_area_min=b_tot_min,
+        bounded_median_area_min=b_med_min,
         free_radius_rel_floor=cfg.free_radius_rel_floor,
         free_radius_cap_mult=cfg.free_radius_cap_mult,
         free_radius_abs_ratio=cfg.free_radius_abs_ratio,
-        free_median_area_min=cfg.free_median_area_min,
+        free_median_area_min=f_med_min,
         free_area_max=cfg.free_area_max,
-        free_mean_reg_max_mult=cfg.free_mean_reg_max_mult,
+        free_mean_reg_max_mult=f_reg_max,
         min_dist_rel_floor=cfg.min_dist_rel_floor,
         min_dist_abs_ratio=cfg.min_dist_abs_ratio,
     )
@@ -324,19 +332,17 @@ def _build_kernel_face_params(
             face_area_max[e_idx] = float(cfg.bounded_area_bounds[1]) * 0.96 * r_area
             face_target_area[e_idx] = r_area
         else:
-            # Gently regularize genuinely elongated/distorted faces (R_f^(0) > max(2.5, thr)).
-            reg_thr = max(2.5, thr)
-            if r_reg > reg_thr:
-                reg_blend[e_idx] = min(0.35, 0.12 + 0.06 * (r_reg - reg_thr))
-            else:
-                reg_blend[e_idx] = 0.0
+            # Pure ARAP in Free mode avoids artificial regular-polygon shape residuals that
+            # over-stiffen Phase-R recovery; chord compaction is handled by Cluster Detangler
+            # and the soft area bounds below.
+            reg_blend[e_idx] = 0.0
             r_floor = float(checker.free_r_floors[pos])
             a_floor = math.pi * (r_floor * r_floor)
             # Keep standard faces near median area while letting bloated chord faces compact cleanly.
             a_min_soft = max(a_floor * 1.12, 0.80 * min(r_area, med_area))
             face_area_min[e_idx] = min(r_area, max(checker.min_valid_area, a_min_soft))
             face_area_max[e_idx] = float(cfg.free_area_max) * 0.95 * r_area
-            face_target_area[e_idx] = min(r_area, max(r_area * 0.70, 1.65 * med_area))
+            face_target_area[e_idx] = r_area
 
     return {
         "reg_blend": reg_blend,
@@ -412,6 +418,23 @@ def _build_blind_uniform_pairs(
     return pa, pb, pw, pm
 
 
+def _compute_lbfgs_grad_scale(g0: np.ndarray, n_nodes: int, s_ref: float) -> float:
+    """Compute outlier-robust L-BFGS-B objective scale so a single gradient spike cannot freeze large graphs."""
+    gmax = float(np.abs(g0).max()) if len(g0) else 0.0
+    eff_s = max(float(s_ref), 1e-6)
+    if n_nodes >= 800 and len(g0) >= 2:
+        gnorm = np.linalg.norm(g0.reshape(-1, 2), axis=1)
+        nz = gnorm[gnorm > 1e-12]
+        if len(nz) >= 10:
+            g_p95 = float(np.percentile(nz, 95.0))
+            g_rms = float(math.sqrt(float(np.mean(nz * nz))))
+            g_ref = min(gmax, max(g_p95 * 1.5, g_rms * 2.0))
+        else:
+            g_ref = gmax
+        return 1.0 / max(1.0, g_ref * 0.65 / eff_s)
+    return 1.0 / max(1.0, gmax * 1.5 / eff_s)
+
+
 def _run_elastic_to_rigid_unfolding(
     ref_data: dict[str, Any],
     start_xy: np.ndarray,
@@ -422,6 +445,8 @@ def _run_elastic_to_rigid_unfolding(
     delta_vis: float,
     face_targets: np.ndarray | None = None,
     has_target: np.ndarray | None = None,
+    detangler_accepted: bool = False,
+    initial_diag: dict[str, Any] | None = None,
     blind: bool = False,
     seed_offset: int = 0,
 ) -> tuple[np.ndarray, dict[str, Any]]:
@@ -445,8 +470,9 @@ def _run_elastic_to_rigid_unfolding(
         checker.canvas.ymax,
     )
     is_large = len(checker.valid_face_ids) >= 700
-    eff_e_iters = min(int(cfg.phase_e_iters), 35) if is_large else int(cfg.phase_e_iters)
-    eff_r_iters = min(int(cfg.phase_r_iters), 30) if is_large else int(cfg.phase_r_iters)
+    eff_e_iters = min(int(cfg.phase_e_iters), 50) if is_large else int(cfg.phase_e_iters)
+    eff_r_iters = min(int(cfg.phase_r_iters), 18) if is_large else int(cfg.phase_r_iters)
+    eff_max_pairs = min(int(cfg.max_active_pairs), 15000) if is_large else int(cfg.max_active_pairs)
     w_anc = 0.0 if cfg.resolved_mode == "free" else float(cfg.w_anc_bounded)
 
     nz_dmin = checker.ref_dmin[checker.ref_dmin > 1e-12 * checker.s_ref]
@@ -455,12 +481,14 @@ def _run_elastic_to_rigid_unfolding(
     min_edge_len = max(5e-4 * checker.s_ref, 0.25 * med_dmin)
 
     # Build schedule: Elastic-to-Rigid (4 sub-stages) vs single-stage fixed-rigidity ablation.
+    eff_e_guard = max(float(cfg.phase_e_guard), 7.0) if is_large else float(cfg.phase_e_guard)
+    eff_r_guard = max(float(cfg.phase_r_guard), 36.0) if is_large else float(cfg.phase_r_guard)
     if cfg.enable_elastic_to_rigid:
         schedule: list[tuple[str, float, float, float, float, int]] = []
         for idx_e, w_rig in enumerate(cfg.phase_e_rigid):
-            schedule.append((f"phase_e_{idx_e}", float(cfg.w_sep), float(w_rig), float(cfg.phase_e_guard), 15.0, eff_e_iters))
-        r_sep_scales = (0.75, 0.55)
-        r_guard_scales = (1.0, 2.0)
+            schedule.append((f"phase_e_{idx_e}", float(cfg.w_sep), float(w_rig), eff_e_guard, 15.0, eff_e_iters))
+        r_sep_scales = (0.95, 0.85)
+        r_guard_scales = (1.0, 1.8)
         for idx_r, w_rig in enumerate(cfg.phase_r_rigid):
             s_mult = r_sep_scales[min(idx_r, len(r_sep_scales) - 1)]
             g_mult = r_guard_scales[min(idx_r, len(r_guard_scales) - 1)]
@@ -468,7 +496,7 @@ def _run_elastic_to_rigid_unfolding(
                 f"phase_r_{idx_r}",
                 float(cfg.w_sep) * s_mult,
                 float(w_rig),
-                float(cfg.phase_r_guard) * g_mult,
+                eff_r_guard * g_mult,
                 40.0,
                 eff_r_iters,
             ))
@@ -493,6 +521,8 @@ def _run_elastic_to_rigid_unfolding(
         library_path=cfg.kernel_library,
         auto_build=False,
     ) as kernel:
+        cached_diag_st: dict[str, Any] | None = None
+        last_stage_disp: float = 0.0
         for st_idx, (st_name, st_w_sep, st_w_rig, st_w_guard, st_w_flip, st_iters) in enumerate(schedule):
             st_t0 = time.perf_counter()
             cur_data_st = _data_with_xy(ref_data, work_xy)
@@ -502,7 +532,7 @@ def _run_elastic_to_rigid_unfolding(
                     cur_data_st,
                     checker,
                     bbox_expand_ratio=cfg.bbox_expand_ratio,
-                    max_active_pairs=cfg.max_active_pairs,
+                    max_active_pairs=eff_max_pairs,
                 )
                 fp = None
                 ft = None
@@ -513,21 +543,27 @@ def _run_elastic_to_rigid_unfolding(
                 eff_w_can = 0.0
                 cu = cv = cw = None
             else:
-                diag_st = compute_layer_pressure_diagnostics(
-                    cur_data_st,
-                    layers=layers,
-                    delta_vis=delta_vis,
-                    canvas=checker.canvas,
-                    pad_ratio=cfg.pad_ratio,
-                    max_cliques=cfg.max_cliques,
-                    clique_slack=cfg.clique_slack,
-                    grid_size=cfg.grid_size,
-                    bbox_expand_ratio=cfg.bbox_expand_ratio,
-                    max_active_pairs=cfg.max_active_pairs,
-                    max_canopy_pairs=cfg.max_canopy_pairs,
-                    compute_exact_visibility=False,
-                    seed=cfg.seed + seed_offset + st_idx * 31,
-                )
+                if st_idx == 0 and initial_diag is not None:
+                    diag_st = initial_diag
+                elif is_large and cached_diag_st is not None and st_idx in (1, 3) and last_stage_disp < 0.035:
+                    diag_st = cached_diag_st
+                else:
+                    diag_st = compute_layer_pressure_diagnostics(
+                        cur_data_st,
+                        layers=layers,
+                        delta_vis=delta_vis,
+                        canvas=checker.canvas,
+                        pad_ratio=cfg.pad_ratio,
+                        max_cliques=cfg.max_cliques,
+                        clique_slack=cfg.clique_slack,
+                        grid_size=cfg.grid_size,
+                        bbox_expand_ratio=cfg.bbox_expand_ratio,
+                        max_active_pairs=eff_max_pairs,
+                        max_canopy_pairs=cfg.max_canopy_pairs,
+                        compute_exact_visibility=False,
+                        seed=cfg.seed + seed_offset + st_idx * 31,
+                    )
+                cached_diag_st = diag_st
                 pa = diag_st["pair_a"]
                 pb = diag_st["pair_b"]
                 pm = diag_st["pair_margin"]
@@ -550,7 +586,7 @@ def _run_elastic_to_rigid_unfolding(
                     ht = has_target
                     rg = diag_st["rho_smooth"]
                     gb = box_bounds
-                    eff_w_void = float(cfg.w_void) * (1.0 if st_name.startswith("phase_e") else 0.35)
+                    eff_w_void = float(cfg.w_void) * (1.0 if st_name.startswith("phase_e") else 0.20)
                 else:
                     fp = ft = ht = rg = gb = None
                     eff_w_void = 0.0
@@ -559,12 +595,19 @@ def _run_elastic_to_rigid_unfolding(
                     cu = diag_st["can_u"]
                     cv = diag_st["can_v"]
                     cw = diag_st["can_weight"]
-                    eff_w_can = float(cfg.w_can) * (1.0 if st_name.startswith("phase_e") else 0.5)
+                    # Decouple Phase E (pure 2D clique unfolding; suppress stale-layer canopy interference)
+                    # from Phase R (4-azimuth oblique canopy consolidation on the unfolded geometry).
+                    eff_w_can = float(cfg.w_can) * (0.10 if st_name.startswith("phase_e") else 1.25)
                 else:
                     cu = cv = cw = None
                     eff_w_can = 0.0
 
             pxa, pxb = _extract_proximity_pairs(work_xy, checker.s_ref)
+            eff_w_tgt = (
+                (float(cfg.w_tgt) * (0.25 if detangler_accepted else 1.0))
+                if (ft is not None and ht is not None)
+                else 0.0
+            )
             eval_kwargs: dict[str, Any] = {
                 "pair_a": pa,
                 "pair_b": pb,
@@ -572,7 +615,7 @@ def _run_elastic_to_rigid_unfolding(
                 "pair_margin": pm,
                 "w_sep": st_w_sep,
                 "w_void": eff_w_void,
-                "w_tgt": float(cfg.w_tgt) if (ft is not None and ht is not None) else 0.0,
+                "w_tgt": eff_w_tgt,
                 "w_grid": float(cfg.w_grid) if rg is not None else 0.0,
                 "face_pressure": fp,
                 "face_target_xy": ft,
@@ -605,9 +648,7 @@ def _run_elastic_to_rigid_unfolding(
             x0 = work_xy.ravel().copy()
             e0, g0, terms0 = kernel.evaluate(x0, return_grad=True, **eval_kwargs)
             assert g0 is not None
-            gmax = float(np.abs(g0).max()) if len(g0) else 0.0
-            # Gentle gradient scaling balances step progress with zero-backtrack stability.
-            scale = 1.0 / max(1.0, gmax * 1.5 / max(checker.s_ref, 1e-6))
+            scale = _compute_lbfgs_grad_scale(g0, checker.n_nodes, checker.s_ref)
 
             def _scaled_obj(x_flat: np.ndarray, kw: dict[str, Any] = eval_kwargs, sc: float = scale) -> tuple[float, np.ndarray]:
                 ev, gr, _ = kernel.evaluate(x_flat, return_grad=True, **kw)
@@ -623,6 +664,7 @@ def _run_elastic_to_rigid_unfolding(
                 options={"maxiter": int(st_iters), "maxls": 25, "ftol": 1e-11, "gtol": 1e-9},
             )
             cand_st = checker.project_xy(res.x.reshape(-1, 2))
+            last_stage_disp = float(np.linalg.norm(cand_st - work_xy, axis=1).max() / checker.s_ref) if checker.n_nodes else 0.0
             e1, _, terms1 = kernel.evaluate(cand_st.ravel(), return_grad=False, **eval_kwargs)
             work_xy = cand_st
             stage_logs.append({
@@ -649,23 +691,35 @@ def _run_elastic_to_rigid_unfolding(
 
     best_safe_xy: np.ndarray | None = None
     best_safe_score: tuple[int, float] | None = None
-    for alpha in (1.0, 0.85, 0.70, 0.55, 0.40, 0.25, 0.15, 0.08):
-        trial = safe_start + alpha * (work_xy - safe_start)
-        rep_xy, chk = _repair_candidate_xy(checker, safe_start, trial, max_repair_passes=8)
-        if not chk["passed"]:
-            continue
-        disp_step = float(np.linalg.norm(rep_xy - safe_start, axis=1).max() / checker.s_ref)
-        if disp_step <= 1e-8:
-            continue
-        obj = _evaluate_overlap_objective(checker, chk["polys"], unit_pi)
-        score = (int(obj["omega"]), float(obj["weighted_overlap"]))
-        if best_safe_score is None or score < best_safe_score:
-            best_safe_score = score
-            best_safe_xy = rep_xy
-            chosen_alpha = float(alpha)
-            repair_passed = True
-        # Accept immediately on full/near-full step if overlap strictly decreased.
-        if alpha >= 0.70 and (obj["omega"] < start_obj["omega"] or obj["weighted_overlap"] < start_obj["weighted_overlap"]):
+    repair_anchors: list[np.ndarray] = [safe_start]
+    if float(np.linalg.norm(safe_start - checker.ref_xy, axis=1).max() / checker.s_ref) > 1e-6:
+        # Fallback anchor nudged 4% toward P^(0) prevents stalling when safe_start sits on a fairness cliff.
+        repair_anchors.append(checker.project_xy(0.96 * safe_start + 0.04 * checker.ref_xy))
+
+    for anchor_xy in repair_anchors:
+        for alpha in (1.0, 0.85, 0.70, 0.55, 0.40, 0.25, 0.15, 0.08, 0.04, 0.02):
+            trial = safe_start + alpha * (work_xy - safe_start)
+            rep_xy, chk = _repair_candidate_xy(checker, anchor_xy, trial, max_repair_passes=12)
+            if not chk["passed"]:
+                continue
+            disp_step = float(np.linalg.norm(rep_xy - safe_start, axis=1).max() / checker.s_ref)
+            if disp_step <= 1e-8:
+                continue
+            obj = _evaluate_overlap_objective(checker, chk["polys"], unit_pi)
+            score = (int(obj["omega"]), float(obj["weighted_overlap"]))
+            if best_safe_score is None or score < best_safe_score:
+                best_safe_score = score
+                best_safe_xy = rep_xy
+                chosen_alpha = float(alpha)
+                repair_passed = True
+            # Accept immediately on full/near-full step if overlap did not regress.
+            if alpha >= 0.70 and (
+                obj["omega"] < start_obj["omega"]
+                or obj["weighted_overlap"] < start_obj["weighted_overlap"]
+                or (not blind and obj["omega"] == start_obj["omega"] and obj["weighted_overlap"] <= start_obj["weighted_overlap"] * 1.03)
+            ):
+                break
+        if best_safe_xy is not None:
             break
 
     if best_safe_xy is not None:
@@ -696,9 +750,14 @@ def _apply_safe_local_polish(
     round_idx: int,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Step 3a: Apply local 3-operator precision polish while strictly preserving Triple Fairness."""
-    if not cfg.enable_local_polish or checker.n_nodes == 0 or len(checker.valid_face_ids) < 2:
+    if (
+        not cfg.enable_local_polish
+        or checker.n_nodes == 0
+        or len(checker.valid_face_ids) < 2
+        or len(checker.valid_face_ids) >= 700
+    ):
         return cur_xy, {"ran": False, "accepted_moves": 0}
-    tau_local = 0.04 if cfg.resolved_mode == "free" else min(0.04, float(cfg.tau))
+    tau_local = 0.06 if cfg.resolved_mode == "free" else min(0.04, float(cfg.tau))
     if tau_local <= 0.0:
         return cur_xy, {"ran": False, "accepted_moves": 0}
 
@@ -714,6 +773,7 @@ def _apply_safe_local_polish(
         seed=cfg.seed + round_idx * 131,
     )
     cb_st = run_clique_breaker(ws, near_clq, layers, delta_vis)
+    cb_xy = ws.cur_xy.copy()
     pp_st = run_piercing_pushout(ws, layers, delta_vis, max_attempts=48, max_passes=1)
     cs_st = run_canopy_slide(ws, layers, delta_vis)
     total_moves = int(cb_st["accepted_moves"] + pp_st["accepted_moves"] + cs_st["accepted_moves"])
@@ -726,19 +786,75 @@ def _apply_safe_local_polish(
             "canopy_slide": cs_st,
         }
 
-    # Verify polished coordinates against Triple Fairness relative to ORIGINAL P^(0).
-    for alpha in (1.0, 0.5):
-        trial = cur_xy + alpha * (ws.cur_xy - cur_xy)
-        polished_xy, chk = _repair_candidate_xy(checker, cur_xy, trial, max_repair_passes=6)
-        if chk["passed"]:
+    # Verify polished coordinates against Triple Fairness relative to ORIGINAL P^(0)
+    # without regressing clique number omega.
+    base_chk = checker.check(cur_xy)
+    unit_pi = np.ones(checker.n_edges, dtype=np.float64) * 0.5
+    base_obj = _evaluate_overlap_objective(checker, base_chk["polys"], unit_pi) if base_chk["passed"] else None
+
+    # Tier 1: Full polish batch; Tier 2: Clique-Breaker-only snapshot if full batch hit fairness walls.
+    candidate_batches: list[tuple[str, np.ndarray]] = [("all", ws.cur_xy)]
+    if int(cb_st["accepted_moves"]) > 0 and float(np.linalg.norm(cb_xy - cur_xy, axis=1).max() / checker.s_ref) > 1e-8:
+        candidate_batches.append(("clique_breaker_only", cb_xy))
+
+    for batch_tag, target_xy in candidate_batches:
+        for alpha in (1.0, 0.75, 0.5, 0.25):
+            trial = cur_xy + alpha * (target_xy - cur_xy)
+            polished_xy, chk = _repair_candidate_xy(checker, cur_xy, trial, max_repair_passes=14)
+            if not chk["passed"]:
+                continue
+            if float(np.linalg.norm(polished_xy - cur_xy, axis=1).max() / checker.s_ref) <= 1e-8:
+                continue
+            if base_obj is not None:
+                pol_obj = _evaluate_overlap_objective(checker, chk["polys"], unit_pi)
+                if pol_obj["omega"] > base_obj["omega"]:
+                    continue
             return polished_xy, {
                 "ran": True,
                 "accepted_moves": total_moves,
                 "alpha": float(alpha),
+                "batch": batch_tag,
                 "clique_breaker": cb_st,
                 "piercing_pushout": pp_st,
                 "canopy_slide": cs_st,
             }
+
+    # Tier 3: Incremental per-vertex greedy acceptance so a single boundary-touching vertex
+    # cannot discard dozens of valid clique-breaking / piercing-pushout moves (especially in Free mode).
+    if base_chk["passed"]:
+        for batch_tag, target_xy in reversed(candidate_batches):
+            delta_v = np.linalg.norm(target_xy - cur_xy, axis=1)
+            moved_v = [int(i) for i in np.flatnonzero(delta_v > 1e-9 * checker.s_ref).tolist() if int(i) not in checker.frozen_nodes]
+            if not moved_v:
+                continue
+            moved_v.sort(key=lambda i: (-float(delta_v[i]), i))
+            acc_xy = cur_xy.copy()
+            acc_chk = base_chk
+            kept_nodes = 0
+            for v in moved_v:
+                prop_xy = acc_xy.copy()
+                prop_xy[v] = target_xy[v]
+                prop_xy = checker.project_xy(prop_xy)
+                chk_v = checker.check(prop_xy, base_chk=acc_chk, moved_nodes={v})
+                if chk_v["passed"]:
+                    acc_xy = prop_xy
+                    acc_chk = chk_v
+                    kept_nodes += 1
+            if kept_nodes > 0 and float(np.linalg.norm(acc_xy - cur_xy, axis=1).max() / checker.s_ref) > 1e-8:
+                if base_obj is not None:
+                    pol_obj = _evaluate_overlap_objective(checker, acc_chk["polys"], unit_pi)
+                    if pol_obj["omega"] > base_obj["omega"]:
+                        continue
+                return acc_xy, {
+                    "ran": True,
+                    "accepted_moves": kept_nodes,
+                    "alpha": 1.0,
+                    "batch": f"{batch_tag}_per_vertex",
+                    "clique_breaker": cb_st,
+                    "piercing_pushout": pp_st,
+                    "canopy_slide": cs_st,
+                }
+
     return cur_xy, {
         "ran": True,
         "accepted_moves": 0,
@@ -746,6 +862,230 @@ def _apply_safe_local_polish(
         "clique_breaker": cb_st,
         "piercing_pushout": pp_st,
         "canopy_slide": cs_st,
+    }
+
+
+def _apply_safe_post_z_canopy_polish(
+    ref_data: dict[str, Any],
+    cur_xy: np.ndarray,
+    cand_z: dict[str, Any],
+    checker: _FastFairnessChecker,
+    cfg: CoUnfoldConfig,
+    delta_vis: float,
+) -> tuple[np.ndarray, dict[str, Any], dict[str, Any]]:
+    """Post-Z 4-azimuth oblique canopy separation on fixed layers with strict zero same-layer collision."""
+    t0 = time.perf_counter()
+    if (
+        not cfg.enable_canopy_sep
+        or checker.n_nodes == 0
+        or len(checker.valid_face_ids) < 2
+        or (checker.is_bounded and checker.tau_abs <= 0.0)
+    ):
+        return cur_xy, cand_z, {"ran": False, "applied": False}
+
+    layers = np.asarray(cand_z["layers"], dtype=np.int64)
+    work_xy = cur_xy.copy()
+    work_z = cand_z
+    is_large = len(checker.valid_face_ids) >= 700
+    max_passes = 1 if is_large else 2
+    max_iters = 18 if is_large else 35
+
+    frozen_mask = np.zeros(checker.n_nodes, dtype=np.uint8)
+    for v in checker.frozen_nodes:
+        frozen_mask[int(v)] = 1
+    fparams = _build_kernel_face_params(checker, cfg)
+    bounds = _build_lbfgs_bounds(checker, frozen_mask)
+    box_bounds = (checker.canvas.xmin, checker.canvas.xmax, checker.canvas.ymin, checker.canvas.ymax)
+    nz_dmin = checker.ref_dmin[checker.ref_dmin > 1e-12 * checker.s_ref]
+    med_dmin = float(np.median(nz_dmin)) if len(nz_dmin) else (1e-3 * checker.s_ref)
+    min_vertex_dist = max(2e-4 * checker.s_ref, 0.45 * med_dmin)
+    min_edge_len = max(5e-4 * checker.s_ref, 0.25 * med_dmin)
+
+    orig_mvar = float(cand_z["vis"]["mvar"])
+    total_can_pairs = 0
+    passes_applied = 0
+
+    with CoUnfoldKernel.from_hypergraph(
+        ref_data,
+        frozen_mask=frozen_mask,
+        s_ref=checker.s_ref,
+        library_path=cfg.kernel_library,
+        auto_build=False,
+    ) as kernel:
+        for _pass_idx in range(max_passes):
+            cur_chk = checker.check(work_xy)
+            if not cur_chk["passed"]:
+                break
+
+            can_u, can_v, can_w = _extract_canopy_pairs_fast(
+                cur_chk["polys"],
+                checker.valid_face_ids,
+                checker.edge_node_sets,
+                layers,
+                work_xy,
+                delta_vis,
+                canopy_mu=cfg.canopy_mu,
+                max_pairs=cfg.max_canopy_pairs,
+            )
+            if len(can_u) == 0:
+                break
+            total_can_pairs = max(total_can_pairs, int(len(can_u)))
+
+            # Build near-contact same-layer barrier pairs so fixed layers stay strictly overlap-free.
+            expand = 0.045 * checker.s_ref
+            valid_ids = checker.valid_face_ids
+            boxes = []
+            for eid in valid_ids:
+                b = cur_chk["polys"][eid].bounds
+                boxes.append(shapely_box(b[0] - expand, b[1] - expand, b[2] + expand, b[3] + expand))
+            l_idx, r_idx = STRtree(boxes).query(boxes, predicate="intersects")
+            same_a: list[int] = []
+            same_b: list[int] = []
+            for li, ri in zip(l_idx.tolist(), r_idx.tolist(), strict=True):
+                if li >= ri:
+                    continue
+                ea = valid_ids[li]
+                eb = valid_ids[ri]
+                if layers[ea] == layers[eb]:
+                    same_a.append(ea)
+                    same_b.append(eb)
+                    if len(same_a) >= 18000:
+                        break
+
+            pa = np.asarray(same_a, dtype=np.int32)
+            pb = np.asarray(same_b, dtype=np.int32)
+            pw = np.ones(len(pa), dtype=np.float64)
+            pm = np.full(len(pa), 0.008 * checker.s_ref, dtype=np.float64)
+            pxa, pxb = _extract_proximity_pairs(work_xy, checker.s_ref)
+
+            eval_kwargs: dict[str, Any] = {
+                "pair_a": pa,
+                "pair_b": pb,
+                "pair_weight": pw,
+                "pair_margin": pm,
+                "w_sep": 16.0 if len(pa) > 0 else 0.0,
+                "w_void": 0.0,
+                "w_tgt": 0.0,
+                "w_grid": 0.0,
+                "face_pressure": None,
+                "face_target_xy": None,
+                "has_target": None,
+                "rho_grid": None,
+                "grid_bounds": None,
+                "w_can": float(cfg.w_can) * 2.2,
+                "delta_vis": float(delta_vis),
+                "elevation_deg": 35.0,
+                "face_z": layers.astype(np.float64),
+                "can_u": can_u,
+                "can_v": can_v,
+                "can_weight": can_w,
+                "w_rigid": 2.5,
+                "reg_blend": fparams["reg_blend"],
+                "face_target_area": fparams["face_target_area"],
+                "w_guard": 32.0,
+                "w_flip_mult": 40.0,
+                "min_edge_len": min_edge_len,
+                "face_area_min": fparams["face_area_min"],
+                "face_area_max": fparams["face_area_max"],
+                "prox_a": pxa,
+                "prox_b": pxb,
+                "min_vertex_dist": min_vertex_dist,
+                "w_box": float(cfg.w_box),
+                "box_bounds": box_bounds,
+                "w_anc": 0.0 if cfg.resolved_mode == "free" else max(0.04, float(cfg.w_anc_bounded)),
+            }
+
+            x0 = work_xy.ravel().copy()
+            _, g0, _ = kernel.evaluate(x0, return_grad=True, **eval_kwargs)
+            assert g0 is not None
+            scale = _compute_lbfgs_grad_scale(g0, checker.n_nodes, checker.s_ref)
+
+            def _obj(x_flat: np.ndarray, kw: dict[str, Any] = eval_kwargs, sc: float = scale) -> tuple[float, np.ndarray]:
+                ev, gr, _ = kernel.evaluate(x_flat, return_grad=True, **kw)
+                assert gr is not None
+                return float(ev) * sc, gr * sc
+
+            res = minimize(
+                _obj,
+                x0,
+                jac=True,
+                method="L-BFGS-B",
+                bounds=bounds,
+                options={"maxiter": max_iters, "maxls": 20, "ftol": 1e-10, "gtol": 1e-8},
+            )
+            prop_xy = checker.project_xy(res.x.reshape(-1, 2))
+
+            base_vis = work_z["vis"]
+            pass_best_xy: np.ndarray | None = None
+            pass_best_z: dict[str, Any] | None = None
+            best_mvar = float(base_vis["mvar"])
+            p_tol = max(1, int(0.05 * max(1, int(base_vis["penetration_count"]))))
+
+            for alpha in (1.0, 0.70, 0.45, 0.25):
+                trial = work_xy + alpha * (prop_xy - work_xy)
+                rep_xy, chk = _repair_candidate_xy(checker, work_xy, trial, max_repair_passes=8)
+                if not chk["passed"]:
+                    continue
+                if float(np.linalg.norm(rep_xy - work_xy, axis=1).max() / checker.s_ref) <= 1e-8:
+                    continue
+                post_data = _data_with_xy(ref_data, rep_xy, layers)
+                post_ov = extract_overlaps_strtree(post_data)
+                if any(layers[a] == layers[b] for a, b in post_ov):
+                    continue
+                post_vis = evaluate_visibility(
+                    post_data,
+                    layers=layers,
+                    layer_heights=None,
+                    z_step_ratio=delta_vis,
+                    overlaps=post_ov,
+                    penetration_mode=cfg.penetration_mode,
+                )
+                if (
+                    post_vis["overlap_violation_count"] == 0
+                    and float(post_vis["mvar"]) > best_mvar + 1e-4
+                    and int(post_vis["penetration_count"]) <= int(base_vis["penetration_count"]) + p_tol
+                    and float(post_vis["b_phys"]) <= float(base_vis["b_phys"]) * 1.03 + 1e-9
+                ):
+                    post_prob = prepare_problem(post_data, reg=cfg.reg, overlaps=post_ov)
+                    updated_z = dict(work_z)
+                    updated_z["layout"] = post_data
+                    updated_z["overlaps"] = post_ov
+                    updated_z["problem"] = post_prob
+                    updated_z["omega"] = (
+                        len(clique_witness(post_prob.adjacency, max(1, work_z["k_dsatur"])))
+                        if post_prob.n > 0
+                        else 0
+                    )
+                    updated_z["vis"] = post_vis
+                    pass_best_xy = rep_xy
+                    pass_best_z = updated_z
+                    best_mvar = float(post_vis["mvar"])
+                    if alpha >= 0.70:
+                        break
+
+            if pass_best_xy is not None and pass_best_z is not None:
+                work_xy = pass_best_xy
+                work_z = pass_best_z
+                passes_applied += 1
+            else:
+                break
+
+    if passes_applied > 0:
+        return work_xy, work_z, {
+            "ran": True,
+            "applied": True,
+            "passes_applied": passes_applied,
+            "canopy_pairs": total_can_pairs,
+            "mvar_before": orig_mvar,
+            "mvar_after": float(work_z["vis"]["mvar"]),
+            "elapsed_seconds": float(time.perf_counter() - t0),
+        }
+    return cur_xy, cand_z, {
+        "ran": True,
+        "applied": False,
+        "passes_applied": 0,
+        "canopy_pairs": total_can_pairs,
+        "elapsed_seconds": float(time.perf_counter() - t0),
     }
 
 
@@ -764,6 +1104,7 @@ def _apply_safe_post_z_piercing(
     if tau_local <= 0.0:
         return cur_xy, cand_z, {"attempted": 0, "eliminated": 0, "applied": False}
 
+    is_large = len(checker.valid_face_ids) >= 700
     cur_data = _data_with_xy(ref_data, cur_xy, cand_z["layers"])
     z_cfg = _to_z_driven_cfg(cfg, tau_local=tau_local)
     ws = BoundedXYWorkspace(cur_data, z_cfg)
@@ -771,8 +1112,8 @@ def _apply_safe_post_z_piercing(
         ws,
         cand_z["layers"],
         delta_vis,
-        max_attempts=96,
-        max_passes=2,
+        max_attempts=24 if is_large else 96,
+        max_passes=1 if is_large else 2,
         forbid_same_layer_overlap=True,
     )
     if p_st["accepted_moves"] <= 0:
@@ -867,6 +1208,13 @@ def passes_co_unfolding_gate(
             and b_cand <= b_best * 1.03 + 1e-9
         ):
             return True, "same_k_mvar_improved"
+        if (
+            mvar_cand >= mvar_best + 0.005
+            and sop_cand <= sop_best + max(2, int(0.15 * max(1, sop_best)))
+            and p_cand <= p_best
+            and b_cand <= b_best * 1.03 + 1e-9
+        ):
+            return True, "same_k_strong_mvar_improved"
         if (
             p_cand < p_best
             and mvar_cand >= mvar_best - 1e-5
@@ -1046,11 +1394,14 @@ def _run_co_unfolding_stage(
     if (mode == "bounded" and float(cfg.tau) <= 0.0) or cfg.t_alt <= 0 or len(checker.valid_face_ids) < 2:
         return stage_best_xy, stage_best_z, False, logs
 
+    is_large_stage = len(checker.valid_face_ids) >= 700
+    prev_det_accepted: bool | None = None
     for r in range(1, int(cfg.t_alt) + 1):
         r_t0 = time.perf_counter()
         cur_data = _data_with_xy(ref_data, work_xy)
 
         # Step 1: Z layer-pressure diagnostics.
+        eff_diag_pairs = min(int(cfg.max_active_pairs), 15000) if is_large_stage else int(cfg.max_active_pairs)
         diag_r = compute_layer_pressure_diagnostics(
             cur_data,
             layers=work_z["layers"],
@@ -1061,21 +1412,28 @@ def _run_co_unfolding_stage(
             clique_slack=cfg.clique_slack,
             grid_size=cfg.grid_size,
             bbox_expand_ratio=cfg.bbox_expand_ratio,
-            max_active_pairs=cfg.max_active_pairs,
+            max_active_pairs=eff_diag_pairs,
             max_canopy_pairs=cfg.max_canopy_pairs,
             compute_exact_visibility=False,
             seed=cfg.seed + stage_index * 1009 + r * 97,
         )
 
-        # Step 2a: Cluster Detangler v2 (on r==1 or whenever K has not converged).
+        # Step 2a: Cluster Detangler v2 (anchored strictly to ORIGINAL P^(0) via ref_data,
+        # using exact Triple Fairness thresholds so r>=2 never pulls valid intermediate layouts back).
         face_targets: np.ndarray | None = None
         has_target: np.ndarray | None = None
         det_summary: dict[str, Any] = {"enabled": bool(cfg.enable_cluster_detangler), "accepted": False}
         det_xy = work_xy.copy()
 
-        if cfg.enable_cluster_detangler and (r == 1 or work_z["used_layer_count"] > max(2, diag_r["omega"] // 2)):
+        run_det_this_round = (
+            cfg.enable_cluster_detangler
+            and (r == 1 or work_z["used_layer_count"] > max(2, diag_r["omega"] // 2))
+            and not (is_large_stage and r >= 2 and prev_det_accepted is False)
+        )
+        if run_det_this_round:
             det_data, det_rep = run_cluster_detangler(
                 cur_data,
+                ref_data=ref_data,
                 layers=work_z["layers"],
                 diagnostics=diag_r,
                 cfg=replace(det_cfg, seed=cfg.seed + stage_index * 37 + r * 13),
@@ -1085,7 +1443,6 @@ def _run_co_unfolding_stage(
             face_targets = det_rep["face_targets"]
             has_target = det_rep["has_target"]
             det_cand_xy = _extract_xy(det_data)
-            # Ensure detangled coordinates respect Triple Fairness relative to ORIGINAL P^(0).
             if det_rep["accepted"]:
                 rep_det_xy, chk_det = _repair_candidate_xy(checker, work_xy, det_cand_xy, max_repair_passes=6)
                 if chk_det["passed"]:
@@ -1097,6 +1454,7 @@ def _run_co_unfolding_stage(
                 "community_count": int(det_rep["community_count"]),
                 "elapsed_seconds": float(det_rep["elapsed_seconds"]),
             })
+            prev_det_accepted = bool(det_summary["accepted"])
 
         # Step 2b: Sparse C++17 Elastic-to-Rigid Layer-Pressure Unfolding.
         unfold_xy, kernel_log = _run_elastic_to_rigid_unfolding(
@@ -1108,11 +1466,14 @@ def _run_co_unfolding_stage(
             delta_vis=delta_vis,
             face_targets=face_targets,
             has_target=has_target,
+            detangler_accepted=bool(det_summary.get("accepted")),
+            initial_diag=None if det_summary.get("accepted") else diag_r,
             blind=False,
             seed_offset=stage_index * 1009 + r * 97,
         )
 
-        # Compare det_xy vs unfold_xy on overlap objective so kernel never regresses detangler gains.
+        # Strictly guard against kernel regressing Detangler's clique-number gains (omega_u > omega_d).
+        # If omega regressed, interpolate along (det_xy -> unfold_xy) to preserve canopy/overlap gains without losing omega.
         cand_xy = unfold_xy
         if det_summary.get("accepted"):
             chk_d = checker.check(det_xy)
@@ -1120,14 +1481,23 @@ def _run_co_unfolding_stage(
             if chk_d["passed"] and chk_u["passed"]:
                 obj_d = _evaluate_overlap_objective(checker, chk_d["polys"], diag_r["face_pressure"])
                 obj_u = _evaluate_overlap_objective(checker, chk_u["polys"], diag_r["face_pressure"])
-                if (
-                    obj_u["omega"] > obj_d["omega"]
-                    and obj_u["weighted_overlap"] >= obj_d["weighted_overlap"] * 0.95
-                ) or (
-                    obj_u["omega"] == obj_d["omega"]
-                    and obj_u["weighted_overlap"] > obj_d["weighted_overlap"] * 1.05
-                ):
-                    cand_xy = det_xy
+                regressed_omega = int(obj_u["omega"]) > int(obj_d["omega"])
+                regressed_wov = (
+                    int(obj_u["omega"]) == int(obj_d["omega"])
+                    and float(obj_u["weighted_overlap"]) > float(obj_d["weighted_overlap"]) * 1.05
+                )
+                if regressed_omega or regressed_wov:
+                    chosen_interp = det_xy
+                    for beta_i in (0.75, 0.50, 0.25):
+                        trial_i = det_xy + beta_i * (unfold_xy - det_xy)
+                        rep_i, chk_i = _repair_candidate_xy(checker, det_xy, trial_i, max_repair_passes=6)
+                        if not chk_i["passed"]:
+                            continue
+                        obj_i = _evaluate_overlap_objective(checker, chk_i["polys"], diag_r["face_pressure"])
+                        if int(obj_i["omega"]) <= int(obj_d["omega"]) and float(obj_i["weighted_overlap"]) <= float(obj_d["weighted_overlap"]) * 1.03:
+                            chosen_interp = rep_i
+                            break
+                    cand_xy = chosen_interp
 
         # Step 3a: Optional local precision 3-operator polish.
         cand_xy, local_log = _apply_safe_local_polish(
@@ -1182,10 +1552,13 @@ def _run_co_unfolding_stage(
             budget=r_budget,
             seed=cfg.seed,
         )
+        cand_xy, cand_z, post_can_log = _apply_safe_post_z_canopy_polish(
+            ref_data, cand_xy, cand_z, checker, cfg, delta_vis,
+        )
         cand_xy, cand_z, post_pp_log = _apply_safe_post_z_piercing(
             ref_data, cand_xy, cand_z, checker, cfg, delta_vis,
         )
-        if post_pp_log.get("applied"):
+        if post_can_log.get("applied") or post_pp_log.get("applied"):
             tf_cand = evaluate_triple_fairness(
                 ref_data,
                 cand_z["layout"],
@@ -1237,6 +1610,7 @@ def _run_co_unfolding_stage(
             "detangler": det_summary,
             "kernel": kernel_log,
             "local_polish": local_log,
+            "post_canopy": post_can_log,
             "post_piercing": post_pp_log,
             "elapsed_seconds": float(time.perf_counter() - r_t0),
         })
@@ -1249,15 +1623,17 @@ def _run_co_unfolding_stage(
             work_xy = cand_xy.copy()
             work_z = cand_z
         elif r < int(cfg.t_alt) and (
-            cand_z["omega"] < work_z["omega"] or len(cand_z["overlaps"]) < len(work_z["overlaps"])
+            cand_z["used_layer_count"] < work_z["used_layer_count"]
+            or cand_z["omega"] < work_z["omega"]
+            or len(cand_z["overlaps"]) < len(work_z["overlaps"])
         ):
-            # Allow intermediate bridge round when overlaps/cliques strictly decreased.
+            # Allow intermediate bridge round when layers, cliques, or overlaps strictly decreased.
             work_xy = cand_xy.copy()
             work_z = cand_z
         else:
             break
 
-    # If best accepted round used mid budget, polish once with z_budget_final and re-verify gate.
+    # If best accepted round used mid budget, polish once with z_budget_final and keep only if strictly non-regressive.
     if stage_accepted and stage_best_budget < int(cfg.z_budget_final) and cfg.z_budget_final > cfg.z_budget_mid:
         pol_data = _data_with_xy(ref_data, stage_best_xy)
         polished_z = optimize_z_for_coords(
@@ -1267,8 +1643,11 @@ def _run_co_unfolding_stage(
             budget=int(cfg.z_budget_final),
             seed=cfg.seed,
         )
-        pol_xy, polished_z, _ = _apply_safe_post_z_piercing(
+        pol_xy, polished_z, _ = _apply_safe_post_z_canopy_polish(
             ref_data, stage_best_xy, polished_z, checker, cfg, delta_vis,
+        )
+        pol_xy, polished_z, _ = _apply_safe_post_z_piercing(
+            ref_data, pol_xy, polished_z, checker, cfg, delta_vis,
         )
         tf_pol = evaluate_triple_fairness(
             ref_data,
@@ -1292,29 +1671,32 @@ def _run_co_unfolding_stage(
             min_dist_rel_floor=cfg.min_dist_rel_floor,
             min_dist_abs_ratio=cfg.min_dist_abs_ratio,
         )
-        ok_pol, pol_reason = passes_co_unfolding_gate(
+        ok_pol, _ = passes_co_unfolding_gate(
             start_z["vis"],
             polished_z["vis"],
             mode=mode,
             triple_fairness_passed=bool(tf_pol["triple_fairness_passed"]),
         )
         if ok_pol:
-            stage_best_xy = pol_xy
-            stage_best_z = polished_z
-        else:
-            stage_best_xy = start_xy.copy()
-            stage_best_z = start_z
-            stage_accepted = False
-            logs.append({
-                "stage_index": stage_index,
-                "round": int(cfg.t_alt) + 1,
-                "stage": "stage_polish_rollback",
-                "accepted": False,
-                "gate_reason": pol_reason,
-                "omega": int(polished_z["omega"]),
-                "used_layers": int(polished_z["used_layer_count"]),
-                "mvar": float(polished_z["vis"]["mvar"]),
-            })
+            cur_v = stage_best_z["vis"]
+            new_v = polished_z["vis"]
+            cur_rank = (
+                int(cur_v["used_layer_count"]),
+                -round(float(cur_v["mvar"]), 4),
+                int(cur_v["sop50"]),
+                int(cur_v["penetration_count"]),
+                round(float(cur_v["b_phys"]), 2),
+            )
+            new_rank = (
+                int(new_v["used_layer_count"]),
+                -round(float(new_v["mvar"]), 4),
+                int(new_v["sop50"]),
+                int(new_v["penetration_count"]),
+                round(float(new_v["b_phys"]), 2),
+            )
+            if new_rank <= cur_rank:
+                stage_best_xy = pol_xy
+                stage_best_z = polished_z
 
     return stage_best_xy, stage_best_z, stage_accepted, logs
 

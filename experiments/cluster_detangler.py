@@ -31,6 +31,7 @@ from __future__ import annotations
 from collections import deque
 import copy
 from dataclasses import dataclass
+import heapq
 import math
 import time
 from typing import Any, Sequence
@@ -85,6 +86,8 @@ class ClusterDetanglerConfig:
     layout_iterations: int = 70
     unfold_micro_steps: int = 4
     enable_per_community_polish: bool = True
+    max_step3a_evals: int = 32
+    max_step3b_evals: int = 155
     time_budget_seconds: float = 12.0
     free_chord_compaction_min: float = 0.65
     distorted_reg_threshold: float = DEFAULT_DISTORTED_REG_THRESHOLD
@@ -775,58 +778,111 @@ def _partition_component_communities(
         if not moved:
             break
 
-    groups_map: dict[int, list[int]] = {}
+    comm_nodes: dict[int, list[int]] = {}
     for u, cid in enumerate(comm):
-        groups_map.setdefault(cid, []).append(u)
-    groups: list[list[int]] = [sorted(g) for g in groups_map.values() if g]
-
-    # Phase 2: Merge tiny communities (< min_size) into strongest neighboring community.
-    changed = True
-    while changed and len(groups) > 2:
-        changed = False
-        groups.sort(key=lambda g: (len(g), g[0]))
-        if len(groups[0]) >= min_size:
-            break
-        small = groups[0]
-        small_set = set(small)
-        best_j = -1
-        best_w = -1.0
-        for j in range(1, len(groups)):
-            if len(groups[j]) + len(small) > int(eff_max_size * 1.4):
+        comm_nodes.setdefault(cid, []).append(u)
+    # Build sparse inter-community adjacency weights in O(E) so Phase 2 & 3 scale to |V| >= 3000.
+    comm_adj: dict[int, dict[int, float]] = {cid: {} for cid in comm_nodes}
+    for u in range(n_c):
+        cu = comm[u]
+        for nb, w_uw in nbr_w[u].items():
+            if nb <= u:
                 continue
-            w_link = sum(
-                w_uw
-                for u in small
-                for nb, w_uw in nbr_w[u].items()
-                if nb not in small_set and nb in set(groups[j])
-            )
-            if w_link > best_w:
-                best_w = w_link
-                best_j = j
-        if best_j >= 1 and best_w > 0.0:
-            groups[best_j] = sorted(groups[best_j] + small)
-            groups.pop(0)
-            changed = True
+            cv = comm[nb]
+            if cu == cv:
+                continue
+            comm_adj[cu][cv] = comm_adj[cu].get(cv, 0.0) + w_uw
+            comm_adj[cv][cu] = comm_adj[cv].get(cu, 0.0) + w_uw
 
-    # Phase 3: If too many communities remain (> max_communities), greedily merge highest-link pairs.
-    while len(groups) > int(max_communities):
-        best_pair: tuple[int, int] | None = None
-        best_score = -1.0
-        g_sets = [set(g) for g in groups]
-        for i_pos in range(len(groups)):
-            for j_pos in range(i_pos + 1, len(groups)):
-                w_link = sum(
-                    w_uw for u in groups[i_pos] for nb, w_uw in nbr_w[u].items() if nb in g_sets[j_pos]
-                )
-                score = w_link / float(len(groups[i_pos]) * len(groups[j_pos]))
-                if score > best_score:
-                    best_score = score
-                    best_pair = (i_pos, j_pos)
-        if best_pair is None:
+    def _merge_comms(dst: int, src: int) -> None:
+        comm_nodes[dst].extend(comm_nodes.pop(src))
+        src_nbrs = comm_adj.pop(src, {})
+        dst_nbrs = comm_adj[dst]
+        dst_nbrs.pop(src, None)
+        for nb, w_s in src_nbrs.items():
+            if nb == dst:
+                continue
+            nb_dict = comm_adj.get(nb)
+            if nb_dict is None:
+                continue
+            nb_dict.pop(src, None)
+            new_w = dst_nbrs.get(nb, 0.0) + w_s
+            dst_nbrs[nb] = new_w
+            nb_dict[dst] = new_w
+
+    # Phase 2: Merge tiny communities (< min_size) into strongest neighboring community in O(E_comm).
+    max_merge_size = int(eff_max_size * 1.4)
+    unmergeable: set[int] = set()
+    while len(comm_nodes) > 2:
+        small_cid: int | None = None
+        small_len = min_size
+        for cid, members in comm_nodes.items():
+            if cid in unmergeable:
+                continue
+            ml = len(members)
+            if ml < small_len or (ml == small_len and (small_cid is None or cid < small_cid)):
+                small_len = ml
+                small_cid = cid
+        if small_cid is None or small_len >= min_size:
             break
-        i_m, j_m = best_pair
-        groups[i_m] = sorted(groups[i_m] + groups[j_m])
-        groups.pop(j_m)
+        best_nb: int | None = None
+        best_w = 0.0
+        for nb, w_link in comm_adj.get(small_cid, {}).items():
+            if len(comm_nodes[nb]) + small_len > max_merge_size:
+                continue
+            if w_link > best_w or (w_link == best_w and best_nb is not None and nb < best_nb):
+                best_w = w_link
+                best_nb = nb
+        if best_nb is not None and best_w > 0.0:
+            _merge_comms(best_nb, small_cid)
+            unmergeable.discard(best_nb)
+        else:
+            unmergeable.add(small_cid)
+
+    # Phase 3: If too many communities remain (> max_communities), greedily merge highest-link pairs
+    # using a sparse max-heap in O(E_comm log G) instead of O(G^3 * deg).
+    if len(comm_nodes) > int(max_communities):
+        heap: list[tuple[float, int, int]] = []
+        for c1, nbrs in comm_adj.items():
+            s1 = len(comm_nodes[c1])
+            for c2, w_link in nbrs.items():
+                if c1 < c2 and w_link > 0.0:
+                    sc = w_link / float(s1 * len(comm_nodes[c2]))
+                    heapq.heappush(heap, (-sc, c1, c2))
+
+        while len(comm_nodes) > int(max_communities):
+            merged_pair = False
+            while heap:
+                neg_sc, c1, c2 = heapq.heappop(heap)
+                if c1 not in comm_nodes or c2 not in comm_nodes:
+                    continue
+                cur_w = comm_adj[c1].get(c2, 0.0)
+                if cur_w <= 0.0:
+                    continue
+                cur_sc = cur_w / float(len(comm_nodes[c1]) * len(comm_nodes[c2]))
+                if abs(-neg_sc - cur_sc) > 1e-12:
+                    heapq.heappush(heap, (-cur_sc, c1, c2))
+                    continue
+                dst, src = (c1, c2) if c1 < c2 else (c2, c1)
+                _merge_comms(dst, src)
+                s_dst = len(comm_nodes[dst])
+                for nb, w_nb in comm_adj[dst].items():
+                    if w_nb > 0.0:
+                        a, b = (dst, nb) if dst < nb else (nb, dst)
+                        sc_nb = w_nb / float(s_dst * len(comm_nodes[nb]))
+                        heapq.heappush(heap, (-sc_nb, a, b))
+                merged_pair = True
+                break
+            if not merged_pair:
+                # Disconnected residual groups: merge the two smallest remaining communities.
+                by_size = sorted(comm_nodes.keys(), key=lambda cid: (len(comm_nodes[cid]), cid))
+                if len(by_size) < 2:
+                    break
+                dst, src = (by_size[0], by_size[1]) if by_size[0] < by_size[1] else (by_size[1], by_size[0])
+                _merge_comms(dst, src)
+
+    groups: list[list[int]] = [sorted(members) for members in comm_nodes.values() if members]
+    groups.sort(key=lambda g: (-len(g), g[0]))
 
     # Phase 4: If a single oversized group remains, split angularly around its centroid to enable unfolding.
     final_groups: list[list[int]] = []
@@ -1079,8 +1135,19 @@ def _repair_candidate_xy(
         if not pull_nodes:
             break
 
-        # Progressive pullback: earlier passes blend 0.45, final passes snap stubborn violators to safe_xy.
-        blend = 0.0 if rep_pass >= max_repair_passes - 2 else 0.45
+        # Progressive pullback: earlier passes blend 0.45, final passes snap stubborn violators
+        # directly to safe_xy. Only on deep kernel line-search repairs (max_repair_passes >= 10)
+        # do we expand to 1-hop incident faces on the very last pass to break cascade stalls.
+        snap_start = max(1, int(max_repair_passes) - 2) if int(max_repair_passes) < 10 else max(1, int(max_repair_passes) // 2)
+        if int(max_repair_passes) >= 10 and rep_pass == int(max_repair_passes) - 1:
+            extra_nodes: set[int] = set()
+            for v in pull_nodes:
+                for e_nb in checker.node_incident_faces[v]:
+                    ring_nb = checker.rings[e_nb]
+                    if ring_nb is not None:
+                        extra_nodes.update(int(u) for u in ring_nb.tolist())
+            pull_nodes.update(extra_nodes)
+        blend = 0.0 if rep_pass >= snap_start else 0.45
         for v in pull_nodes:
             if v not in checker.frozen_nodes:
                 cur[v] = blend * cur[v] + (1.0 - blend) * safe_xy[v]
@@ -1096,19 +1163,21 @@ def _apply_independent_component_unfolding(
     checker: _FastFairnessChecker,
     cur_xy: np.ndarray,
     cur_obj: dict[str, Any],
+    cur_chk: dict[str, Any],
     comps: Sequence[dict[str, Any]],
     face_pressure: np.ndarray,
     void_cells: Sequence[dict[str, Any]],
     cfg: ClusterDetanglerConfig,
-) -> tuple[np.ndarray, dict[str, Any], np.ndarray, np.ndarray, list[dict[str, Any]]]:
+    deadline: float | None = None,
+) -> tuple[np.ndarray, dict[str, Any], dict[str, Any], np.ndarray, np.ndarray, list[dict[str, Any]]]:
     """Step 1(a): Distortion-free rigid translation + optimal rotation for overlapping independent components."""
     n_edges = checker.n_edges
     face_targets = np.zeros((n_edges, 2), dtype=np.float64)
     has_target = np.zeros(n_edges, dtype=np.uint8)
     target_meta: list[dict[str, Any]] = []
 
-    if len(comps) < 2:
-        return cur_xy, cur_obj, face_targets, has_target, target_meta
+    if len(comps) < 2 or (deadline is not None and time.perf_counter() > deadline):
+        return cur_xy, cur_obj, cur_chk, face_targets, has_target, target_meta
 
     # Map each face to its component index and find components participating in cross-component overlaps.
     edge_to_comp: dict[int, int] = {}
@@ -1125,7 +1194,7 @@ def _apply_independent_component_unfolding(
             cross_comps.add(cb)
 
     if len(cross_comps) < 2:
-        return cur_xy, cur_obj, face_targets, has_target, target_meta
+        return cur_xy, cur_obj, cur_chk, face_targets, has_target, target_meta
 
     n_c = len(comps)
     centers = np.zeros((n_c, 2), dtype=np.float64)
@@ -1142,7 +1211,7 @@ def _apply_independent_component_unfolding(
         movable[cid] = bool((cid in cross_comps) and (not comp["has_frozen"]))
 
     if not np.any(movable):
-        return cur_xy, cur_obj, face_targets, has_target, target_meta
+        return cur_xy, cur_obj, cur_chk, face_targets, has_target, target_meta
 
     shared_zero = np.zeros((n_c, n_c), dtype=np.float64)
     targets = _compute_void_aware_targets(
@@ -1176,15 +1245,25 @@ def _apply_independent_component_unfolding(
 
     best_xy = cur_xy.copy()
     best_obj = cur_obj
+    best_chk = cur_chk
     # Move overlapping independent components one by one in descending pressure order with rigid rotation search.
     move_order = sorted(
         [cid for cid in range(n_c) if movable[cid]],
         key=lambda cid: (-float(pressures[cid]), -len(comps[cid]["valid_faces"]), cid),
     )
     angles_deg = (0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 180.0) if not checker.is_bounded else (0.0, 15.0, -15.0)
+    indep_deadline = (
+        min(deadline, time.perf_counter() + 0.30 * max(0.5, deadline - time.perf_counter()))
+        if deadline is not None
+        else None
+    )
 
     for cid in move_order:
+        if indep_deadline is not None and time.perf_counter() > indep_deadline:
+            break
         nodes_c = comps[cid]["nodes"]
+        moved_set = set(nodes_c)
+        aff_faces = set(comps[cid]["valid_faces"])
         c_pts0 = best_xy[nodes_c]
         c_ctr0 = c_pts0.mean(axis=0)
         shift_full = targets[cid] - c_ctr0
@@ -1193,27 +1272,40 @@ def _apply_independent_component_unfolding(
 
         best_local_xy: np.ndarray | None = None
         best_local_obj = best_obj
+        best_local_chk = best_chk
         for alpha in (1.0, 0.75, 0.5, 0.25):
+            if indep_deadline is not None and time.perf_counter() > indep_deadline:
+                break
             cand_shift = shift_full * alpha
             for ang in angles_deg:
+                if indep_deadline is not None and time.perf_counter() > indep_deadline:
+                    break
                 rot_pts = _rotate_points_2d(c_pts0, c_ctr0, math.radians(ang)) + cand_shift
                 cand_xy = best_xy.copy()
                 cand_xy[nodes_c] = rot_pts
                 cand_xy = checker.project_xy(cand_xy)
-                chk = checker.check(cand_xy)
+                chk = checker.check(cand_xy, base_chk=best_chk, moved_nodes=moved_set)
                 if not chk["passed"]:
                     continue
-                obj = _evaluate_overlap_objective(checker, chk["polys"], face_pressure)
+                obj = _evaluate_overlap_objective(
+                    checker,
+                    chk["polys"],
+                    face_pressure,
+                    prev_obj=best_obj,
+                    affected_faces=aff_faces,
+                )
                 if _is_better_objective(best_local_obj, obj):
                     best_local_xy = cand_xy
                     best_local_obj = obj
+                    best_local_chk = chk
             if best_local_xy is not None:
                 break
         if best_local_xy is not None:
             best_xy = best_local_xy
             best_obj = best_local_obj
+            best_chk = best_local_chk
 
-    return best_xy, best_obj, face_targets, has_target, target_meta
+    return best_xy, best_obj, best_chk, face_targets, has_target, target_meta
 
 
 def _apply_community_unfolding(
@@ -1246,6 +1338,8 @@ def _apply_community_unfolding(
         ov_deg[eb] += 1
 
     for comp_idx, comp in enumerate(comps):
+        if time.perf_counter() > deadline:
+            break
         vf = comp["valid_faces"]
         if len(vf) < 4 or len(comp["nodes"]) < 6:
             continue
@@ -1257,14 +1351,40 @@ def _apply_community_unfolding(
         if len(free_nodes_comp) < 6:
             continue
 
+        # On large LCCs (e.g., Vispubdata |V| ~ 3000), focus community unfolding directly on the
+        # high-pressure clique core (<= 360 vertices) so each community stays nimble (~15-25 nodes)
+        # and incremental fairness/overlap evaluations run 10x faster right at the bottleneck tower.
+        target_nodes_comp = free_nodes_comp
+        target_edges_comp = comp["edges"]
+        if len(free_nodes_comp) >= 600:
+            ranked_vf = sorted(
+                vf,
+                key=lambda e: (-float(face_pressure[e]), -int(ov_deg[e]), e),
+            )
+            core_nodes_set: set[int] = set()
+            core_edges_list: list[int] = []
+            free_set_comp = set(free_nodes_comp)
+            for e_idx in ranked_vf:
+                if len(core_nodes_set) >= 340 and len(core_edges_list) >= 80:
+                    break
+                e_free = [v for v in checker.edge_node_sets[e_idx] if v in free_set_comp]
+                if not e_free:
+                    continue
+                core_edges_list.append(e_idx)
+                core_nodes_set.update(e_free)
+            if len(core_nodes_set) >= 12 and len(core_edges_list) >= 4:
+                target_nodes_comp = sorted(core_nodes_set)
+                target_edges_comp = core_edges_list
+
+        eff_max_comms = min(16, max(int(cfg.max_communities), 14)) if len(target_nodes_comp) >= 240 else int(cfg.max_communities)
         communities = _partition_component_communities(
-            free_nodes_comp,
-            comp["edges"],
+            target_nodes_comp,
+            target_edges_comp,
             checker,
             best_xy,
             min_size=cfg.min_community_size,
             max_size=cfg.max_community_size,
-            max_communities=cfg.max_communities,
+            max_communities=eff_max_comms,
         )
         if len(communities) < 2:
             continue
@@ -1370,15 +1490,16 @@ def _apply_community_unfolding(
                 "target_center": [float(targets[cid, 0]), float(targets[cid, 1])],
             })
 
-        # Step 3a: Iterative multi-step collective community unfolding toward {t_c}.
-        # Reserve >= 65% of remaining budget for incremental Step 3b per-community polish.
-        rem_total = max(0.5, deadline - time.perf_counter())
-        step3a_deadline = time.perf_counter() + 0.35 * rem_total
+        # Step 3a: Deterministic evaluation-budgeted collective community unfolding toward {t_c}.
+        is_large_comp = len(checker.valid_face_ids) >= 600
+        eff_max_3a = min(int(cfg.max_step3a_evals), 6) if is_large_comp else int(cfg.max_step3a_evals)
+        eff_max_3b = min(int(cfg.max_step3b_evals), 20) if is_large_comp else int(cfg.max_step3b_evals)
+        evals_3a = 0
         n_steps = max(1, int(cfg.unfold_micro_steps))
         angle_grid = (0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0) if cfg.mode == "free" else (0.0, 10.0, -10.0)
 
         for step_idx in range(n_steps):
-            if time.perf_counter() > step3a_deadline:
+            if evals_3a >= eff_max_3a or time.perf_counter() > deadline:
                 break
             frac_rem = 1.0 / float(n_steps - step_idx)
             cur_centers = np.array([best_xy[c_nodes].mean(axis=0) for c_nodes in communities], dtype=np.float64)
@@ -1443,11 +1564,12 @@ def _apply_community_unfolding(
 
                 # Backtrack step sizes with selective per-violation repair.
                 for alpha in (1.0, 0.75, 0.5, 0.25):
-                    if time.perf_counter() > step3a_deadline:
+                    if evals_3a >= eff_max_3a or time.perf_counter() > deadline:
                         break
+                    evals_3a += 1
                     trial_xy = best_xy + alpha * (prop_xy - best_xy)
                     rep_xy, chk = _repair_candidate_xy(
-                        checker, best_xy, trial_xy, max_repair_passes=5,
+                        checker, best_xy, trial_xy, max_repair_passes=6,
                     )
                     if not chk["passed"]:
                         continue
@@ -1458,14 +1580,14 @@ def _apply_community_unfolding(
                         best_chk = chk
                         step_improved = True
                         break
-                if step_improved or time.perf_counter() > step3a_deadline:
+                if step_improved or evals_3a >= eff_max_3a or time.perf_counter() > deadline:
                     break
-            if (not step_improved) or time.perf_counter() > step3a_deadline:
+            if (not step_improved) or evals_3a >= eff_max_3a or time.perf_counter() > deadline:
                 break
 
-        # Step 3b: Time-budgeted, incremental per-community polish with smooth 1-hop/2-hop bridge co-shift.
+        # Step 3b: Deterministic evaluation-budgeted incremental per-community polish with 1-hop/2-hop bridge co-shift.
         if cfg.enable_per_community_polish and time.perf_counter() < deadline:
-            is_large_comp = len(checker.valid_face_ids) >= 300
+            evals_3b = 0
             comm_hop1: list[list[int]] = []
             comm_hop2: list[list[int]] = []
             for cid, c_nodes in enumerate(communities):
@@ -1488,16 +1610,16 @@ def _apply_community_unfolding(
 
             comm_order = sorted(range(n_comm), key=lambda cid: (-float(pressures[cid]), -len(communities[cid]), cid))
             if is_large_comp:
-                comm_order = comm_order[: min(len(comm_order), 10)]
-            max_passes = 1 if is_large_comp else 2
+                comm_order = comm_order[: min(len(comm_order), 14)]
+            max_passes = 2 if is_large_comp else 4
             alphas_polish = (1.0, 0.5) if is_large_comp else (1.0, 0.6, 0.3)
 
             for _polish_pass in range(max_passes):
-                if time.perf_counter() > deadline:
+                if evals_3b >= eff_max_3b or time.perf_counter() > deadline:
                     break
                 pass_any_accept = False
                 for cid in comm_order:
-                    if time.perf_counter() > deadline:
+                    if evals_3b >= eff_max_3b or time.perf_counter() > deadline:
                         break
                     c_nodes = communities[cid]
                     h1_nodes = comm_hop1[cid]
@@ -1534,13 +1656,14 @@ def _apply_community_unfolding(
                         else (float(chord_compact_factor[cid]) if cfg.mode == "free" else 1.0,)
                     )
                     for shift_vec in dir_list:
-                        if time.perf_counter() > deadline:
+                        if evals_3b >= eff_max_3b or time.perf_counter() > deadline:
                             break
                         accepted_dir = False
                         for kappa_p in kappas_try:
                             for alpha in alphas_polish:
-                                if time.perf_counter() > deadline:
+                                if evals_3b >= eff_max_3b or time.perf_counter() > deadline:
                                     break
+                                evals_3b += 1
                                 trial_xy = best_xy.copy()
                                 step_v = alpha * shift_vec
                                 if kappa_p < 0.999:
@@ -1601,6 +1724,7 @@ def _export_data_with_xy(ref_data: dict[str, Any], xy: np.ndarray) -> dict[str, 
 def run_cluster_detangler(
     data: dict[str, Any],
     *,
+    ref_data: dict[str, Any] | None = None,
     layers: Sequence[int] | np.ndarray | None = None,
     diagnostics: dict[str, Any] | None = None,
     cfg: ClusterDetanglerConfig | None = None,
@@ -1609,17 +1733,39 @@ def run_cluster_detangler(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run Cluster Detangler v2 and return (unfolded_data, report_with_face_targets).
 
-    Strictly guarantees Triple Fairness (0 violations) on the returned layout and
-    provides `face_targets` / `has_target` arrays for downstream Phi_void coupling.
+    Strictly guarantees Triple Fairness (0 violations) relative to `ref_data` (or `data`
+    when `ref_data` is None) on the returned layout, and provides `face_targets` /
+    `has_target` arrays for downstream Phi_void coupling.
     """
     t0 = time.perf_counter()
     config = cfg or ClusterDetanglerConfig()
-    checker = _FastFairnessChecker(data, config)
+    ref_source = ref_data if ref_data is not None else data
+    checker = _FastFairnessChecker(ref_source, config)
+    # Use deterministic evaluation budgets as the primary stop criterion so CPU load never alters
+    # results; keep wall-clock deadline only as a generous hang-prevention safety cap.
+    safety_budget = (
+        max(1.0, float(config.time_budget_seconds))
+        if len(checker.valid_face_ids) >= 600
+        else max(35.0, 3.0 * float(config.time_budget_seconds))
+    )
+    deadline = t0 + safety_budget
+
+    # Extract starting coordinates from `data` (preserving exact node-id alignment with `ref_source`).
+    if ref_data is None:
+        start_xy = checker.ref_xy.copy()
+    else:
+        cur_map = {n["id"]: (float(n["x"]), float(n["y"])) for n in data.get("nodes", ())}
+        start_xy = (
+            np.asarray([cur_map[nid] for nid in checker.node_ids], dtype=np.float64)
+            if checker.n_nodes
+            else np.zeros((0, 2), dtype=np.float64)
+        )
+        start_xy = checker.project_xy(start_xy)
 
     # Resolve reference K_ref and delta_vis once for Invariant 3 audit.
     if k_ref is None or delta_vis is None:
-        init_ov = extract_overlaps_strtree(data)
-        init_prob = prepare_problem(data, reg=REG_EPS, overlaps=init_ov)
+        init_ov = extract_overlaps_strtree(ref_source)
+        init_prob = prepare_problem(ref_source, reg=REG_EPS, overlaps=init_ov)
         eff_k_ref = (
             int(k_ref)
             if k_ref is not None
@@ -1648,7 +1794,45 @@ def run_cluster_detangler(
     face_pressure = np.asarray(diag["face_pressure"], dtype=np.float64)
     void_cells = diag["void_cells"]
 
-    init_chk = checker.check(checker.ref_xy)
+    init_chk = checker.check(start_xy)
+    orig_start_obj = _evaluate_overlap_objective(checker, init_chk["polys"], face_pressure) if init_chk["polys"] else None
+    if not init_chk["passed"]:
+        # Never silently pull a valid intermediate solution back to P^(0) and accept a regressed omega.
+        if ref_data is not None:
+            out_data = copy.deepcopy(data)
+            tf_fail = evaluate_triple_fairness(
+                ref_source,
+                out_data,
+                mode=config.mode,
+                tau=config.tau,
+                k_ref=eff_k_ref,
+                delta_vis=eff_delta,
+                pad_ratio=config.pad_ratio,
+            )
+            fallback_obj = orig_start_obj or _evaluate_overlap_objective(checker, checker.check(checker.ref_xy)["polys"], face_pressure)
+            return out_data, {
+                "accepted": False,
+                "mode": config.mode,
+                "tau": None if config.tau is None else float(config.tau),
+                "omega_before": int(fallback_obj["omega"]),
+                "omega_after": int(fallback_obj["omega"]),
+                "weighted_overlap_before": float(fallback_obj["weighted_overlap"]),
+                "weighted_overlap_after": float(fallback_obj["weighted_overlap"]),
+                "total_overlaps_before": int(fallback_obj["total_overlaps"]),
+                "total_overlaps_after": int(fallback_obj["total_overlaps"]),
+                "w0_overlaps_before": int(fallback_obj["w0_overlaps"]),
+                "w0_overlaps_after": int(fallback_obj["w0_overlaps"]),
+                "component_count": 0,
+                "community_count": 0,
+                "bridge_node_count": 0,
+                "community_targets": [],
+                "face_targets": np.zeros((checker.n_edges, 2), dtype=np.float64),
+                "has_target": np.zeros(checker.n_edges, dtype=np.uint8),
+                "triple_fairness": tf_fail,
+                "elapsed_seconds": float(time.perf_counter() - t0),
+            }
+        start_xy = checker.ref_xy.copy()
+        init_chk = checker.check(start_xy)
     init_obj = _evaluate_overlap_objective(checker, init_chk["polys"], face_pressure)
 
     n_edges = checker.n_edges
@@ -1657,16 +1841,17 @@ def run_cluster_detangler(
     community_targets: list[dict[str, Any]] = []
     comps = _shared_vertex_components_with_nodes(checker)
 
-    cur_xy = checker.ref_xy.copy()
+    cur_xy = start_xy.copy()
     cur_obj = init_obj
+    cur_chk = init_chk
     n_communities = 0
     n_bridges = 0
 
     zero_budget = config.mode == "bounded" and config.tau is not None and float(config.tau) <= 0.0
-    if not zero_budget and len(checker.valid_face_ids) >= 2 and init_obj["total_overlaps"] > 0:
+    if not zero_budget and len(checker.valid_face_ids) >= 2 and init_obj["total_overlaps"] > 0 and time.perf_counter() < deadline:
         # Step 1(a): Independent connected components rigid unfolding.
-        cur_xy, cur_obj, ft_indep, ht_indep, meta_indep = _apply_independent_component_unfolding(
-            checker, cur_xy, cur_obj, comps, face_pressure, void_cells, config,
+        cur_xy, cur_obj, cur_chk, ft_indep, ht_indep, meta_indep = _apply_independent_component_unfolding(
+            checker, cur_xy, cur_obj, cur_chk, comps, face_pressure, void_cells, config, deadline=deadline,
         )
         mask_i = ht_indep > 0
         face_targets[mask_i] = ft_indep[mask_i]
@@ -1674,21 +1859,20 @@ def run_cluster_detangler(
         community_targets.extend(meta_indep)
 
         # Step 1(b)+2+3: Internal shared-community unfolding & Free-mode chord compaction.
-        cur_chk = checker.check(cur_xy)
-        deadline = t0 + max(1.0, float(config.time_budget_seconds))
-        cur_xy, cur_obj, ft_comm, ht_comm, meta_comm, n_communities, n_bridges = _apply_community_unfolding(
-            checker, cur_xy, cur_obj, cur_chk, comps, face_pressure, void_cells, config, deadline,
-        )
-        mask_c = ht_comm > 0
-        face_targets[mask_c] = ft_comm[mask_c]
-        has_target[mask_c] = 1
-        community_targets.extend(meta_comm)
+        if time.perf_counter() < deadline:
+            cur_xy, cur_obj, ft_comm, ht_comm, meta_comm, n_communities, n_bridges = _apply_community_unfolding(
+                checker, cur_xy, cur_obj, cur_chk, comps, face_pressure, void_cells, config, deadline,
+            )
+            mask_c = ht_comm > 0
+            face_targets[mask_c] = ft_comm[mask_c]
+            has_target[mask_c] = 1
+            community_targets.extend(meta_comm)
 
     accepted = _is_better_objective(init_obj, cur_obj)
     if accepted:
-        out_data = _export_data_with_xy(data, cur_xy)
+        out_data = _export_data_with_xy(ref_source, cur_xy)
         tf = evaluate_triple_fairness(
-            data,
+            ref_source,
             out_data,
             mode=config.mode,
             tau=config.tau,
@@ -1714,7 +1898,7 @@ def run_cluster_detangler(
             out_data = copy.deepcopy(data)
             cur_obj = init_obj
             tf = evaluate_triple_fairness(
-                data,
+                ref_source,
                 out_data,
                 mode=config.mode,
                 tau=config.tau,
@@ -1726,7 +1910,7 @@ def run_cluster_detangler(
         out_data = copy.deepcopy(data)
         cur_obj = init_obj
         tf = evaluate_triple_fairness(
-            data,
+            ref_source,
             out_data,
             mode=config.mode,
             tau=config.tau,
