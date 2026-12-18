@@ -33,10 +33,16 @@ import argparse
 from dataclasses import asdict, dataclass
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import time
 from typing import Any, Sequence
+
+# Guard against OpenBLAS/OMP thread oversubscription during standalone CLI runs
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
 
 import numpy as np
 from scipy.optimize import minimize
@@ -167,6 +173,7 @@ class GoldilocksCoLayoutConfig:
     precond_margin: float = 0.03
     use_native_z: bool = True
     library_path: str | None = None
+    verbose: bool = False
 
     def validate(self) -> None:
         if self.mode not in ("free", "anchored", "fixed"):
@@ -176,6 +183,33 @@ class GoldilocksCoLayoutConfig:
                 raise ValueError(f"anchored mode requires finite tau > 0, got {self.tau!r}")
         if self.t_outer < 0:
             raise ValueError(f"t_outer must be >= 0, got {self.t_outer!r}")
+
+
+def _vlog(
+    cfg: GoldilocksCoLayoutConfig,
+    t_start: float,
+    tag: str,
+    *,
+    t_step: float | None = None,
+    layers: np.ndarray | None = None,
+    overlaps_cnt: int | None = None,
+    extra: str = "",
+) -> None:
+    """Emit phase progress line to stderr when cfg.verbose is True."""
+    if not cfg.verbose:
+        return
+    now = time.perf_counter()
+    parts = [f"[goldilocks] {tag}", f"total={now - t_start:.2f}s"]
+    if t_step is not None:
+        parts.append(f"dt={now - t_step:.2f}s")
+    if layers is not None:
+        k_val = int(len(np.unique(layers))) if len(layers) else 0
+        parts.append(f"K={k_val}")
+    if overlaps_cnt is not None:
+        parts.append(f"ov={int(overlaps_cnt)}")
+    if extra:
+        parts.append(extra)
+    print(" ".join(parts), file=sys.stderr, flush=True)
 
 
 # =============================================================================
@@ -838,6 +872,7 @@ def _build_stage_kernel_inputs(
     area_min_arr: np.ndarray | None = None,
     area_max_arr: np.ndarray | None = None,
     min_vertex_dist: float | None = None,
+    face_target_area_override: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Assemble all ABI v2 keyword arguments for one L-BFGS-B continuation stage."""
     n_faces = len(rings)
@@ -847,6 +882,7 @@ def _build_stage_kernel_inputs(
     centroids, bboxes, valid = _compute_face_centroids_and_bboxes(xy, rings)
     ring_sets = [set(r) for r in rings]
 
+    is_large_stage = n_faces >= 600
     # Select stage weights & margins
     if stage == "c1":
         w_sep = cfg.c1_w_sep
@@ -858,7 +894,7 @@ def _build_stage_kernel_inputs(
         w_fan = cfg.c1_w_fan if len(fan_targets) > 0 else 0.0
         w_can = cfg.c1_w_can
         w_stag = cfg.c1_w_stag
-        w_guard = cfg.c1_w_guard
+        w_guard = 22.0 if (is_large_stage and cfg.mode == "free") else cfg.c1_w_guard
         w_box = cfg.c1_w_box
         m_same_mult = 0.02
         m_merge_mult = 0.00
@@ -874,12 +910,30 @@ def _build_stage_kernel_inputs(
         w_fan = cfg.c2_w_fan if len(fan_targets) > 0 else 0.0
         w_can = cfg.c2_w_can
         w_stag = cfg.c2_w_stag
-        w_guard = cfg.c2_w_guard
+        w_guard = 42.0 if (is_large_stage and cfg.mode == "free") else cfg.c2_w_guard
         w_box = cfg.c2_w_box
         m_same_mult = 0.10
         m_merge_mult = 0.08
         merge_weight = 1.20
         active_merge = merge_layer_pairs
+    elif stage == "repair_large":
+        # Continuous fairness barrier + strong layer-conditioned separation so remaining
+        # undersized/bloat faces grow smoothly without smashing into same-layer neighbors!
+        w_sep = 10.0
+        w_void = 0.2
+        w_goldi = 1.0
+        w_reg = 4.0
+        w_wedge = 2.5
+        w_dih = 2.0
+        w_fan = 0.0
+        w_can = 0.0
+        w_stag = 0.0
+        w_guard = 140.0
+        w_box = 0.20
+        m_same_mult = 0.10
+        m_merge_mult = 0.00
+        merge_weight = 0.0
+        active_merge = set()
     elif stage == "c3":
         w_sep = cfg.c3_w_sep
         w_void = cfg.c3_w_void
@@ -906,7 +960,7 @@ def _build_stage_kernel_inputs(
         w_fan = 0.0
         w_can = 0.0
         w_stag = 0.0
-        w_guard = 6.0
+        w_guard = 22.0 if (is_large_stage and cfg.mode == "free") else 6.0
         w_box = 0.15
         m_same_mult = 0.05
         m_merge_mult = 0.0
@@ -922,7 +976,7 @@ def _build_stage_kernel_inputs(
         w_fan = 0.0
         w_can = 0.0
         w_stag = 0.0
-        w_guard = 22.0
+        w_guard = 42.0 if (is_large_stage and cfg.mode == "free") else 22.0
         w_box = 0.22
         m_same_mult = 0.16
         m_merge_mult = 0.0
@@ -1078,6 +1132,9 @@ def _build_stage_kernel_inputs(
     min_d = float(min_vertex_dist) if min_vertex_dist is not None else (0.135 * r_base)
     min_edge = max(0.14 * r_base, 0.25 * float(np.median(target_scales["edge_len_star"])) if len(target_scales["edge_len_star"]) else 0.005)
     min_edge = min(min_edge, 0.40 * r_base)
+    if is_large_stage and cfg.mode == "anchored":
+        min_edge = min(min_edge, max(1e-5, 1.2 * min_d))
+    eff_target_area = face_target_area_override if face_target_area_override is not None else area_star
 
     # Anchor weight in anchored mode (gentle regularization; strict ball enforced via bounds+projection)
     w_anc = 0.0
@@ -1109,7 +1166,7 @@ def _build_stage_kernel_inputs(
         "can_weight": can_stag["can_weight"],
         "w_rigid": float(w_reg),
         "reg_blend": reg_blend,
-        "face_target_area": area_star,
+        "face_target_area": eff_target_area,
         "w_guard": float(w_guard),
         "w_flip_mult": 12.0,
         "min_edge_len": float(min_edge),
@@ -1274,20 +1331,22 @@ def _compute_fairness_bounds(
     n_faces = len(ref_rings)
 
     a_ref = np.array([abs(_signed_area(ref_xy, r)) for r in ref_rings], dtype=np.float64)
-    if mode == "anchored":
+    if mode in ("fixed", "anchored"):
         a_min = np.minimum(0.2025 * area_star, 0.55 * a_ref) * 1.06
         a_max = np.maximum(4.0 * area_star, 2.0 * a_ref) * 0.96
         if len(ref_xy) >= 2:
             d_ref = float(cKDTree(ref_xy).query(ref_xy, k=2)[0][:, 1].min())
         else:
             d_ref = r_base
-        d_min = min(0.12 * r_base, 0.35 * d_ref) * 1.08
+        d_min_raw = min(0.12 * r_base, 0.35 * d_ref)
+        d_min = (d_min_raw * 1.08) if d_min_raw > 1e-12 else 0.0
+        return a_min, a_max, float(d_min)
     else:
         # Free mode: strictly enforce Goldilocks Invariant 2 with small safety buffer
         a_min = 0.225 * area_star  # >= 0.2025 * A*
         a_max = 3.80 * area_star   # <= 4.0 * A*
         d_min = 0.130 * r_base     # >= 0.12 * r_base
-    return a_min, a_max, max(1e-6, float(d_min))
+        return a_min, a_max, max(1e-6, float(d_min))
 
 
 def _monotone_radial_declump(
@@ -1311,6 +1370,12 @@ def _monotone_radial_declump(
     if n_nodes < 3:
         return ref_xy.copy()
 
+    # Large anchored layouts must keep their native low-overlap scale inside the tau-ball
+    # instead of inflating collapsed cores by 9x toward Free A_f*!
+    is_large_declump = len(rings) >= 600
+    if mode == "anchored" and is_large_declump:
+        return ref_xy.copy()
+
     area_star = np.asarray(target_scales["area_star"], dtype=np.float64)
     valid_faces = [f for f, r in enumerate(rings) if len(r) >= 3 and area_star[f] > 0.0]
     star_sub = area_star[np.asarray(valid_faces, dtype=np.int64)] if valid_faces else np.zeros(0)
@@ -1329,11 +1394,16 @@ def _monotone_radial_declump(
     unit_dir[nz] = vec[nz] / radii[nz, None]
 
     best_xy = ref_xy.copy()
-    best_key: tuple[int, int, float, float] | None = None
+    best_key: Any = None
     span_tgt = max(0.5, 1.0 - 2.0 * float(margin))
 
-    # Try gentle-to-strong core quantiles; pick the gentlest one achieving Goldilocks median/total area
-    # with minimal face bloat (all in <5 ms!).
+    # Build candidate monotone radial maps (all strictly topology-preserving, <10 ms total!):
+    # - For small/medium graphs (<600 faces): keep exact proven 4 tanh outlier-compression candidates.
+    # - For large Free graphs (>=600 faces, e.g., Vispubdata): also include continuous concave power
+    #   radial maps r' = (r / rmax)^gamma (gamma in {0.64, 0.56, 0.48}) which smoothly expand densely
+    #   packed central cores into 50-65% canvas coverage WITHOUT increasing 2D overlaps or causing
+    #   hundreds of post-hoc per-face swelling collisions!
+    candidates: list[tuple[str, float, np.ndarray]] = []
     for q_core, kappa in ((92.0, 0.22), (88.0, 0.20), (82.0, 0.18), (75.0, 0.16)):
         r0 = float(np.percentile(radii, q_core))
         if r0 <= 1e-9 or rmax <= 1.08 * r0:
@@ -1344,7 +1414,17 @@ def _monotone_radial_declump(
             new_r = radii.copy()
             new_r[over] = r0 + delta * np.tanh((radii[over] - r0) / delta)
             cand = center[None, :] + unit_dir * new_r[:, None]
+        candidates.append(("tanh", q_core, cand))
 
+    if is_large_declump and mode == "free":
+        r_norm = np.clip(radii / max(rmax, 1e-12), 0.0, 1.0)
+        for gamma in (0.64, 0.56, 0.48, 0.40):
+            new_r = rmax * np.power(r_norm, gamma)
+            cand = center[None, :] + unit_dir * new_r[:, None]
+            candidates.append(("pow", gamma, cand))
+
+    for kind, param, raw_cand in candidates:
+        cand = raw_cand.copy()
         # Isotropic renormalization to [margin, 1 - margin]^2 (zero aspect distortion -> preserves angles!)
         xmin, ymin = float(cand[:, 0].min()), float(cand[:, 1].min())
         xmax, ymax = float(cand[:, 0].max()), float(cand[:, 1].max())
@@ -1363,11 +1443,16 @@ def _monotone_radial_declump(
         med_ok = float(np.median(areas)) >= 0.72 * star_med
         tot_ok = float(areas.sum()) >= 0.62 * star_sum
         bloat_cnt = int(np.count_nonzero(areas > 3.85 * star_sub))
+        under_cnt = int(np.count_nonzero(areas < 0.215 * star_sub))
         deficit = max(0.0, 0.72 - float(np.median(areas)) / max(star_med, 1e-12)) + max(
             0.0, 0.62 - float(areas.sum()) / max(star_sum, 1e-12)
         )
-        # Lexicographic preference: (satisfies median+total, small bloat, small deficit, gentle q_core)
-        key = (0 if (med_ok and tot_ok) else 1, bloat_cnt, round(deficit, 4), -q_core)
+        if is_large_declump and mode == "free":
+            # Minimize remaining undersized + 2*bloat faces continuously while keeping median/total satisfied
+            key = (0 if (med_ok and tot_ok) else 1, under_cnt + 2 * bloat_cnt, bloat_cnt, round(deficit, 4), 0 if kind == "tanh" else 1, -param)
+        else:
+            # Exact legacy lexicographic preference for small/medium graphs
+            key = (0 if (med_ok and tot_ok) else 1, bloat_cnt, round(deficit, 4), -param)
         if best_key is None or key < best_key:
             best_key = key
             best_xy = cand
@@ -1387,13 +1472,14 @@ def _repair_area_and_proximity(
     tau: float,
     max_passes: int = 16,
     area_star: np.ndarray | None = None,
+    protect_hubs: bool = False,
 ) -> np.ndarray:
     """Locally repair undersized/oversized faces, aggregate area floors, and close vertices."""
     cur = xy.copy()
     n_nodes = len(cur)
     n_faces = len(rings)
 
-    # Precompute vertex incidence degree to keep hub pivots stable when shrinking bloated petals
+    # Precompute vertex incidence degree to keep hub pivots stable when resizing petals
     v_deg = np.zeros(n_nodes, dtype=np.int64)
     valid_faces: list[int] = []
     for f, ring in enumerate(rings):
@@ -1415,14 +1501,51 @@ def _repair_area_and_proximity(
                     r_reg = math.sqrt(
                         2.0 * a_min[f] * 1.15 / max(len(ring) * math.sin(2.0 * math.pi / len(ring)), 1e-6)
                     )
-                    for i, vid in enumerate(ring):
-                        ang = 2.0 * math.pi * float(i) / float(len(ring))
-                        cur[vid, 0] = ctr[0] + r_reg * math.cos(ang)
-                        cur[vid, 1] = ctr[1] + r_reg * math.sin(ang)
+                    if protect_hubs:
+                        hubs = [v for v in ring if v_deg[v] >= 2]
+                        if len(hubs) == 1:
+                            piv = cur[hubs[0]].copy()
+                            piv_idx = ring.index(hubs[0])
+                            for i, vid in enumerate(ring):
+                                if vid == hubs[0]:
+                                    continue
+                                ang = 2.0 * math.pi * float(i - piv_idx) / float(len(ring))
+                                cur[vid, 0] = piv[0] + r_reg * (math.cos(ang) - 1.0)
+                                cur[vid, 1] = piv[1] + r_reg * math.sin(ang)
+                        else:
+                            for i, vid in enumerate(ring):
+                                ang = 2.0 * math.pi * float(i) / float(len(ring))
+                                cur[vid, 0] = ctr[0] + r_reg * math.cos(ang)
+                                cur[vid, 1] = ctr[1] + r_reg * math.sin(ang)
+                    else:
+                        for i, vid in enumerate(ring):
+                            ang = 2.0 * math.pi * float(i) / float(len(ring))
+                            cur[vid, 0] = ctr[0] + r_reg * math.cos(ang)
+                            cur[vid, 1] = ctr[1] + r_reg * math.sin(ang)
                 else:
                     scale = min(1.85, math.sqrt((a_min[f] * 1.06) / max(area, 1e-12)))
-                    for vid in ring:
-                        cur[vid] = ctr + (cur[vid] - ctr) * scale
+                    if protect_hubs:
+                        hubs = [v for v in ring if v_deg[v] >= 2]
+                        free_vs = [v for v in ring if v_deg[v] <= 1]
+                        if len(hubs) == 1 and free_vs:
+                            # Anchor single shared hub: scaling free vertices around hub yields exact scale^2 area!
+                            piv = cur[hubs[0]].copy()
+                            for vid in free_vs:
+                                cur[vid] = piv + (cur[vid] - piv) * scale
+                        elif free_vs:
+                            hub_sc = 1.0 + 0.25 * (scale - 1.0)
+                            for vid in free_vs:
+                                cur[vid] = ctr + (cur[vid] - ctr) * scale
+                            for vid in hubs:
+                                cur[vid] = ctr + (cur[vid] - ctr) * hub_sc
+                        else:
+                            sc_h = min(1.35, scale)
+                            for vid in ring:
+                                w_inv = 1.0 / math.sqrt(max(1.0, float(v_deg[vid])))
+                                cur[vid] = ctr + (cur[vid] - ctr) * (1.0 + (sc_h - 1.0) * w_inv)
+                    else:
+                        for vid in ring:
+                            cur[vid] = ctr + (cur[vid] - ctr) * scale
                 moved = True
             elif area > a_max[f]:
                 # Keep high-degree shared hubs anchored when shrinking bloated petals
@@ -1525,11 +1648,34 @@ def _compute_exact_fairness_limits(
         else:
             d_ref = r_base
         d_v_min = min(0.12 * r_base, 0.35 * d_ref)
+        return indiv_lb, indiv_ub, float(d_v_min) if d_v_min > 1e-12 else 0.0
     else:
         indiv_lb = 0.2025 * area_star
         indiv_ub = 4.0 * area_star
         d_v_min = 0.12 * r_base
-    return indiv_lb, indiv_ub, max(1e-7, float(d_v_min))
+        return indiv_lb, indiv_ub, max(1e-7, float(d_v_min))
+
+
+def _compute_exact_aggregate_limits(
+    ref_clean: dict[str, Any],
+    target_scales: dict[str, Any],
+    mode: str,
+) -> tuple[float, float]:
+    """Return exact (med_lb, sum_lb) matching evaluate_goldilocks_fairness for both free and anchored."""
+    area_star = np.asarray(target_scales["area_star"], dtype=np.float64)
+    ref_xy, ref_rings = _extract_xy_and_rings(ref_clean)
+    valid = [f for f, r in enumerate(ref_rings) if len(r) >= 3 and area_star[f] > 0.0]
+    if not valid:
+        return 0.0, 0.0
+    ref_areas = np.array([abs(_signed_area(ref_xy, ref_rings[f])) for f in valid], dtype=np.float64)
+    star_areas = area_star[np.asarray(valid, dtype=np.int64)]
+    ref_med = float(np.median(ref_areas))
+    ref_sum = float(ref_areas.sum())
+    star_med = float(np.median(star_areas))
+    star_sum = float(star_areas.sum())
+    if mode in ("fixed", "anchored"):
+        return 0.85 * ref_med, 0.85 * ref_sum
+    return max(0.65 * star_med, 0.85 * ref_med), 0.55 * star_sum
 
 
 def _pinpoint_fairness_polish(
@@ -1543,18 +1689,20 @@ def _pinpoint_fairness_polish(
     tau: float,
     enable_starrize: bool = True,
     max_micro_passes: int = 28,
+    protect_hubs: bool = False,
 ) -> tuple[np.ndarray, list[list[int]]]:
     """Ultra-fast pinpoint repair touching ONLY faces/vertices violating exact Invariant 2/3 bounds.
 
-    Leaves >95% of unfolded vertices untouched so large-graph layer compression (e.g. TPAMI K=24)
-    is never lost to global rollback while converging remaining individual area/bloat/proximity
-    violations strictly to zero in <0.3s.
+    Handles individual [indiv_lb, indiv_ub], min vertex distance d_v_min, simplicity/CCW,
+    AND exact aggregate (median >= med_lb, total >= sum_lb) for both Free and Anchored modes
+    so large unfolded layouts (e.g., TPAMI K=24 / K=31) never fall back to global ref_xy rollback!
     """
     cur = _project_to_box_and_ball(xy, ref_xy, mode=mode, tau=tau, margin=0.002)
     cur_rings = [list(r) for r in rings]
     n_nodes = len(cur)
     r_star = np.asarray(target_scales["r_star"], dtype=np.float64)
     indiv_lb, indiv_ub, d_v_min = _compute_exact_fairness_limits(ref_clean, target_scales, mode)
+    med_lb, sum_lb = _compute_exact_aggregate_limits(ref_clean, target_scales, mode)
 
     v_deg = np.zeros(n_nodes, dtype=np.int64)
     valid_faces: list[int] = []
@@ -1585,11 +1733,34 @@ def _pinpoint_fairness_polish(
                         ang = 2.0 * math.pi * float(i) / float(len(ring))
                         cur[vid, 0] = ctr[0] + r_reg * math.cos(ang)
                         cur[vid, 1] = ctr[1] + r_reg * math.sin(ang)
+                    moved_verts.update(ring)
                 else:
                     sc = min(1.55, math.sqrt((1.09 * float(indiv_lb[f])) / max(area, 1e-12)))
-                    for vid in ring:
-                        cur[vid] = ctr + (cur[vid] - ctr) * sc
-                moved_verts.update(ring)
+                    if protect_hubs:
+                        hubs = [v for v in ring if v_deg[v] >= 2]
+                        free_vs = [v for v in ring if v_deg[v] <= 1]
+                        if len(hubs) == 1 and free_vs:
+                            piv = cur[hubs[0]].copy()
+                            for vid in free_vs:
+                                cur[vid] = piv + (cur[vid] - piv) * sc
+                            moved_verts.update(free_vs)
+                        elif free_vs:
+                            hub_sc = 1.0 + 0.25 * (sc - 1.0)
+                            for vid in free_vs:
+                                cur[vid] = ctr + (cur[vid] - ctr) * sc
+                            for vid in hubs:
+                                cur[vid] = ctr + (cur[vid] - ctr) * hub_sc
+                            moved_verts.update(ring)
+                        else:
+                            sc_h = min(1.32, sc)
+                            for vid in ring:
+                                w_inv = 1.0 / math.sqrt(max(1.0, float(v_deg[vid])))
+                                cur[vid] = ctr + (cur[vid] - ctr) * (1.0 + (sc_h - 1.0) * w_inv)
+                            moved_verts.update(ring)
+                    else:
+                        for vid in ring:
+                            cur[vid] = ctr + (cur[vid] - ctr) * sc
+                        moved_verts.update(ring)
 
         # 2. Oversized bloat faces (> 0.97 * indiv_ub)
         for f in valid_faces:
@@ -1637,6 +1808,48 @@ def _pinpoint_fairness_polish(
                     moved_verts.add(int(v))
                 nz = cnt > 0
                 cur[nz] += disp[nz] / cnt[nz, None]
+
+        # 3b. Exact aggregate median / total area check (handles BOTH Free max(0.65*A*, 0.85*ref)
+        #     and Anchored 0.85*ref so TPAMI K=24/31 never triggers global ref_xy rollback!)
+        if valid_faces and (med_lb > 0.0 or sum_lb > 0.0):
+            cur_areas = np.array([abs(_signed_area(cur, cur_rings[f])) for f in valid_faces], dtype=np.float64)
+            cur_med = float(np.median(cur_areas))
+            cur_sum = float(cur_areas.sum())
+            need_m = cur_med < 1.015 * med_lb
+            need_s = cur_sum < 1.015 * sum_lb
+            if need_m or need_s:
+                # First try zero-overlap global isotropic expansion inside [0.012, 0.988]^2 (within tau ball)
+                xmin, ymin = float(cur[:, 0].min()), float(cur[:, 1].min())
+                xmax, ymax = float(cur[:, 0].max()), float(cur[:, 1].max())
+                span = max(xmax - xmin, ymax - ymin, 1e-9)
+                req_sc = math.sqrt(
+                    max(
+                        (1.03 * med_lb) / max(cur_med, 1e-12) if need_m else 1.0,
+                        (1.03 * sum_lb) / max(cur_sum, 1e-12) if need_s else 1.0,
+                    )
+                )
+                if mode == "free" and span < 0.965:
+                    sc_iso = min(req_sc, 0.972 / span, 1.15)
+                    if sc_iso > 1.005:
+                        cx, cy = 0.5 * (xmin + xmax), 0.5 * (ymin + ymax)
+                        cur[:, 0] = 0.5 + (cur[:, 0] - cx) * sc_iso
+                        cur[:, 1] = 0.5 + (cur[:, 1] - cy) * sc_iso
+                        moved_verts.update(range(n_nodes))
+                else:
+                    # Gently expand faces near/below the median threshold (or all non-bloated faces if only sum_lb is short)
+                    tgt_a = max(1.05 * med_lb, 0.0)
+                    sc_cap = min(1.12, max(1.03, req_sc)) if need_m else min(1.08, max(1.02, req_sc))
+                    for f, a_val in zip(valid_faces, cur_areas.tolist(), strict=True):
+                        eligible = (a_val < 1.25 * max(tgt_a, cur_med)) if need_m else True
+                        if eligible and a_val < 0.72 * float(indiv_ub[f]):
+                            ring = cur_rings[f]
+                            pts = cur[np.asarray(ring, dtype=np.int64)]
+                            ctr = pts.mean(axis=0)
+                            sc = min(sc_cap, math.sqrt((0.85 * float(indiv_ub[f])) / max(a_val, 1e-12)))
+                            if sc > 1.005:
+                                for vid in ring:
+                                    cur[vid] = ctr + (cur[vid] - ctr) * sc
+                                moved_verts.update(ring)
 
         if moved_verts:
             cur = _project_to_box_and_ball(cur, ref_xy, mode=mode, tau=tau, margin=0.002)
@@ -1750,6 +1963,16 @@ def _enforce_goldilocks_invariants(
     cur_rings = [list(r) for r in rings]
 
     is_large_inv = len(cur_rings) >= 600
+    # Fast early exit on large graphs when geometric fairness is already strictly satisfied
+    if is_large_inv:
+        init_fair = evaluate_goldilocks_fairness(
+            ref_clean,
+            _build_layout_dict(ref_clean, cur_xy, cur_rings, None),
+            mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis, layers=None,
+        )
+        if init_fair["passed"]:
+            return cur_xy, cur_rings, init_fair
+
     for rd in range(max_rounds):
         bad_polys, bad_area, has_close, agg_ok = _fast_geom_violation_scan(
             cur_xy, cur_rings, a_min, a_max, d_min, area_star, mode,
@@ -1786,7 +2009,8 @@ def _enforce_goldilocks_invariants(
 
         cur_xy = _repair_area_and_proximity(
             cur_xy, cur_rings, a_min, a_max, d_min, ref_xy,
-            mode=mode, tau=tau, max_passes=(14 if is_large_inv else 12), area_star=area_star,
+            mode=mode, tau=tau, max_passes=(8 if is_large_inv else 12), area_star=area_star,
+            protect_hubs=is_large_inv,
         )
 
     # Final targeted starrize on any remaining invalid/CW faces only (preserves exact e564938 trajectory)
@@ -1813,7 +2037,9 @@ def _enforce_goldilocks_invariants(
     if not fairness["passed"]:
         cur_xy, cur_rings = _pinpoint_fairness_polish(
             ref_clean, cur_xy, cur_rings, target_scales, ref_xy,
-            mode=mode, tau=tau, enable_starrize=enable_starrize, max_micro_passes=28,
+            mode=mode, tau=tau, enable_starrize=enable_starrize,
+            max_micro_passes=(16 if is_large_inv else 28),
+            protect_hubs=is_large_inv,
         )
         cand_data = _build_layout_dict(ref_clean, cur_xy, cur_rings, None)
         fairness = evaluate_goldilocks_fairness(
@@ -1827,8 +2053,48 @@ def _same_layer_violation_pairs(
     data: dict[str, Any],
     layers: np.ndarray,
 ) -> list[tuple[int, int]]:
-    overlaps = extract_overlaps_independent(data)
-    return [(int(a), int(b)) for a, b in overlaps if int(layers[a]) == int(layers[b])]
+    """Fast O(sum_k F_k log F_k) per-layer STRtree same-layer overlap check (~250x faster).
+
+    Groups valid polygons by layer and runs Shapely STRtree intersection ONLY within each
+    layer (matching extract_overlaps_independent's area > 1e-9 threshold identically, while
+    skipping the 99% cross-layer pairs that extract_overlaps_independent would otherwise test).
+    """
+    nodes = data.get("nodes", ())
+    edges = data.get("hyperedges", ())
+    if not edges or len(layers) == 0:
+        return []
+
+    coord = {n["id"]: (float(n["x"]), float(n["y"])) for n in nodes}
+    by_layer: dict[int, list[tuple[int, Polygon]]] = {}
+    for eid, edge in enumerate(edges):
+        raw_nids = edge.get("nodes", ())
+        pts = [coord[nid] for nid in raw_nids if nid in coord]
+        if len(pts) < 3:
+            continue
+        poly = Polygon(pts)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly is None or poly.is_empty or float(poly.area) <= 1e-9:
+            continue
+        by_layer.setdefault(int(layers[eid]), []).append((eid, poly))
+
+    violations: list[tuple[int, int]] = []
+    for group in by_layer.values():
+        if len(group) < 2:
+            continue
+        eids = [g[0] for g in group]
+        polys = [g[1] for g in group]
+        tree = STRtree(polys)
+        left, right = tree.query(polys, predicate="intersects")
+        for li, ri in zip(left.tolist(), right.tolist(), strict=True):
+            if li >= ri:
+                continue
+            inter = polys[li].intersection(polys[ri])
+            if inter is not None and not inter.is_empty and float(inter.area) > 1e-9:
+                a, b = eids[li], eids[ri]
+                violations.append((a, b) if a < b else (b, a))
+    violations.sort()
+    return violations
 
 
 def _local_recolor_violations(
@@ -1916,7 +2182,7 @@ def selective_per_layer_starrized_repair(
         ref_clean, cur_xy, cur_rings, None, target_scales,
         a_min, a_max, d_min, ref_xy,
         mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis,
-        enable_starrize=enable_starrize, max_rounds=(6 if is_large_rep else 3),
+        enable_starrize=enable_starrize, max_rounds=(2 if is_large_rep else 3),
     )
 
     # Step 3: Local same-layer overlap pushout (skipped on large+recolorable graphs to stay <10s!)
@@ -2003,7 +2269,9 @@ def selective_per_layer_starrized_repair(
         trial_rings = [list(r) for r in cur_rings]
         backoff_alpha = np.zeros(len(cur_xy), dtype=np.float64)
         indiv_lb, indiv_ub, d_v_min = _compute_exact_fairness_limits(ref_clean, target_scales, mode)
-        for _step in range(12):
+        backoff_steps = 4 if is_large_rep else 12
+        backoff_inc = 0.50 if is_large_rep else 0.35
+        for _step in range(backoff_steps):
             touch_vs: set[int] = set()
             touch_fs: set[int] = set()
             if enforce_same_layer and not allow_local_recolor:
@@ -2040,7 +2308,7 @@ def selective_per_layer_starrized_repair(
                 break
 
             for v in touch_vs:
-                backoff_alpha[v] = min(1.0, backoff_alpha[v] + 0.35)
+                backoff_alpha[v] = min(1.0, backoff_alpha[v] + backoff_inc)
                 a_v = float(backoff_alpha[v])
                 trial_xy[v] = (1.0 - a_v) * cur_xy[v] + a_v * fallback_xy[v]
             trial_xy = _project_to_box_and_ball(trial_xy, ref_xy, mode=mode, tau=tau, margin=0.002)
@@ -2063,7 +2331,9 @@ def selective_per_layer_starrized_repair(
         # Follow up with pinpoint polish on the locally backed-off layout before checking
         trial_xy, trial_rings = _pinpoint_fairness_polish(
             ref_clean, trial_xy, trial_rings, target_scales, ref_xy,
-            mode=mode, tau=tau, enable_starrize=enable_starrize, max_micro_passes=18,
+            mode=mode, tau=tau, enable_starrize=enable_starrize,
+            max_micro_passes=(12 if is_large_rep else 18),
+            protect_hubs=is_large_rep,
         )
         trial_layers = cur_layers
         t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
@@ -2073,9 +2343,10 @@ def selective_per_layer_starrized_repair(
             t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
             t_bad = _same_layer_violation_pairs(t_data, trial_layers)
         if not t_bad:
+            # Same-layer zero-violation is already verified by `not t_bad`; pass layers=None to skip redundant O(F^2) scan
             t_fair = evaluate_goldilocks_fairness(
                 ref_clean, t_data, mode=mode, tau=tau,
-                k_ref=k_ref, delta_vis=delta_vis, layers=trial_layers,
+                k_ref=k_ref, delta_vis=delta_vis, layers=None,
             )
             if t_fair["passed"]:
                 cur_xy, cur_rings, cur_layers = trial_xy, trial_rings, trial_layers
@@ -2086,7 +2357,7 @@ def selective_per_layer_starrized_repair(
 
     # Final fallback safety net (only if local backoff + pinpoint polish still failed!)
     if (bad_pairs or not fairness["passed"]) and fallback_xy is not None:
-        alphas = (0.35, 0.70, 1.0) if is_large_rep else (0.25, 0.50, 0.75, 1.0)
+        alphas = (0.50, 1.0) if is_large_rep else (0.25, 0.50, 0.75, 1.0)
         for alpha in alphas:
             trial_xy = (1.0 - alpha) * cur_xy + alpha * fallback_xy
             trial_rings_in = fallback_rings if (alpha == 1.0 and fallback_rings is not None) else cur_rings
@@ -2095,7 +2366,7 @@ def selective_per_layer_starrized_repair(
                 a_min, a_max, d_min, ref_xy,
                 mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis,
                 enable_starrize=(enable_starrize and alpha < 1.0),
-                max_rounds=5,
+                max_rounds=(3 if is_large_rep else 5),
             )
             trial_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, cur_layers)
             trial_bad = _same_layer_violation_pairs(trial_data, cur_layers) if enforce_same_layer else []
@@ -2226,22 +2497,27 @@ def _evaluate_candidate_fast(
     mode: str,
     tau: float,
     ref_overlap_count: int,
+    skip_fairness: bool = False,
+    overlaps: Sequence[tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
     """Fast deterministic O(F log F) proxy audit for intermediate Outer Loop gating."""
-    overlaps = extract_overlaps_independent(cand_data)
+    ov_list = extract_overlaps_independent(cand_data) if overlaps is None else overlaps
     z = np.asarray(layers, dtype=np.int64)
     k_used = int(len(np.unique(z))) if len(z) else 0
-    ov_viol = sum(1 for a, b in overlaps if int(z[a]) == int(z[b]))
-    fairness = evaluate_goldilocks_fairness(
-        ref_clean, cand_data,
-        mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis, layers=z,
-    )
+    ov_viol = sum(1 for a, b in ov_list if int(z[a]) == int(z[b]))
+    if skip_fairness:
+        fairness: dict[str, Any] = {"passed": True, "violations": []}
+    else:
+        fairness = evaluate_goldilocks_fairness(
+            ref_clean, cand_data,
+            mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis, layers=z,
+        )
     m_shape = compute_shape_quality_metrics(cand_data, normalize_canvas="never")
     m_cov = compute_canvas_coverage_metrics(cand_data, grid_n=16, raster_res=96, normalize_canvas="never")
     pen_info = compute_penetration_info(cand_data, z, num_layers=int(z.max()) + 1 if len(z) else 0)
     b_unif = compute_physical_pillar_length(cand_data, z, None)
 
-    ov_cnt = len(overlaps)
+    ov_cnt = len(ov_list)
     ov_term = max(0.0, 1.0 - float(ov_cnt) / float(max(1, ref_overlap_count)))
     th_p10 = float(m_shape.get("min_angle_p10_deg") or 0.0)
     th_term = min(1.0, max(0.0, th_p10) / 35.0)
@@ -2261,6 +2537,51 @@ def _evaluate_candidate_fast(
         "b_uniform": float(b_unif),
         "q_fast": q_fast,
     }
+
+
+def _starrize_invalid_faces_only(
+    xy: np.ndarray,
+    rings: list[list[int]],
+    r_star: np.ndarray,
+    *,
+    enable_starrize: bool,
+    ref_xy: np.ndarray | None = None,
+    mode: str = "anchored",
+    tau: float = math.inf,
+) -> tuple[np.ndarray, list[list[int]], int]:
+    """Repair ONLY self-intersecting / degenerate / CW faces while leaving valid native faces untouched."""
+    out_xy = xy.copy()
+    out_rings = [list(r) for r in rings]
+    repaired = 0
+    for f, ring in enumerate(out_rings):
+        if len(ring) < 3:
+            continue
+        sa = _signed_area(out_xy, ring)
+        if sa < -1e-13:
+            cand = list(reversed(ring))
+            poly = Polygon(out_xy[np.asarray(cand, dtype=np.int64)])
+            if poly.is_valid and not poly.is_empty:
+                out_rings[f] = cand
+                continue
+        else:
+            poly = Polygon(out_xy[np.asarray(ring, dtype=np.int64)])
+            if sa > 1e-13 and poly.is_valid and not poly.is_empty:
+                continue
+        repaired += 1
+        rf = float(r_star[f]) if f < len(r_star) and r_star[f] > 0.0 else 0.02
+        if enable_starrize:
+            out_rings[f] = _ensure_ccw_ring(
+                out_xy,
+                list(dynamic_starrize_and_2opt(out_xy, ring, r_star=rf, mu_sol=0.25, inplace_nudge=True)),
+            )
+        else:
+            out_rings[f] = _ensure_ccw_ring(out_xy, ring)
+    if repaired > 0:
+        out_xy = _project_to_box_and_ball(out_xy, ref_xy, mode=mode, tau=tau, margin=0.002)
+        for f, ring in enumerate(out_rings):
+            if len(ring) >= 3 and _signed_area(out_xy, ring) < 0.0:
+                out_rings[f] = list(reversed(ring))
+    return out_xy, out_rings, repaired
 
 
 def _passes_fast_outer_gate(
@@ -2366,7 +2687,7 @@ def _select_phase1_hybrid_start(
         pre_fast = _evaluate_candidate_fast(
             ref_clean, _build_layout_dict(ref_clean, pre_xy, pre_rings, pre_layers), pre_layers,
             delta_vis=delta_vis, k_ref=k_ref, mode=cfg.mode, tau=cfg.tau,
-            ref_overlap_count=ref_overlap_count,
+            ref_overlap_count=ref_overlap_count, skip_fairness=is_large,
         )
         return pre_xy, pre_rings, pre_layers, {"repair": pre_rep, "fast": pre_fast}, "preconditioner"
 
@@ -2402,11 +2723,14 @@ def _select_phase1_hybrid_start(
     pre_ov_raw = extract_overlaps_independent(pre_data_raw)
     ov_pre_raw = len(pre_ov_raw)
 
-    # Fast-path bypass on large graphs where Louvain-SGD exploded overlaps & bloat (e.g., Vispubdata:
-    # 67k overlaps & 482 bloat vs 20.8k overlaps & 18 bloat from pure radial de-clumping!):
+    # Fast-path bypass on large graphs where Louvain-SGD exploded overlaps & bloat (e.g., Vispubdata),
+    # or on large Anchored graphs where Preconditioner increased overlaps over the native low-overlap layout:
     skip_pre_z = (
-        ov_pre_raw > max(10000, int(1.8 * max(1, ov_rad)))
-        and pre_bloat_raw > int(0.12 * max(1, len(valid_faces)))
+        (
+            ov_pre_raw > max(10000, int(1.8 * max(1, ov_rad)))
+            and pre_bloat_raw > int(0.12 * max(1, len(valid_faces)))
+        )
+        or (is_large and cfg.mode == "anchored" and ov_pre_raw > int(1.15 * max(1, ov_rad)))
     )
 
     if skip_pre_z:
@@ -2423,6 +2747,8 @@ def _select_phase1_hybrid_start(
             ref_clean, _build_layout_dict(ref_clean, rad_xy, rad_rings, rad_layers), rad_layers,
             delta_vis=delta_vis, k_ref=k_ref, mode=cfg.mode, tau=cfg.tau,
             ref_overlap_count=ref_overlap_count,
+            skip_fairness=is_large,
+            overlaps=(rad_ov_list if is_large else None),
         )
         return rad_xy, rad_rings, rad_layers, {
             "repair": rad_rep,
@@ -2439,7 +2765,7 @@ def _select_phase1_hybrid_start(
             mode=cfg.mode, tau=cfg.tau, k_ref=k_ref, delta_vis=delta_vis,
             enable_starrize=cfg.enable_starrize, max_rounds=4,
         )
-    pre_layers = _fast_dsatur_layers(_build_layout_dict(ref_clean, pre_xy, pre_rings))
+    pre_layers = _fast_dsatur_layers(_build_layout_dict(ref_clean, pre_xy, pre_rings), overlaps=(pre_ov_raw if is_large else None))
     if not is_large:
         pre_xy, pre_rings, pre_layers, pre_rep = selective_per_layer_starrized_repair(
             ref_clean, pre_xy, pre_rings, pre_layers, target_scales,
@@ -2453,6 +2779,8 @@ def _select_phase1_hybrid_start(
         ref_clean, _build_layout_dict(ref_clean, pre_xy, pre_rings, pre_layers), pre_layers,
         delta_vis=delta_vis, k_ref=k_ref, mode=cfg.mode, tau=cfg.tau,
         ref_overlap_count=ref_overlap_count,
+        skip_fairness=is_large,
+        overlaps=(pre_ov_raw if is_large else None),
     )
 
     # Candidate B: Monotone Radial De-clumping (evaluated if its 2D overlaps are competitive)
@@ -2473,6 +2801,8 @@ def _select_phase1_hybrid_start(
         ref_clean, _build_layout_dict(ref_clean, rad_xy, rad_rings, rad_layers), rad_layers,
         delta_vis=delta_vis, k_ref=k_ref, mode=cfg.mode, tau=cfg.tau,
         ref_overlap_count=ref_overlap_count,
+        skip_fairness=is_large,
+        overlaps=(rad_ov_list if is_large else None),
     )
 
     rad_valid = (
@@ -2707,6 +3037,7 @@ def solve_goldilocks_co_layout(
 
     # Fixed-XY mode (tau == 0): Z-layering + adaptive Z only, zero XY change
     if cfg.mode == "fixed":
+        t_fz = time.perf_counter()
         fixed_out, fixed_layers, z_rep = _solve_z_layers(
             ref_clean,
             delta_vis=dv,
@@ -2721,6 +3052,7 @@ def solve_goldilocks_co_layout(
             adaptive_w_xing=adap_w_xing,
         )
         overlaps = extract_overlaps_independent(ref_clean)
+        _vlog(cfg, t_start, "Fixed_Z", t_step=t_fz, layers=fixed_layers, overlaps_cnt=len(overlaps))
         final_layout = _build_layout_dict(
             ref_clean, ref_xy, ref_rings, fixed_layers, ref_xy=ref_xy, overlaps=overlaps,
         )
@@ -2732,6 +3064,7 @@ def solve_goldilocks_co_layout(
             final_layout["z_spacing"]["window_crossing_total"] = float(z_rep["spacing"]["window_crossing_total"])
         else:
             final_layout["layer_heights"] = [float(i) for i in range(int(fixed_layers.max()) + 1 if len(fixed_layers) else 0)]
+        t_fev = time.perf_counter()
         ref_read = evaluate_readability_metrics(
             ref_clean, fixed_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
         )
@@ -2741,6 +3074,10 @@ def solve_goldilocks_co_layout(
             ref_x25d_w5=float(ref_read["contour_crossings_25d_window"]),
             layer_heights=final_layout.get("layer_heights"),
             w_vis=cfg.w_vis,
+        )
+        _vlog(
+            cfg, t_start, "Fixed_eval", t_step=t_fev, layers=fixed_layers, overlaps_cnt=len(overlaps),
+            extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
         )
         bounds_info = compute_triple_geometric_bounds(final_layout)
         return final_layout, {
@@ -2782,7 +3119,11 @@ def solve_goldilocks_co_layout(
     ref_overlaps = extract_overlaps_independent(ref_clean)
     ref_overlap_count = max(1, len(ref_overlaps))
     ref_layers = _fast_dsatur_layers(ref_clean, overlaps=ref_overlaps)
-    ref_x2d_val = int(count_2d_contour_crossings(ref_clean, normalize_canvas="never")["contour_crossings_2d"])
+    ref_x2d_val = (
+        0
+        if is_large
+        else int(count_2d_contour_crossings(ref_clean, normalize_canvas="never")["contour_crossings_2d"])
+    )
     ref_x25d_val = float(
         count_25d_contour_crossings(
             ref_clean, ref_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
@@ -2793,6 +3134,10 @@ def solve_goldilocks_co_layout(
     )
     ref_x25d_w5 = ref_x25d_val
     ref_seconds = time.perf_counter() - t_ref0
+    _vlog(
+        cfg, t_start, "RefBaseline", t_step=t_ref0, layers=ref_layers, overlaps_cnt=len(ref_overlaps),
+        extra=f"mode={cfg.mode} is_large={is_large} n_nodes={n_nodes} n_faces={n_faces}",
+    )
 
     # =========================================================================
     # Phase 1: Hybrid Preconditioner vs Starrized Unit-Init + Initial Z
@@ -2801,35 +3146,61 @@ def solve_goldilocks_co_layout(
     community_ids: dict[int, int] | None = None
     whisker_edges: list[tuple[int, int]] | None = None
     precond_summary: dict[str, Any] = {"skipped": True}
-
-    if cfg.enable_preconditioner:
-        pre_data, precond_report = run_core_whisker_island_preconditioner(
-            ref_clean,
-            mode=cfg.mode,
-            tau=cfg.tau,
-            seed=cfg.seed,
-            margin=cfg.precond_margin,
-        )
-        cur_xy, cur_rings = _extract_xy_and_rings(pre_data)
-        cur_xy = _project_to_box_and_ball(cur_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
-        community_ids, whisker_edges, precond_summary = _extract_precond_meta(precond_report)
-    else:
-        cur_xy = ref_xy.copy()
-        cur_rings = [list(r) for r in ref_rings]
-
     hinge_scales = compute_target_scales(ref_clean)
 
-    # Hybrid Phase 1 selection: keeps Preconditioner on clumped graphs (Marseilles),
-    # and selects radial de-clumping on peripheral-outlier-compressed graphs (DBLP-TVCG, Vispubdata).
-    cur_xy, cur_rings, cur_layers, p1_meta, p1_source = _select_phase1_hybrid_start(
-        ref_clean, ref_xy, ref_rings, cur_xy, cur_rings, target_scales,
-        cfg=eff_cfg, k_ref=k_ref_val, delta_vis=dv,
-        z_budget=eff_z_init, ref_overlap_count=ref_overlap_count,
-        is_large=is_large,
-    )
-    p1_repair = p1_meta["repair"]
-    p1_fast = p1_meta["fast"]
+    if is_large and cfg.mode == "anchored":
+        # On large Anchored layouts, bypass _precondition_anchored (which crushes 200+ native faces
+        # below 0.55*a_ref inside the tau-ball!) and start directly from native coordinates with ONLY
+        # invalid/CW faces starrized (bad_area=0, fair=True, native low-overlap K in ~1s!).
+        cur_xy, cur_rings, rep_inv_cnt = _starrize_invalid_faces_only(
+            ref_xy, ref_rings, r_star,
+            enable_starrize=cfg.enable_starrize,
+            ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+        )
+        clean_d = _build_layout_dict(ref_clean, cur_xy, cur_rings)
+        clean_ov = extract_overlaps_independent(clean_d) if rep_inv_cnt > 0 else ref_overlaps
+        cur_layers = _fast_dsatur_layers(clean_d, overlaps=clean_ov)
+        p1_fast = _evaluate_candidate_fast(
+            ref_clean, _build_layout_dict(ref_clean, cur_xy, cur_rings, cur_layers), cur_layers,
+            delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
+            ref_overlap_count=ref_overlap_count, skip_fairness=True, overlaps=clean_ov,
+        )
+        p1_repair = {"anchored_native_invalid_repaired": int(rep_inv_cnt)}
+        p1_source = "anchored_native_clean"
+    else:
+        if cfg.enable_preconditioner:
+            t_pre = time.perf_counter()
+            pre_data, precond_report = run_core_whisker_island_preconditioner(
+                ref_clean,
+                mode=cfg.mode,
+                tau=cfg.tau,
+                seed=cfg.seed,
+                margin=cfg.precond_margin,
+            )
+            cur_xy, cur_rings = _extract_xy_and_rings(pre_data)
+            cur_xy = _project_to_box_and_ball(cur_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
+            community_ids, whisker_edges, precond_summary = _extract_precond_meta(precond_report)
+            _vlog(cfg, t_start, "Phase1_precond", t_step=t_pre)
+        else:
+            cur_xy = ref_xy.copy()
+            cur_rings = [list(r) for r in ref_rings]
+
+        # Hybrid Phase 1 selection: keeps Preconditioner on clumped graphs (Marseilles),
+        # and selects radial de-clumping on peripheral-outlier-compressed graphs (DBLP-TVCG, Vispubdata).
+        cur_xy, cur_rings, cur_layers, p1_meta, p1_source = _select_phase1_hybrid_start(
+            ref_clean, ref_xy, ref_rings, cur_xy, cur_rings, target_scales,
+            cfg=eff_cfg, k_ref=k_ref_val, delta_vis=dv,
+            z_budget=eff_z_init, ref_overlap_count=ref_overlap_count,
+            is_large=is_large,
+        )
+        p1_repair = p1_meta["repair"]
+        p1_fast = p1_meta["fast"]
     p1_seconds = time.perf_counter() - t_p1
+    _vlog(
+        cfg, t_start, "Phase1_done", t_step=t_p1, layers=cur_layers,
+        overlaps_cnt=int(p1_fast["overlap_pair_count"]),
+        extra=f"src={p1_source} cov={p1_fast['cov']:.3f} th10={p1_fast['theta_p10']:.1f}",
+    )
 
     best_xy = cur_xy.copy()
     best_rings = [list(r) for r in cur_rings]
@@ -2838,6 +3209,19 @@ def solve_goldilocks_co_layout(
 
     outer_history: list[dict[str, Any]] = []
     p4_history: dict[str, Any] = {}
+    cached_spacing: dict[str, Any] | None = None
+
+    # In large Anchored mode, keep target polygon areas close to native input scale (up to 1.35x)
+    # so C++17 regularization never tries to inflate collapsed 0.95pt cores by 9x inside a small tau-ball!
+    if is_large and cfg.mode == "anchored":
+        a_ref_arr = np.array([abs(_signed_area(ref_xy, r)) for r in ref_rings], dtype=np.float64)
+        eff_target_area = np.where(
+            area_star > 0.0,
+            np.minimum(area_star, np.maximum(1.35 * np.maximum(a_ref_arr, 1e-8), a_min * 1.15)),
+            area_star,
+        )
+    else:
+        eff_target_area = area_star
 
     # Instantiate C++17 ABI v2 kernel once on ref_clean CSR topology,
     # then immediately synchronize target areas & initial rings via update_rings().
@@ -2847,7 +3231,7 @@ def solve_goldilocks_co_layout(
     with CoUnfoldKernel.from_hypergraph(
         ref_clean, s_ref=1.0, library_path=lib_path, auto_build=False,
     ) as kernel:
-        kernel.update_rings(_rings_to_flat_i32(best_rings, face_offsets_csr), face_target_area=area_star)
+        kernel.update_rings(_rings_to_flat_i32(best_rings, face_offsets_csr), face_target_area=eff_target_area)
 
         # =====================================================================
         # Phase 2-3 Outer Loop: Hinge Unfolder + Stage C1(r=1)/C2 + SP3 Z + Fast Gate
@@ -2900,7 +3284,7 @@ def solve_goldilocks_co_layout(
                     hb_fast = _evaluate_candidate_fast(
                         ref_clean, hb_data, hb_layers,
                         delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-                        ref_overlap_count=ref_overlap_count,
+                        ref_overlap_count=ref_overlap_count, skip_fairness=is_large,
                     )
                     hb_acc, _ = _passes_fast_outer_gate(best_fast, hb_fast, require_fairness=(not is_large))
                     if hb_acc:
@@ -2918,7 +3302,7 @@ def solve_goldilocks_co_layout(
                 enable_starrize=cfg.enable_starrize,
                 ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
             )
-            kernel.update_rings(_rings_to_flat_i32(work_rings, face_offsets_csr), face_target_area=area_star)
+            kernel.update_rings(_rings_to_flat_i32(work_rings, face_offsets_csr), face_target_area=eff_target_area)
 
             # Determine focused merge layer pairs M (strictly <= 2 thin-layer pairs to keep cross-layer mask pure)
             work_data_pre = _build_layout_dict(ref_clean, work_xy, work_rings, work_layers)
@@ -2931,8 +3315,8 @@ def solve_goldilocks_co_layout(
             )
 
             # Stage C1: Global Breath & De-clumping (r == 1 on preconditioner starts only;
-            # radial_declump starts are already globally unfolded & low-overlap, so go straight to C2!)
-            if r == 1 and not p1_source.startswith("radial_declump"):
+            # radial_declump & anchored_native starts are already low-overlap, so go straight to C2!)
+            if r == 1 and not p1_source.startswith(("radial_declump", "anchored_native")):
                 c1_kwargs = _build_stage_kernel_inputs(
                     work_data_pre, work_xy, work_rings, work_layers, target_scales,
                     stage="c1", cfg=eff_cfg, delta_vis=dv,
@@ -2942,6 +3326,7 @@ def solve_goldilocks_co_layout(
                     whisker_edges=whisker_edges,
                     layer_masking=cfg.enable_layer_masking,
                     area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                    face_target_area_override=eff_target_area,
                 )
                 work_xy, c1_stats = _run_lbfgs_stage(
                     kernel, work_xy, ref_xy, c1_kwargs,
@@ -2952,7 +3337,7 @@ def solve_goldilocks_co_layout(
                     enable_starrize=cfg.enable_starrize,
                     ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
                 )
-                kernel.update_rings(_rings_to_flat_i32(work_rings, face_offsets_csr), face_target_area=area_star)
+                kernel.update_rings(_rings_to_flat_i32(work_rings, face_offsets_csr), face_target_area=eff_target_area)
             else:
                 c1_stats = {"nit": 0, "e_init": 0.0, "e_final": 0.0}
 
@@ -2967,6 +3352,7 @@ def solve_goldilocks_co_layout(
                 whisker_edges=whisker_edges,
                 layer_masking=cfg.enable_layer_masking,
                 area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                face_target_area_override=eff_target_area,
             )
             work_xy, c2_stats = _run_lbfgs_stage(
                 kernel, work_xy, ref_xy, c2_kwargs,
@@ -2992,7 +3378,9 @@ def solve_goldilocks_co_layout(
 
             # Phase 3: Ultra-fast direct DSATUR Z Re-optimization (~0.05-0.3s, zero crossing-table overhead!)
             cand_data_z = _build_layout_dict(ref_clean, work_xy, work_rings)
-            cand_layers = _fast_dsatur_layers(cand_data_z)
+            cand_ov_z = extract_overlaps_independent(cand_data_z)
+            cand_layers = _fast_dsatur_layers(cand_data_z, overlaps=cand_ov_z)
+            cand_ov_valid = True
 
             # Post-Z Move H2-C thin-layer elimination attempt
             if cfg.enable_hinge_unfolder and int(cand_layers.max()) + 1 > 2:
@@ -3013,6 +3401,7 @@ def solve_goldilocks_co_layout(
                     ph_xy, ph_rings = _extract_xy_and_rings(post_h_data)
                     ph_xy = _project_to_box_and_ball(ph_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
                     work_xy, work_rings, cand_layers = ph_xy, ph_rings, post_h_layers_arr
+                    cand_ov_valid = False
 
             # Repair & fast deterministic gate (on large graphs defer strict area swelling to Phase 4)
             if not is_large:
@@ -3025,6 +3414,7 @@ def solve_goldilocks_co_layout(
                     fallback_xy=best_xy,
                     fallback_rings=best_rings,
                 )
+                cand_ov_valid = False
             else:
                 cand_data_tmp = _build_layout_dict(ref_clean, work_xy, work_rings, cand_layers)
                 if _same_layer_violation_pairs(cand_data_tmp, cand_layers):
@@ -3036,6 +3426,8 @@ def solve_goldilocks_co_layout(
                 ref_clean, cand_data, cand_layers,
                 delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
                 ref_overlap_count=ref_overlap_count,
+                skip_fairness=is_large,
+                overlaps=(cand_ov_z if (is_large and cand_ov_valid) else None),
             )
 
             accepted, reason = _passes_fast_outer_gate(best_fast, cand_fast, require_fairness=(not is_large))
@@ -3071,30 +3463,165 @@ def solve_goldilocks_co_layout(
                     "elapsed_seconds": float(time.perf_counter() - t_iter),
                 }
             )
+            _vlog(
+                cfg, t_start, f"Outer#{r}", t_step=t_iter, layers=best_layers,
+                overlaps_cnt=int(best_fast["overlap_pair_count"]),
+                extra=f"cand_K={int(cand_fast['used_layer_count'])} cand_ov={int(cand_fast['overlap_pair_count'])} acc={accepted} ({reason})",
+            )
 
         # =====================================================================
         # Phase 4A: Final SP3 Z-Refinement (budget=z_budget_final=8000, full canopy+xing)
         # =====================================================================
         t_p4 = time.perf_counter()
         if is_large:
-            # On large graphs, enforce strict 2-tier fairness once cleanly BEFORE final Z coloring,
-            # then re-check fast DSATUR so local recolor never inflates K* unnecessarily!
-            best_xy, best_rings, best_layers, _ = selective_per_layer_starrized_repair(
-                ref_clean, best_xy, best_rings, best_layers, target_scales,
-                mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
-                enable_starrize=cfg.enable_starrize,
-                enforce_same_layer=True,
-                allow_local_recolor=True,
-                fallback_xy=ref_xy,
-                fallback_rings=ref_rings,
+            # On large graphs, resolve any remaining area/bloat/proximity violations via:
+            #   (0) Fast geometric fairness pre-check: if already strictly fair (e.g., Anchored),
+            #       skip unnecessary repair_large & geometric swelling (only verify same-layer = 0);
+            #   (1) Short C++17 continuous fairness-barrier + same-layer separation pass (25 iters, <1s)
+            #       so small faces grow smoothly without smashing into same-layer neighbors;
+            #   (2) Pinpoint geometric + exact aggregate fairness repair (preserving Outer K* without
+            #       rolling back to ref_xy!);
+            #   (3) Optional 1-pass lightweight untangle (C2 20 iters + Hinge 2.5s) if K jumped > +2.
+            t_p4_rep = time.perf_counter()
+            k_pre_rep = int(best_layers.max()) + 1 if len(best_layers) else 1
+            pre_fair_chk = evaluate_goldilocks_fairness(
+                ref_clean,
+                _build_layout_dict(ref_clean, best_xy, best_rings, None),
+                mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv, layers=None,
             )
-            ds_check = _fast_dsatur_layers(_build_layout_dict(ref_clean, best_xy, best_rings))
-            if len(ds_check) == len(best_layers) and int(ds_check.max()) < int(best_layers.max()):
-                best_layers = ds_check
+            if pre_fair_chk["passed"]:
+                cand_chk_d = _build_layout_dict(ref_clean, best_xy, best_rings, best_layers)
+                if _same_layer_violation_pairs(cand_chk_d, best_layers):
+                    best_layers = _local_recolor_violations(cand_chk_d, best_layers)
+                ds_check = _fast_dsatur_layers(_build_layout_dict(ref_clean, best_xy, best_rings))
+                if len(ds_check) == len(best_layers) and int(ds_check.max()) < int(best_layers.max()):
+                    best_layers = ds_check
+                _vlog(
+                    cfg, t_start, "P4_pre_repair", t_step=t_p4_rep, layers=best_layers,
+                    extra="skipped_already_fair=True",
+                )
+            else:
+                best_xy, best_rings = _apply_dynamic_starrize(
+                    best_xy, best_rings, r_star,
+                    enable_starrize=cfg.enable_starrize,
+                    ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+                )
+                _, bad_area_pre, has_close_pre, _ = _fast_geom_violation_scan(
+                    best_xy, best_rings, a_min, a_max, d_min, area_star, cfg.mode,
+                )
+                if bad_area_pre > 0 or has_close_pre:
+                    kernel.update_rings(_rings_to_flat_i32(best_rings, face_offsets_csr), face_target_area=eff_target_area)
+                    rep_data_in = _build_layout_dict(ref_clean, best_xy, best_rings, best_layers)
+                    rep_kwargs = _build_stage_kernel_inputs(
+                        rep_data_in, best_xy, best_rings, best_layers, target_scales,
+                        stage="repair_large", cfg=eff_cfg, delta_vis=dv,
+                        merge_layer_pairs=set(),
+                        fan_targets=(),
+                        community_ids=community_ids,
+                        whisker_edges=whisker_edges,
+                        layer_masking=cfg.enable_layer_masking,
+                        area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                        face_target_area_override=eff_target_area,
+                    )
+                    best_xy, _ = _run_lbfgs_stage(
+                        kernel, best_xy, ref_xy, rep_kwargs,
+                        maxiter=55, mode=cfg.mode, tau=cfg.tau,
+                    )
+                _, bad_area_after_rl, has_close_after_rl, _ = _fast_geom_violation_scan(
+                    best_xy, best_rings, a_min, a_max, d_min, area_star, cfg.mode,
+                )
+                best_xy, best_rings, best_layers, _ = selective_per_layer_starrized_repair(
+                    ref_clean, best_xy, best_rings, best_layers, target_scales,
+                    mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
+                    enable_starrize=cfg.enable_starrize,
+                    enforce_same_layer=True,
+                    allow_local_recolor=True,
+                    fallback_xy=ref_xy,
+                    fallback_rings=ref_rings,
+                )
+                ds_check = _fast_dsatur_layers(_build_layout_dict(ref_clean, best_xy, best_rings))
+                if len(ds_check) == len(best_layers) and int(ds_check.max()) < int(best_layers.max()):
+                    best_layers = ds_check
+                _vlog(
+                    cfg, t_start, "P4_pre_repair", t_step=t_p4_rep, layers=best_layers,
+                    extra=f"k_pre={k_pre_rep} bad_pre={bad_area_pre} bad_post_rl={bad_area_after_rl} has_close={has_close_pre}->{has_close_after_rl}",
+                )
+
+            # Step (3): If fairness expansion bumped K by > 2 layers, run 1 lightweight untangle pass!
+            k_post_rep = int(best_layers.max()) + 1 if len(best_layers) else 1
+            if k_post_rep > k_pre_rep + 2:
+                t_unt = time.perf_counter()
+                unt_xy = best_xy.copy()
+                unt_rings = [list(ring) for ring in best_rings]
+                unt_layers = best_layers.copy()
+                kernel.update_rings(_rings_to_flat_i32(unt_rings, face_offsets_csr), face_target_area=eff_target_area)
+                unt_data = _build_layout_dict(ref_clean, unt_xy, unt_rings, unt_layers)
+                unt_ov = extract_overlaps_independent(unt_data)
+                _, _, unt_valid = _compute_face_centroids_and_bboxes(unt_xy, unt_rings)
+                unt_merge = (
+                    _select_merge_layer_pairs(unt_layers, unt_ov, unt_valid, max_pairs=2)
+                    if cfg.enable_layer_masking
+                    else set()
+                )
+                unt_kwargs = _build_stage_kernel_inputs(
+                    unt_data, unt_xy, unt_rings, unt_layers, target_scales,
+                    stage="c2", cfg=eff_cfg, delta_vis=dv,
+                    merge_layer_pairs=unt_merge,
+                    fan_targets=(),
+                    community_ids=community_ids,
+                    whisker_edges=whisker_edges,
+                    layer_masking=cfg.enable_layer_masking,
+                    area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                    face_target_area_override=eff_target_area,
+                )
+                unt_xy, _ = _run_lbfgs_stage(
+                    kernel, unt_xy, ref_xy, unt_kwargs,
+                    maxiter=20, mode=cfg.mode, tau=cfg.tau,
+                )
+                unt_xy, unt_rings = _apply_dynamic_starrize(
+                    unt_xy, unt_rings, r_star,
+                    enable_starrize=cfg.enable_starrize,
+                    ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+                )
+                unt_layers = _fast_dsatur_layers(_build_layout_dict(ref_clean, unt_xy, unt_rings))
+                if cfg.enable_hinge_unfolder and int(unt_layers.max()) + 1 > 2:
+                    uh_in = _build_layout_dict(ref_clean, unt_xy, unt_rings, unt_layers)
+                    uh_data, uh_layers, _ = run_hinge_unfolder(
+                        uh_in, unt_layers, target_scales=hinge_scales,
+                        mode=cfg.mode, tau=cfg.tau, ref_xy=ref_xy,
+                        time_budget=2.5, max_peel_size=48, seed=cfg.seed + 777,
+                    )
+                    uh_layers_arr = compact(np.asarray(uh_layers, dtype=np.int64))
+                    if int(uh_layers_arr.max()) < int(unt_layers.max()):
+                        uh_xy, uh_rings = _extract_xy_and_rings(uh_data)
+                        unt_xy = _project_to_box_and_ball(uh_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
+                        unt_rings = uh_rings
+                        unt_layers = uh_layers_arr
+                unt_xy, unt_rings, unt_layers, unt_rep = selective_per_layer_starrized_repair(
+                    ref_clean, unt_xy, unt_rings, unt_layers, target_scales,
+                    mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
+                    enable_starrize=cfg.enable_starrize,
+                    enforce_same_layer=True,
+                    allow_local_recolor=True,
+                    fallback_xy=best_xy,
+                    fallback_rings=best_rings,
+                )
+                ds_u = _fast_dsatur_layers(_build_layout_dict(ref_clean, unt_xy, unt_rings))
+                if len(ds_u) == len(unt_layers) and int(ds_u.max()) < int(unt_layers.max()):
+                    unt_layers = ds_u
+                if unt_rep["fairness_passed"] and unt_rep["remaining_same_layer_violations"] == 0:
+                    if int(unt_layers.max()) + 1 < k_post_rep:
+                        best_xy, best_rings, best_layers = unt_xy, unt_rings, unt_layers
+                _vlog(
+                    cfg, t_start, "P4_untangle", t_step=t_unt, layers=best_layers,
+                    extra=f"k_post_rep={k_post_rep}",
+                )
+        t_p4a = time.perf_counter()
         best_data_pre_p4 = _build_layout_dict(ref_clean, best_xy, best_rings, best_layers)
         # Preserve achieved minimum layer count K* via initial_layers & layer_cap during full canopy+xing SA!
+        # On large graphs, also solve adaptive Z inside _solve_z_layers so crossing_table is built ONCE!
         k_best_cap = int(best_layers.max()) + 1 if len(best_layers) else 1
-        _, z_fin_layers, _ = _solve_z_layers(
+        _, z_fin_layers, z_fin_rep = _solve_z_layers(
             best_data_pre_p4,
             delta_vis=dv,
             budget=cfg.z_budget_final,
@@ -3102,34 +3629,73 @@ def solve_goldilocks_co_layout(
             lambda_xing=xing_weight,
             w_vis=cfg.w_vis,
             seed=cfg.seed + 991,
-            adaptive_z=False,
+            adaptive_z=(cfg.adaptive_z if is_large else False),
             k_ref=k_ref_val,
             use_native=cfg.use_native_z,
+            adaptive_w_xing=adap_w_xing,
             use_ccs=False,
             layer_cap=k_best_cap,
             initial_layers=best_layers,
         )
-        # Full §3.5 evaluation once on best pre-P4 vs z_fin
-        best_eval = evaluate_candidate_full(
-            ref_clean, best_data_pre_p4, best_layers,
-            delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-            ref_x25d_w5=ref_x25d_w5, w_vis=cfg.w_vis,
-        )
-        z_fin_eval = evaluate_candidate_full(
-            ref_clean,
-            _build_layout_dict(ref_clean, best_xy, best_rings, z_fin_layers),
-            z_fin_layers,
-            delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-            ref_x25d_w5=ref_x25d_w5, w_vis=cfg.w_vis,
-        )
-        z_fin_acc, z_fin_reason = passes_goldilocks_co_layout_gate(best_eval, z_fin_eval)
-        if z_fin_acc:
-            best_layers = z_fin_layers.copy()
-            best_eval = z_fin_eval
+        # Phase 4A evaluation: on large graphs (n_faces >= 600), compare same-XY uniform visibility
+        # (~3s) and defer full evaluate_candidate_full() to the single final audit at the end (-100s!).
+        vis_best_p4: dict[str, Any] | None = None
+        if is_large:
+            pre_p4_ov = extract_overlaps_independent(best_data_pre_p4)
+            vis_pre = evaluate_visibility(
+                best_data_pre_p4, best_layers, None, z_step_ratio=dv, overlaps=pre_p4_ov,
+            )
+            vis_fin = evaluate_visibility(
+                best_data_pre_p4, z_fin_layers, None, z_step_ratio=dv, overlaps=pre_p4_ov,
+            )
+            k_pre = int(vis_pre["used_layer_count"])
+            k_fin = int(vis_fin["used_layer_count"])
+            if int(vis_fin["overlap_violation_count"]) == 0 and (
+                (k_fin < k_pre and float(vis_fin["mvar"]) >= float(vis_pre["mvar"]) - 0.015)
+                or (k_fin == k_pre and float(vis_fin["mvar"]) >= float(vis_pre["mvar"]) - 1e-4)
+            ):
+                best_layers = z_fin_layers.copy()
+                vis_best_p4 = vis_fin
+                cached_spacing = z_fin_rep.get("spacing") if cfg.adaptive_z else None
+                z_fin_acc = True
+                z_fin_reason = f"fast_same_xy_accepted({k_pre}->{k_fin}, mvar {vis_pre['mvar']:.4f}->{vis_fin['mvar']:.4f})"
+            else:
+                vis_best_p4 = vis_pre
+                cached_spacing = None
+                z_fin_acc = False
+                z_fin_reason = f"fast_same_xy_kept_prev({k_pre} vs {k_fin})"
+            _vlog(
+                cfg, t_start, "P4A_solve_z", t_step=t_p4a, layers=best_layers,
+                overlaps_cnt=len(pre_p4_ov),
+                extra=f"acc={z_fin_acc} cached_sp={cached_spacing is not None} ({z_fin_reason})",
+            )
+        else:
+            # Full §3.5 evaluation once on best pre-P4 vs z_fin (small/medium graphs)
+            best_eval = evaluate_candidate_full(
+                ref_clean, best_data_pre_p4, best_layers,
+                delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
+                ref_x25d_w5=ref_x25d_w5, w_vis=cfg.w_vis,
+            )
+            z_fin_eval = evaluate_candidate_full(
+                ref_clean,
+                _build_layout_dict(ref_clean, best_xy, best_rings, z_fin_layers),
+                z_fin_layers,
+                delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
+                ref_x25d_w5=ref_x25d_w5, w_vis=cfg.w_vis,
+            )
+            z_fin_acc, z_fin_reason = passes_goldilocks_co_layout_gate(best_eval, z_fin_eval)
+            if z_fin_acc:
+                best_layers = z_fin_layers.copy()
+                best_eval = z_fin_eval
+            _vlog(
+                cfg, t_start, "P4A_solve_z", t_step=t_p4a, layers=best_layers,
+                extra=f"acc={z_fin_acc} ({z_fin_reason})",
+            )
 
         # =====================================================================
         # Phase 4B: Z-Fixed Goldilocks Final Polish (Stage C3 on P_same(z*) only)
         # =====================================================================
+        t_p4b = time.perf_counter()
         c3_accepted = False
         c3_reason = "skipped"
         c3_stats: dict[str, Any] = {}
@@ -3138,7 +3704,7 @@ def solve_goldilocks_co_layout(
         if cfg.enable_z_fixed_polish:
             pol_xy_in = best_xy.copy()
             pol_rings_in = [list(ring) for ring in best_rings]
-            kernel.update_rings(_rings_to_flat_i32(pol_rings_in, face_offsets_csr), face_target_area=area_star)
+            kernel.update_rings(_rings_to_flat_i32(pol_rings_in, face_offsets_csr), face_target_area=eff_target_area)
 
             pol_data_in = _build_layout_dict(ref_clean, pol_xy_in, pol_rings_in, best_layers)
             c3_kwargs = _build_stage_kernel_inputs(
@@ -3150,14 +3716,16 @@ def solve_goldilocks_co_layout(
                 whisker_edges=whisker_edges,
                 layer_masking=cfg.enable_layer_masking,
                 area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                face_target_area_override=eff_target_area,
             )
             pol_xy_raw, c3_stats = _run_lbfgs_stage(
                 kernel, pol_xy_in, ref_xy, c3_kwargs,
                 maxiter=c3_iters, mode=cfg.mode, tau=cfg.tau,
             )
 
-            # Try full C3 displacement first; if local backoff or gate rejects, also try gentle 0.45 blend
-            for blend_w in (1.0, 0.45):
+            # On large graphs, try blend_w=(1.0,) only and use lightweight 4-azimuth gating (~4s vs ~50s!).
+            blend_schedule = (1.0,) if is_large else (1.0, 0.45)
+            for blend_w in blend_schedule:
                 cand_pol_xy = (
                     pol_xy_raw.copy()
                     if blend_w == 1.0
@@ -3172,6 +3740,70 @@ def solve_goldilocks_co_layout(
                     fallback_xy=best_xy,
                     fallback_rings=best_rings,
                 )
+                if is_large:
+                    if float(np.max(np.abs(pol_xy - best_xy))) < 1e-7:
+                        c3_accepted = False
+                        c3_reason = "c3_zero_displacement"
+                        break
+                    pol_data = _build_layout_dict(ref_clean, pol_xy, pol_rings, pol_layers)
+                    pol_ov = extract_overlaps_independent(pol_data)
+                    pol_vis = evaluate_visibility(
+                        pol_data, pol_layers, None, z_step_ratio=dv, overlaps=pol_ov,
+                    )
+                    pol_fair = evaluate_goldilocks_fairness(
+                        ref_clean, pol_data,
+                        mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv, layers=None,
+                    )
+                    pol_shape = compute_shape_quality_metrics(pol_data, normalize_canvas="never")
+                    if (
+                        int(pol_vis["overlap_violation_count"]) != 0
+                        or int(pol_shape["self_intersection_count"]) != 0
+                        or not bool(pol_fair["passed"])
+                    ):
+                        c3_accepted = False
+                        c3_reason = "c3_lite_hard_failed"
+                        break
+                    assert vis_best_p4 is not None
+                    mvar_b = float(vis_best_p4["mvar"])
+                    mvar_p = float(pol_vis["mvar"])
+                    pen_b = int(vis_best_p4["penetration_count"])
+                    pen_p = int(pol_vis["penetration_count"])
+                    b_b = float(vis_best_p4["b_uniform"])
+                    b_p = float(pol_vis["b_uniform"])
+                    if (
+                        mvar_p < mvar_b - 0.002
+                        or pen_p > max(pen_b + 2, int(math.ceil(1.10 * pen_b)))
+                        or b_p > max(b_b + 1e-6, 1.10 * b_b)
+                    ):
+                        c3_accepted = False
+                        c3_reason = f"c3_lite_regressed(mvar {mvar_b:.4f}->{mvar_p:.4f})"
+                        break
+                    best_data_cur = _build_layout_dict(ref_clean, best_xy, best_rings, best_layers)
+                    best_shape = compute_shape_quality_metrics(best_data_cur, normalize_canvas="never")
+                    best_cov = compute_canvas_coverage_metrics(best_data_cur, grid_n=16, raster_res=96, normalize_canvas="never")
+                    pol_cov = compute_canvas_coverage_metrics(pol_data, grid_n=16, raster_res=96, normalize_canvas="never")
+                    q_b = (
+                        0.50 * mvar_b
+                        + 0.25 * min(1.0, max(0.0, float(best_shape.get("min_angle_p10_deg") or 0.0)) / 35.0)
+                        + 0.25 * float(best_cov["canvas_coverage_ratio"])
+                    )
+                    q_p = (
+                        0.50 * mvar_p
+                        + 0.25 * min(1.0, max(0.0, float(pol_shape.get("min_angle_p10_deg") or 0.0)) / 35.0)
+                        + 0.25 * float(pol_cov["canvas_coverage_ratio"])
+                    )
+                    if q_p - q_b > 1e-3:
+                        c3_accepted = True
+                        c3_reason = f"c3_lite_accepted(dq={q_p - q_b:+.4f})"
+                        best_xy = pol_xy.copy()
+                        best_rings = [list(ring) for ring in pol_rings]
+                        best_layers = pol_layers.copy()
+                        vis_best_p4 = pol_vis
+                        cached_spacing = None  # XY changed -> recompute adaptive Z in Phase 4C
+                    else:
+                        c3_accepted = False
+                        c3_reason = f"c3_lite_insufficient_gain(dq={q_p - q_b:+.5f})"
+                    break
                 pol_data = _build_layout_dict(ref_clean, pol_xy, pol_rings, pol_layers)
                 pol_eval = evaluate_candidate_full(
                     ref_clean, pol_data, pol_layers,
@@ -3185,6 +3817,10 @@ def solve_goldilocks_co_layout(
                     best_layers = pol_layers.copy()
                     best_eval = pol_eval
                     break
+        _vlog(
+            cfg, t_start, "P4B_C3", t_step=t_p4b, layers=best_layers,
+            extra=f"acc={c3_accepted} nit={int(c3_stats.get('nit', 0))} ({c3_reason})",
+        )
 
         p4_history = {
             "z_final_accepted": bool(z_fin_acc),
@@ -3201,6 +3837,7 @@ def solve_goldilocks_co_layout(
     # =========================================================================
     # Phase 4C: Crossing-Aware Water-Filling Adaptive Z-Spacing & Final Audit
     # =========================================================================
+    t_p4c = time.perf_counter()
     final_overlaps = extract_overlaps_independent(
         _build_layout_dict(ref_clean, best_xy, best_rings, best_layers)
     )
@@ -3210,15 +3847,20 @@ def solve_goldilocks_co_layout(
     )
 
     spacing_res: dict[str, Any] | None = None
+    reused_spacing = False
     if cfg.adaptive_z and len(best_layers) > 0:
-        spacing_res = solve_adaptive_z_spacing_with_crossings(
-            final_layout,
-            best_layers,
-            delta_vis=dv,
-            w_vis=cfg.w_vis,
-            w_xing=adap_w_xing,
-            normalize_canvas="never",
-        )
+        if is_large and cached_spacing is not None:
+            spacing_res = cached_spacing
+            reused_spacing = True
+        else:
+            spacing_res = solve_adaptive_z_spacing_with_crossings(
+                final_layout,
+                best_layers,
+                delta_vis=dv,
+                w_vis=cfg.w_vis,
+                w_xing=adap_w_xing,
+                normalize_canvas="never",
+            )
         final_layout = attach_z_spacing_to_layout(
             final_layout,
             spacing_res,
@@ -3231,13 +3873,22 @@ def solve_goldilocks_co_layout(
     else:
         k_used = int(best_layers.max()) + 1 if len(best_layers) else 0
         final_layout["layer_heights"] = [float(i) for i in range(k_used)]
+    _vlog(
+        cfg, t_start, "P4C_adaptive_z", t_step=t_p4c, layers=best_layers,
+        overlaps_cnt=len(final_overlaps), extra=f"reused_sp={reused_spacing}",
+    )
 
+    t_fev = time.perf_counter()
     final_eval = evaluate_candidate_full(
         ref_clean, final_layout, best_layers,
         delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
         ref_x25d_w5=ref_x25d_w5,
         layer_heights=final_layout.get("layer_heights"),
         w_vis=cfg.w_vis,
+    )
+    _vlog(
+        cfg, t_start, "Final_eval", t_step=t_fev, layers=best_layers, overlaps_cnt=len(final_overlaps),
+        extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
     )
     bounds_info = compute_triple_geometric_bounds(final_layout)
     disp = np.linalg.norm(best_xy - ref_xy, axis=1) if len(best_xy) else np.zeros(0)
@@ -3336,10 +3987,18 @@ def solve_blind_goldilocks_2d(
     )
 
     # Phase 1: Exact same topological preconditioner (with pure-2D overlap hybrid check, zero Z info!)
+    t_bp1 = time.perf_counter()
     community_ids: dict[int, int] | None = None
     whisker_edges: list[tuple[int, int]] | None = None
     precond_summary: dict[str, Any] = {"skipped": True}
-    if cfg.enable_preconditioner and cfg.mode != "fixed":
+    if is_large and cfg.mode == "anchored":
+        cur_xy, cur_rings, _ = _starrize_invalid_faces_only(
+            ref_xy, ref_rings, r_star,
+            enable_starrize=cfg.enable_starrize,
+            ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+        )
+    elif cfg.enable_preconditioner and cfg.mode != "fixed":
+        t_bpre = time.perf_counter()
         pre_data, precond_report = run_core_whisker_island_preconditioner(
             ref_clean,
             mode=cfg.mode,
@@ -3350,12 +4009,13 @@ def solve_blind_goldilocks_2d(
         cur_xy, cur_rings = _extract_xy_and_rings(pre_data)
         cur_xy = _project_to_box_and_ball(cur_xy, ref_xy, mode=cfg.mode, tau=cfg.tau, margin=0.002)
         community_ids, whisker_edges, precond_summary = _extract_precond_meta(precond_report)
+        _vlog(cfg, t_start, "Blind_P1_precond", t_step=t_bpre)
     else:
         cur_xy = ref_xy.copy()
         cur_rings = [list(r) for r in ref_rings]
 
     dummy_layers = np.zeros(n_faces, dtype=np.int64)
-    if cfg.enable_preconditioner and cfg.mode != "fixed":
+    if cfg.enable_preconditioner and cfg.mode != "fixed" and not (is_large and cfg.mode == "anchored"):
         rad_xy0 = _monotone_radial_declump(
             ref_xy, ref_rings, target_scales, mode=cfg.mode, tau=cfg.tau, margin=0.025,
         )
@@ -3394,6 +4054,7 @@ def solve_blind_goldilocks_2d(
 
     p1_xy = cur_xy.copy()
     p1_rings = [list(r) for r in cur_rings]
+    _vlog(cfg, t_start, "Blind_P1_done", t_step=t_bp1)
 
     # Pure 2D-blind optimization using C++17 ABI v2 kernel (2 stages with dynamic starrize)
     lib_path = Path(cfg.library_path) if cfg.library_path else None
@@ -3403,13 +4064,24 @@ def solve_blind_goldilocks_2d(
     b2_iters = 45 if is_large else 75
     stage_logs: list[dict[str, Any]] = []
 
+    if is_large and cfg.mode == "anchored":
+        a_ref_b = np.array([abs(_signed_area(ref_xy, r)) for r in ref_rings], dtype=np.float64)
+        eff_target_area_b = np.where(
+            area_star > 0.0,
+            np.minimum(area_star, np.maximum(1.35 * np.maximum(a_ref_b, 1e-8), a_min * 1.15)),
+            area_star,
+        )
+    else:
+        eff_target_area_b = area_star
+
     if cfg.mode != "fixed":
         with CoUnfoldKernel.from_hypergraph(
             ref_clean, s_ref=1.0, library_path=lib_path, auto_build=False,
         ) as kernel:
-            kernel.update_rings(_rings_to_flat_i32(cur_rings, face_offsets_csr), face_target_area=area_star)
+            kernel.update_rings(_rings_to_flat_i32(cur_rings, face_offsets_csr), face_target_area=eff_target_area_b)
 
             for st_name, st_iters in (("blind1", b1_iters), ("blind2", b2_iters)):
+                t_bst = time.perf_counter()
                 st_data = _build_layout_dict(ref_clean, cur_xy, cur_rings)
                 st_kwargs = _build_stage_kernel_inputs(
                     st_data, cur_xy, cur_rings, dummy_layers, target_scales,
@@ -3420,6 +4092,7 @@ def solve_blind_goldilocks_2d(
                     whisker_edges=whisker_edges,
                     layer_masking=False,  # Blind 2D: uniformly repel ALL nearby pairs!
                     area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                    face_target_area_override=eff_target_area_b,
                 )
                 cur_xy, st_stats = _run_lbfgs_stage(
                     kernel, cur_xy, ref_xy, st_kwargs,
@@ -3430,7 +4103,7 @@ def solve_blind_goldilocks_2d(
                     enable_starrize=cfg.enable_starrize,
                     ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
                 )
-                kernel.update_rings(_rings_to_flat_i32(cur_rings, face_offsets_csr), face_target_area=area_star)
+                kernel.update_rings(_rings_to_flat_i32(cur_rings, face_offsets_csr), face_target_area=eff_target_area_b)
                 stage_logs.append(
                     {
                         "stage": st_name,
@@ -3439,14 +4112,43 @@ def solve_blind_goldilocks_2d(
                         "e_final": st_stats["e_final"],
                     }
                 )
+                _vlog(cfg, t_start, f"Blind_{st_name}", t_step=t_bst, extra=f"nit={st_stats['nit']}")
+
+            if is_large:
+                # Fairly apply the same short continuous fairness-barrier pass (still 100% blind 2D!)
+                t_brep = time.perf_counter()
+                rep_b_data = _build_layout_dict(ref_clean, cur_xy, cur_rings)
+                rep_b_kwargs = _build_stage_kernel_inputs(
+                    rep_b_data, cur_xy, cur_rings, dummy_layers, target_scales,
+                    stage="repair_large", cfg=eff_cfg, delta_vis=dv,
+                    merge_layer_pairs=set(),
+                    fan_targets=(),
+                    community_ids=community_ids,
+                    whisker_edges=whisker_edges,
+                    layer_masking=False,
+                    area_min_arr=a_min, area_max_arr=a_max, min_vertex_dist=d_min,
+                    face_target_area_override=eff_target_area_b,
+                )
+                cur_xy, _ = _run_lbfgs_stage(
+                    kernel, cur_xy, ref_xy, rep_b_kwargs,
+                    maxiter=45, mode=cfg.mode, tau=cfg.tau,
+                )
+                cur_xy, cur_rings = _apply_dynamic_starrize(
+                    cur_xy, cur_rings, r_star,
+                    enable_starrize=cfg.enable_starrize,
+                    ref_xy=ref_xy, mode=cfg.mode, tau=cfg.tau,
+                )
+                _vlog(cfg, t_start, "Blind_repair_large", t_step=t_brep)
 
     # Final Z assignment on blind-2D XY (same z_budget_final, lambda_xing=0.0)
+    t_bz = time.perf_counter()
     cur_xy, cur_rings, _ = _enforce_goldilocks_invariants(
         ref_clean, cur_xy, cur_rings, None, target_scales,
         a_min, a_max, d_min, ref_xy,
         mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
-        enable_starrize=cfg.enable_starrize, max_rounds=6,
+        enable_starrize=cfg.enable_starrize, max_rounds=(2 if is_large else 6),
     )
+    cur_xy_pre_z = cur_xy.copy()
     blind_pre_z = _build_layout_dict(ref_clean, cur_xy, cur_rings)
     _, z_layers, z_rep = _solve_z_layers(
         blind_pre_z,
@@ -3456,12 +4158,16 @@ def solve_blind_goldilocks_2d(
         lambda_xing=0.0,  # Blind-2D control: no 2.5D crossing Z term
         w_vis=cfg.w_vis,
         seed=cfg.seed,
-        adaptive_z=False,
+        adaptive_z=(cfg.adaptive_z if is_large else False),
         k_ref=k_ref_val,
         use_native=cfg.use_native_z,
+        adaptive_w_xing=0.0,
     )
+    z_layers_pre_rep = z_layers.copy()
+    _vlog(cfg, t_start, "Blind_solve_z", t_step=t_bz, layers=z_layers)
 
     # Ensure zero violations and 2-tier fairness pass
+    t_br = time.perf_counter()
     p1_check = evaluate_goldilocks_fairness(
         ref_clean, _build_layout_dict(ref_clean, p1_xy, p1_rings),
         mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
@@ -3477,7 +4183,9 @@ def solve_blind_goldilocks_2d(
         fallback_xy=fb_xy,
         fallback_rings=fb_rings,
     )
+    _vlog(cfg, t_start, "Blind_repair", t_step=t_br, layers=z_layers)
 
+    t_baz = time.perf_counter()
     final_overlaps = extract_overlaps_independent(
         _build_layout_dict(ref_clean, cur_xy, cur_rings, z_layers)
     )
@@ -3487,15 +4195,26 @@ def solve_blind_goldilocks_2d(
     )
 
     spacing_res: dict[str, Any] | None = None
+    reused_blind_sp = False
     if cfg.adaptive_z and len(z_layers) > 0:
-        spacing_res = solve_adaptive_z_spacing_with_crossings(
-            final_layout,
-            z_layers,
-            delta_vis=dv,
-            w_vis=cfg.w_vis,
-            w_xing=0.0,  # Blind-2D control: no crossing density in adaptive Z
-            normalize_canvas="never",
+        same_as_pre_z = (
+            is_large
+            and z_rep.get("spacing") is not None
+            and float(np.max(np.abs(cur_xy - cur_xy_pre_z))) < 1e-12
+            and np.array_equal(z_layers, z_layers_pre_rep)
         )
+        if same_as_pre_z:
+            spacing_res = z_rep["spacing"]
+            reused_blind_sp = True
+        else:
+            spacing_res = solve_adaptive_z_spacing_with_crossings(
+                final_layout,
+                z_layers,
+                delta_vis=dv,
+                w_vis=cfg.w_vis,
+                w_xing=0.0,  # Blind-2D control: no crossing density in adaptive Z
+                normalize_canvas="never",
+            )
         final_layout = attach_z_spacing_to_layout(
             final_layout,
             spacing_res,
@@ -3508,17 +4227,28 @@ def solve_blind_goldilocks_2d(
     else:
         k_used = int(z_layers.max()) + 1 if len(z_layers) else 0
         final_layout["layer_heights"] = [float(i) for i in range(k_used)]
+    _vlog(
+        cfg, t_start, "Blind_adaptive_z", t_step=t_baz, layers=z_layers,
+        overlaps_cnt=len(final_overlaps), extra=f"reused_sp={reused_blind_sp}",
+    )
 
-    # Reference X_{2.5D,w=5} on input for consistent Q_read
-    ref_read0 = evaluate_readability_metrics(
-        ref_clean, z_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
+    # Reference X_{2.5D,w=5} on input for consistent Q_read (lightweight single-function call)
+    t_bfev = time.perf_counter()
+    ref_x25d_blind = float(
+        count_25d_contour_crossings(
+            ref_clean, z_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
+        )["contour_crossings_25d_window"]
     )
     final_eval = evaluate_candidate_full(
         ref_clean, final_layout, z_layers,
         delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-        ref_x25d_w5=float(ref_read0["contour_crossings_25d_window"]),
+        ref_x25d_w5=ref_x25d_blind,
         layer_heights=final_layout.get("layer_heights"),
         w_vis=cfg.w_vis,
+    )
+    _vlog(
+        cfg, t_start, "Blind_final_eval", t_step=t_bfev, layers=z_layers, overlaps_cnt=len(final_overlaps),
+        extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
     )
     bounds_info = compute_triple_geometric_bounds(final_layout)
     disp = np.linalg.norm(cur_xy - ref_xy, axis=1) if len(cur_xy) else np.zeros(0)
@@ -3562,6 +4292,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--output", type=Path, default=None)
     p.add_argument("--report", type=Path, default=None)
+    p.add_argument("--verbose", action="store_true", help="Print per-phase progress to stderr.")
     return p.parse_args(argv)
 
 
@@ -3573,6 +4304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         tau=args.tau,
         t_outer=args.t_outer,
         seed=args.seed,
+        verbose=args.verbose,
     )
     if args.solver == "co":
         layout, rep = solve_goldilocks_co_layout(data, cfg)
