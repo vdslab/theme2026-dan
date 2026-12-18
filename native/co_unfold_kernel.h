@@ -80,6 +80,66 @@ struct CoUnfoldEvalInput {
     double w_anc;
 };
 
+// Extended ABI v2 input for Layer-Conditioned Goldilocks Co-Unfolding.
+// Embeds CoUnfoldEvalInput as first member for full backward compatibility.
+// Output terms (length 11, weighted contributions summing to total energy):
+//   0..7: Identical to ABI v1 (scaled by target radius / r_base when use_target_scale_norm != 0)
+//   8: Term (8)  Goldilocks band-tolerance distance potential psi_GL (goldi_stress)
+//   9: Term (9)  Shared-vertex wedge + dihedral edge flip + target fan (hinge_wedge_dih_fan)
+//  10: Term (10) 4-azimuth oblique-projection centroid staggering (canopy_stagger)
+struct CoUnfoldEvalInputV2 {
+    CoUnfoldEvalInput base;
+
+    // Target-scale normalization switch (0 = legacy ABI v1 scaling, 1 = target-scale norm)
+    std::int32_t use_target_scale_norm;
+    double r_base;                    // canvas-relative baseline radius for Term 1/2/6/7 balancing
+
+    // Term (8): Goldilocks band-tolerance bilateral distance potential psi_GL
+    std::int32_t goldi_pair_count;
+    const std::int32_t* goldi_u;      // [goldi_pair_count]
+    const std::int32_t* goldi_v;      // [goldi_pair_count]
+    const double* goldi_dlo;          // [goldi_pair_count]
+    const double* goldi_dhi;          // [goldi_pair_count]
+    const double* goldi_w;            // [goldi_pair_count], nullable -> 1.0
+    double w_goldi;
+
+    // Term (9a): Shared-1-vertex angular wedge fan repulsion
+    std::int32_t wedge_count;
+    const std::int32_t* wedge_v;      // [wedge_count]
+    const std::int32_t* wedge_fa;     // [wedge_count]
+    const std::int32_t* wedge_fb;     // [wedge_count]
+    const double* wedge_cos_thr;      // [wedge_count], cos(alpha_ab)
+    const double* wedge_w;            // [wedge_count], nullable -> 1.0
+    double w_wedge;
+
+    // Term (9b): Shared-edge dihedral reflection energy (full quotient-rule gradient)
+    std::int32_t dih_count;
+    const std::int32_t* dih_u;        // [dih_count]
+    const std::int32_t* dih_w;        // [dih_count]
+    const std::int32_t* dih_fa;       // [dih_count]
+    const std::int32_t* dih_fb;       // [dih_count]
+    const double* dih_sign;           // [dih_count], s_ab^* in {+1, -1}, nullable -> +1.0
+    double dih_eps_h;                 // default 0.25
+    double w_dih;
+
+    // Term (9c): Move H2-A target angular wedge guidance E_fan
+    std::int32_t fan_count;
+    const std::int32_t* fan_f;        // [fan_count]
+    const std::int32_t* fan_v;        // [fan_count]
+    const double* fan_ex;             // [fan_count]
+    const double* fan_ey;             // [fan_count]
+    double fan_cos_tol;               // cos(Delta_tol)
+    double w_fan;
+
+    // Term (10): 4-azimuth oblique-projection centroid staggering (M_theta^T gradient)
+    std::int32_t stag_count;
+    const std::int32_t* stag_u;       // [stag_count]
+    const std::int32_t* stag_v;       // [stag_count]
+    const double* stag_rmin;          // [stag_count], nullable -> min(r_u, r_v)
+    double stag_sigma;                // default 0.45
+    double w_stag;
+};
+
 CO_UNFOLD_EXPORT int co_unfold_abi_version() noexcept;
 
 // Create reusable solver context for a fixed hypergraph topology and reference XY.
@@ -98,11 +158,32 @@ CO_UNFOLD_EXPORT void* co_unfold_create(
 
 CO_UNFOLD_EXPORT void co_unfold_destroy(void* handle) noexcept;
 
-// Evaluate total energy and exact analytic piecewise gradient.
+// Evaluate total energy and exact analytic piecewise gradient (ABI v1, 8 terms).
 // Returns 0 on success, 1 on invalid parameters, 2 on internal failure.
 CO_UNFOLD_EXPORT int co_unfold_evaluate(
     void* handle,
     const CoUnfoldEvalInput* input,
+    double* out_energy,
+    double* out_grad,
+    double* out_terms
+) noexcept;
+
+// Update per-face cyclic vertex rings and target areas without reallocating context (ABI v2).
+// Synchronizes 5 invariants in O(sum k_f): face_nodes, init_sign (+1 CCW), unit_reg_y (+sin),
+// target_area/target_radius/face_tau_target, and face_lse_pad_target.
+// Returns 0 on success, 1 on invalid parameters, 2 on internal failure.
+CO_UNFOLD_EXPORT int co_unfold_update_rings(
+    void* handle,
+    const std::int32_t* new_face_nodes,   // [total_inc], CCW order after starrize (nullable)
+    const double* face_target_area        // [n_faces], canvas-relative A_f* (nullable)
+) noexcept;
+
+// Evaluate extended 11-term energy and exact analytic gradient (ABI v2).
+// out_terms (nullable): length 11. Zero heap allocations during evaluation.
+// Returns 0 on success, 1 on invalid parameters, 2 on internal failure.
+CO_UNFOLD_EXPORT int co_unfold_evaluate_v2(
+    void* handle,
+    const CoUnfoldEvalInputV2* input,
     double* out_energy,
     double* out_grad,
     double* out_terms
