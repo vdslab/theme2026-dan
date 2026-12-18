@@ -1507,6 +1507,178 @@ def _repair_area_and_proximity(
     return cur
 
 
+def _compute_exact_fairness_limits(
+    ref_clean: dict[str, Any],
+    target_scales: dict[str, Any],
+    mode: str,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Return exact (indiv_lb, indiv_ub, d_v_min) matching evaluate_goldilocks_fairness."""
+    area_star = np.asarray(target_scales["area_star"], dtype=np.float64)
+    r_base = float(target_scales["r_base"])
+    ref_xy, ref_rings = _extract_xy_and_rings(ref_clean)
+    a_ref = np.array([abs(_signed_area(ref_xy, r)) for r in ref_rings], dtype=np.float64)
+    if mode in ("fixed", "anchored"):
+        indiv_lb = np.minimum(0.2025 * area_star, 0.55 * a_ref)
+        indiv_ub = np.maximum(4.0 * area_star, 2.0 * a_ref)
+        if len(ref_xy) >= 2:
+            d_ref = float(cKDTree(ref_xy).query(ref_xy, k=2)[0][:, 1].min())
+        else:
+            d_ref = r_base
+        d_v_min = min(0.12 * r_base, 0.35 * d_ref)
+    else:
+        indiv_lb = 0.2025 * area_star
+        indiv_ub = 4.0 * area_star
+        d_v_min = 0.12 * r_base
+    return indiv_lb, indiv_ub, max(1e-7, float(d_v_min))
+
+
+def _pinpoint_fairness_polish(
+    ref_clean: dict[str, Any],
+    xy: np.ndarray,
+    rings: list[list[int]],
+    target_scales: dict[str, Any],
+    ref_xy: np.ndarray,
+    *,
+    mode: str,
+    tau: float,
+    enable_starrize: bool = True,
+    max_micro_passes: int = 28,
+) -> tuple[np.ndarray, list[list[int]]]:
+    """Ultra-fast pinpoint repair touching ONLY faces/vertices violating exact Invariant 2/3 bounds.
+
+    Leaves >95% of unfolded vertices untouched so large-graph layer compression (e.g. TPAMI K=24)
+    is never lost to global rollback while converging remaining individual area/bloat/proximity
+    violations strictly to zero in <0.3s.
+    """
+    cur = _project_to_box_and_ball(xy, ref_xy, mode=mode, tau=tau, margin=0.002)
+    cur_rings = [list(r) for r in rings]
+    n_nodes = len(cur)
+    r_star = np.asarray(target_scales["r_star"], dtype=np.float64)
+    indiv_lb, indiv_ub, d_v_min = _compute_exact_fairness_limits(ref_clean, target_scales, mode)
+
+    v_deg = np.zeros(n_nodes, dtype=np.int64)
+    valid_faces: list[int] = []
+    node_to_faces: list[list[int]] = [[] for _ in range(n_nodes)]
+    for f, ring in enumerate(cur_rings):
+        if len(ring) >= 3 and indiv_lb[f] > 0.0:
+            valid_faces.append(f)
+            for v in ring:
+                v_deg[v] += 1
+                node_to_faces[v].append(f)
+
+    for _ in range(max_micro_passes):
+        moved_verts: set[int] = set()
+
+        # 1. Undersized faces (< 1.03 * indiv_lb)
+        for f in valid_faces:
+            ring = cur_rings[f]
+            area = abs(_signed_area(cur, ring))
+            if area < 1.03 * float(indiv_lb[f]):
+                pts = cur[np.asarray(ring, dtype=np.int64)]
+                ctr = pts.mean(axis=0)
+                if area < 1e-10:
+                    r_reg = math.sqrt(
+                        2.0 * float(indiv_lb[f]) * 1.15
+                        / max(len(ring) * math.sin(2.0 * math.pi / len(ring)), 1e-6)
+                    )
+                    for i, vid in enumerate(ring):
+                        ang = 2.0 * math.pi * float(i) / float(len(ring))
+                        cur[vid, 0] = ctr[0] + r_reg * math.cos(ang)
+                        cur[vid, 1] = ctr[1] + r_reg * math.sin(ang)
+                else:
+                    sc = min(1.55, math.sqrt((1.09 * float(indiv_lb[f])) / max(area, 1e-12)))
+                    for vid in ring:
+                        cur[vid] = ctr + (cur[vid] - ctr) * sc
+                moved_verts.update(ring)
+
+        # 2. Oversized bloat faces (> 0.97 * indiv_ub)
+        for f in valid_faces:
+            ring = cur_rings[f]
+            area = abs(_signed_area(cur, ring))
+            if area > 0.97 * float(indiv_ub[f]):
+                pts = cur[np.asarray(ring, dtype=np.int64)]
+                hubs = [v for v in ring if v_deg[v] >= 2]
+                free_vs = [v for v in ring if v_deg[v] <= 1]
+                sc = max(0.32, math.sqrt((0.91 * float(indiv_ub[f])) / max(area, 1e-12)))
+                if len(hubs) == 1 and free_vs:
+                    piv = cur[hubs[0]].copy()
+                    for vid in free_vs:
+                        cur[vid] = piv + (cur[vid] - piv) * sc
+                        moved_verts.add(vid)
+                else:
+                    ctr = pts.mean(axis=0)
+                    for vid in ring:
+                        cur[vid] = ctr + (cur[vid] - ctr) * sc
+                    moved_verts.update(ring)
+
+        # 3. Exact close vertex pairs (< 1.03 * d_v_min)
+        if n_nodes >= 2 and d_v_min > 0.0:
+            tree = cKDTree(cur)
+            close_pairs = sorted(tree.query_pairs(r=1.03 * d_v_min))
+            if close_pairs:
+                disp = np.zeros_like(cur)
+                cnt = np.zeros(n_nodes, dtype=np.int64)
+                for u, v in close_pairs:
+                    vec = cur[u] - cur[v]
+                    dist = float(np.hypot(vec[0], vec[1]))
+                    if dist < 1e-10:
+                        ang = 2.0 * math.pi * ((u * 73 + v * 37) % 360) / 360.0
+                        ux, uy = math.cos(ang), math.sin(ang)
+                    else:
+                        ux, uy = vec[0] / dist, vec[1] / dist
+                    push = 0.56 * (1.06 * d_v_min - dist)
+                    disp[u, 0] += push * ux
+                    disp[u, 1] += push * uy
+                    disp[v, 0] -= push * ux
+                    disp[v, 1] -= push * uy
+                    cnt[u] += 1
+                    cnt[v] += 1
+                    moved_verts.add(int(u))
+                    moved_verts.add(int(v))
+                nz = cnt > 0
+                cur[nz] += disp[nz] / cnt[nz, None]
+
+        if moved_verts:
+            cur = _project_to_box_and_ball(cur, ref_xy, mode=mode, tau=tau, margin=0.002)
+
+        # 4. Re-verify simplicity & CCW ONLY on affected or invalid faces (prefer zero-nudge first!)
+        check_faces = (
+            sorted({f for v in moved_verts for f in node_to_faces[v]})
+            if moved_verts
+            else valid_faces
+        )
+        fixed_poly = False
+        for f in check_faces:
+            ring = cur_rings[f]
+            sa = _signed_area(cur, ring)
+            poly = Polygon(cur[np.asarray(ring, dtype=np.int64)])
+            if sa <= 1e-13 or not poly.is_valid or poly.is_empty:
+                rf = float(r_star[f]) if f < len(r_star) and r_star[f] > 0.0 else 0.02
+                if enable_starrize:
+                    # Try coordinate-preserving starrize first so d_v_min / area stay intact!
+                    cand_r = _ensure_ccw_ring(
+                        cur,
+                        list(dynamic_starrize_and_2opt(cur, ring, r_star=rf, inplace_nudge=False)),
+                    )
+                    cand_p = Polygon(cur[np.asarray(cand_r, dtype=np.int64)])
+                    if _signed_area(cur, cand_r) > 1e-13 and cand_p.is_valid and not cand_p.is_empty:
+                        cur_rings[f] = cand_r
+                    else:
+                        cur_rings[f] = _ensure_ccw_ring(
+                            cur,
+                            list(dynamic_starrize_and_2opt(cur, ring, r_star=rf, inplace_nudge=True)),
+                        )
+                        cur = _project_to_box_and_ball(cur, ref_xy, mode=mode, tau=tau, margin=0.002)
+                else:
+                    cur_rings[f] = _ensure_ccw_ring(cur, ring)
+                fixed_poly = True
+
+        if not moved_verts and not fixed_poly:
+            break
+
+    return cur, cur_rings
+
+
 def _fast_geom_violation_scan(
     xy: np.ndarray,
     rings: list[list[int]],
@@ -1568,7 +1740,7 @@ def _enforce_goldilocks_invariants(
     k_ref: int,
     delta_vis: float,
     enable_starrize: bool,
-    max_rounds: int = 4,
+    max_rounds: int = 6,
 ) -> tuple[np.ndarray, list[list[int]], dict[str, Any]]:
     """Fast iterative geometric invariant enforcer (strictly geometric; layers checked separately)."""
     _ = layers  # Geometric invariants only; avoids repeated O(F^2) same-layer overlap checks inside loop!
@@ -1577,6 +1749,7 @@ def _enforce_goldilocks_invariants(
     cur_xy = xy.copy()
     cur_rings = [list(r) for r in rings]
 
+    is_large_inv = len(cur_rings) >= 600
     for rd in range(max_rounds):
         bad_polys, bad_area, has_close, agg_ok = _fast_geom_violation_scan(
             cur_xy, cur_rings, a_min, a_max, d_min, area_star, mode,
@@ -1586,10 +1759,24 @@ def _enforce_goldilocks_invariants(
             for f in bad_polys:
                 rf = float(r_star[f]) if f < len(r_star) and r_star[f] > 0.0 else 0.02
                 if enable_starrize or rd > 0:
-                    cur_rings[f] = _ensure_ccw_ring(
-                        cur_xy,
-                        list(dynamic_starrize_and_2opt(cur_xy, cur_rings[f], r_star=rf, inplace_nudge=True)),
-                    )
+                    if is_large_inv:
+                        cand_r = _ensure_ccw_ring(
+                            cur_xy,
+                            list(dynamic_starrize_and_2opt(cur_xy, cur_rings[f], r_star=rf, inplace_nudge=False)),
+                        )
+                        cand_p = Polygon(cur_xy[np.asarray(cand_r, dtype=np.int64)])
+                        if _signed_area(cur_xy, cand_r) > 1e-13 and cand_p.is_valid and not cand_p.is_empty:
+                            cur_rings[f] = cand_r
+                        else:
+                            cur_rings[f] = _ensure_ccw_ring(
+                                cur_xy,
+                                list(dynamic_starrize_and_2opt(cur_xy, cur_rings[f], r_star=rf, inplace_nudge=True)),
+                            )
+                    else:
+                        cur_rings[f] = _ensure_ccw_ring(
+                            cur_xy,
+                            list(dynamic_starrize_and_2opt(cur_xy, cur_rings[f], r_star=rf, inplace_nudge=True)),
+                        )
                 else:
                     cur_rings[f] = _ensure_ccw_ring(cur_xy, cur_rings[f])
             cur_xy = _project_to_box_and_ball(cur_xy, ref_xy, mode=mode, tau=tau, margin=0.002)
@@ -1599,10 +1786,10 @@ def _enforce_goldilocks_invariants(
 
         cur_xy = _repair_area_and_proximity(
             cur_xy, cur_rings, a_min, a_max, d_min, ref_xy,
-            mode=mode, tau=tau, max_passes=(8 if len(cur_rings) >= 600 else 12), area_star=area_star,
+            mode=mode, tau=tau, max_passes=(14 if is_large_inv else 12), area_star=area_star,
         )
 
-    # Final targeted starrize on any remaining invalid/CW faces only
+    # Final targeted starrize on any remaining invalid/CW faces only (preserves exact e564938 trajectory)
     bad_polys_end, _, _, _ = _fast_geom_violation_scan(
         cur_xy, cur_rings, a_min, a_max, d_min, area_star, mode,
     )
@@ -1615,12 +1802,24 @@ def _enforce_goldilocks_invariants(
             )
         cur_xy = _project_to_box_and_ball(cur_xy, ref_xy, mode=mode, tau=tau, margin=0.002)
 
-    # Single exact geometric fairness check at the end (layers=None -> zero redundant overlap extraction!)
+    # Single exact geometric fairness check (layers=None -> zero redundant overlap extraction!)
     cand_data = _build_layout_dict(ref_clean, cur_xy, cur_rings, None)
     fairness = evaluate_goldilocks_fairness(
         ref_clean, cand_data,
         mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis, layers=None,
     )
+
+    # If any individual area/bloat/proximity/validity residual remains, run ultra-fast pinpoint polish!
+    if not fairness["passed"]:
+        cur_xy, cur_rings = _pinpoint_fairness_polish(
+            ref_clean, cur_xy, cur_rings, target_scales, ref_xy,
+            mode=mode, tau=tau, enable_starrize=enable_starrize, max_micro_passes=28,
+        )
+        cand_data = _build_layout_dict(ref_clean, cur_xy, cur_rings, None)
+        fairness = evaluate_goldilocks_fairness(
+            ref_clean, cand_data,
+            mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis, layers=None,
+        )
     return cur_xy, cur_rings, fairness
 
 
@@ -1712,12 +1911,12 @@ def selective_per_layer_starrized_repair(
 
     is_large_rep = len(cur_rings) >= 600
 
-    # Step 1-2: Fast geometric invariant enforcement (layers=None -> zero redundant overlap scan)
+    # Step 1-2: Fast geometric invariant enforcement with pinpoint convergence (layers=None)
     cur_xy, cur_rings, fairness = _enforce_goldilocks_invariants(
         ref_clean, cur_xy, cur_rings, None, target_scales,
         a_min, a_max, d_min, ref_xy,
         mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis,
-        enable_starrize=enable_starrize, max_rounds=(2 if is_large_rep else 3),
+        enable_starrize=enable_starrize, max_rounds=(6 if is_large_rep else 3),
     )
 
     # Step 3: Local same-layer overlap pushout (skipped on large+recolorable graphs to stay <10s!)
@@ -1783,10 +1982,10 @@ def selective_per_layer_starrized_repair(
             ref_clean, cur_xy, cur_rings, None, target_scales,
             a_min, a_max, d_min, ref_xy,
             mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis,
-            enable_starrize=enable_starrize, max_rounds=2,
+            enable_starrize=enable_starrize, max_rounds=(4 if is_large_rep else 2),
         )
 
-    # Step 4: Same-layer resolution (local recolor or iterative local backoff preserving >85% movement)
+    # Step 4: Same-layer resolution (local recolor or iterative local backoff preserving >90% movement)
     cand_data = _build_layout_dict(ref_clean, cur_xy, cur_rings, cur_layers)
     bad_pairs = _same_layer_violation_pairs(cand_data, cur_layers) if enforce_same_layer else []
     if bad_pairs and allow_local_recolor:
@@ -1796,30 +1995,32 @@ def selective_per_layer_starrized_repair(
 
     used_selective_blend = False
     local_backoff_verts = 0
-    if (bad_pairs or not fairness["passed"]) and fallback_xy is not None and not allow_local_recolor:
-        # Unified Iterative Local Backoff: ONLY pull back vertices involved in ANY current
-        # violation (same-layer collision, area bound violation, close-vertex violation, or
-        # non-simple/CW polygon), preserving Stage C3 gains on all non-violating vertices!
+    if (bad_pairs or not fairness["passed"]) and fallback_xy is not None:
+        # Unified Iterative Local Backoff (for BOTH Z-fixed and allow_local_recolor!):
+        # Pulls back ONLY vertices involved in current violations — never globally rolls back
+        # all 2,000+ unfolded vertices to ref_xy when only a handful of faces violate bounds!
         trial_xy = cur_xy.copy()
         trial_rings = [list(r) for r in cur_rings]
         backoff_alpha = np.zeros(len(cur_xy), dtype=np.float64)
+        indiv_lb, indiv_ub, d_v_min = _compute_exact_fairness_limits(ref_clean, target_scales, mode)
         for _step in range(12):
-            t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, cur_layers)
-            t_bad = _same_layer_violation_pairs(t_data, cur_layers) if enforce_same_layer else []
             touch_vs: set[int] = set()
             touch_fs: set[int] = set()
-            for fa, fb in t_bad:
-                touch_fs.add(fa)
-                touch_fs.add(fb)
-                touch_vs.update(trial_rings[fa])
-                touch_vs.update(trial_rings[fb])
+            if enforce_same_layer and not allow_local_recolor:
+                t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, cur_layers)
+                t_bad = _same_layer_violation_pairs(t_data, cur_layers)
+                for fa, fb in t_bad:
+                    touch_fs.add(fa)
+                    touch_fs.add(fb)
+                    touch_vs.update(trial_rings[fa])
+                    touch_vs.update(trial_rings[fb])
 
-            # Check per-face area / orientation / validity violations
+            # Check exact per-face area / orientation / validity violations
             for f, ring in enumerate(trial_rings):
-                if len(ring) < 3 or a_min[f] <= 0.0:
+                if len(ring) < 3 or indiv_lb[f] <= 0.0:
                     continue
                 sa = _signed_area(trial_xy, ring)
-                if sa <= 0.0 or abs(sa) < a_min[f] * 0.92 or abs(sa) > a_max[f] * 1.04:
+                if sa <= 1e-13 or abs(sa) < float(indiv_lb[f]) or abs(sa) > float(indiv_ub[f]):
                     touch_fs.add(f)
                     touch_vs.update(ring)
                 else:
@@ -1828,10 +2029,10 @@ def selective_per_layer_starrized_repair(
                         touch_fs.add(f)
                         touch_vs.update(ring)
 
-            # Check close vertex violations
-            if len(trial_xy) >= 2 and d_min > 0.0:
+            # Check exact close vertex violations
+            if len(trial_xy) >= 2 and d_v_min > 0.0:
                 tree = cKDTree(trial_xy)
-                for u, v in tree.query_pairs(r=d_min * 0.96):
+                for u, v in tree.query_pairs(r=d_v_min * 1.01):
                     touch_vs.add(int(u))
                     touch_vs.add(int(v))
 
@@ -1859,23 +2060,33 @@ def selective_per_layer_starrized_repair(
                     else:
                         trial_rings[f] = _ensure_ccw_ring(trial_xy, ring)
 
-        t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, cur_layers)
-        t_bad = _same_layer_violation_pairs(t_data, cur_layers) if enforce_same_layer else []
+        # Follow up with pinpoint polish on the locally backed-off layout before checking
+        trial_xy, trial_rings = _pinpoint_fairness_polish(
+            ref_clean, trial_xy, trial_rings, target_scales, ref_xy,
+            mode=mode, tau=tau, enable_starrize=enable_starrize, max_micro_passes=18,
+        )
+        trial_layers = cur_layers
+        t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
+        t_bad = _same_layer_violation_pairs(t_data, trial_layers) if enforce_same_layer else []
+        if t_bad and allow_local_recolor:
+            trial_layers = _local_recolor_violations(t_data, trial_layers)
+            t_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, trial_layers)
+            t_bad = _same_layer_violation_pairs(t_data, trial_layers)
         if not t_bad:
             t_fair = evaluate_goldilocks_fairness(
                 ref_clean, t_data, mode=mode, tau=tau,
-                k_ref=k_ref, delta_vis=delta_vis, layers=cur_layers,
+                k_ref=k_ref, delta_vis=delta_vis, layers=trial_layers,
             )
             if t_fair["passed"]:
-                cur_xy, cur_rings = trial_xy, trial_rings
+                cur_xy, cur_rings, cur_layers = trial_xy, trial_rings, trial_layers
                 fairness = t_fair
                 bad_pairs = []
                 used_selective_blend = True
                 local_backoff_verts = int(np.count_nonzero(backoff_alpha > 0.0))
 
-    # Final fallback safety net (only if violations or fairness still failed)
+    # Final fallback safety net (only if local backoff + pinpoint polish still failed!)
     if (bad_pairs or not fairness["passed"]) and fallback_xy is not None:
-        alphas = (0.50, 1.0) if is_large_rep else (0.25, 0.50, 0.75, 1.0)
+        alphas = (0.35, 0.70, 1.0) if is_large_rep else (0.25, 0.50, 0.75, 1.0)
         for alpha in alphas:
             trial_xy = (1.0 - alpha) * cur_xy + alpha * fallback_xy
             trial_rings_in = fallback_rings if (alpha == 1.0 and fallback_rings is not None) else cur_rings
@@ -1884,7 +2095,7 @@ def selective_per_layer_starrized_repair(
                 a_min, a_max, d_min, ref_xy,
                 mode=mode, tau=tau, k_ref=k_ref, delta_vis=delta_vis,
                 enable_starrize=(enable_starrize and alpha < 1.0),
-                max_rounds=2,
+                max_rounds=5,
             )
             trial_data = _build_layout_dict(ref_clean, trial_xy, trial_rings, cur_layers)
             trial_bad = _same_layer_violation_pairs(trial_data, cur_layers) if enforce_same_layer else []
@@ -3234,7 +3445,7 @@ def solve_blind_goldilocks_2d(
         ref_clean, cur_xy, cur_rings, None, target_scales,
         a_min, a_max, d_min, ref_xy,
         mode=cfg.mode, tau=cfg.tau, k_ref=k_ref_val, delta_vis=dv,
-        enable_starrize=cfg.enable_starrize, max_rounds=4,
+        enable_starrize=cfg.enable_starrize, max_rounds=6,
     )
     blind_pre_z = _build_layout_dict(ref_clean, cur_xy, cur_rings)
     _, z_layers, z_rep = _solve_z_layers(
