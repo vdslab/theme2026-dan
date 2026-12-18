@@ -85,6 +85,7 @@ class ClusterDetanglerConfig:
     layout_iterations: int = 70
     unfold_micro_steps: int = 4
     enable_per_community_polish: bool = True
+    time_budget_seconds: float = 12.0
     free_chord_compaction_min: float = 0.65
     distorted_reg_threshold: float = DEFAULT_DISTORTED_REG_THRESHOLD
     seed: int = 0
@@ -113,6 +114,26 @@ class ClusterDetanglerConfig:
                 raise ValueError(f"tau must be nonnegative, inf, or None, got {self.tau!r}")
         if not (0.50 <= self.free_chord_compaction_min <= 1.0):
             raise ValueError("free_chord_compaction_min must lie in [0.50, 1.0].")
+
+
+def _fast_poly_desc(pts: np.ndarray) -> tuple[bool, Polygon | None, float, float, float]:
+    """Fast descriptor without convex_hull: (valid_simple, poly, signed_area, area, reg_ratio)."""
+    if len(pts) < 3:
+        return False, None, 0.0, 0.0, float("inf")
+    x = pts[:, 0]
+    y = pts[:, 1]
+    s_area = 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
+    poly = Polygon(pts)
+    if not poly.is_valid or poly.is_empty or poly.geom_type != "Polygon":
+        return False, None, s_area, 0.0, float("inf")
+    area = float(poly.area)
+    if area <= 0.0:
+        return False, None, s_area, 0.0, float("inf")
+    perim = float(poly.length)
+    n_v = len(pts)
+    denom = 4.0 * n_v * math.tan(math.pi / n_v) * area
+    reg_ratio = (perim * perim / denom) if denom > 0.0 else float("inf")
+    return True, poly, s_area, area, float(reg_ratio)
 
 
 class _FastFairnessChecker:
@@ -236,8 +257,14 @@ class _FastFairnessChecker:
             out[v] = self.ref_xy[v]
         return out
 
-    def check(self, xy: np.ndarray) -> dict[str, Any]:
-        """Validate Invariants 1 & 2 and return exact per-face / per-node violation diagnostics."""
+    def check(
+        self,
+        xy: np.ndarray,
+        *,
+        base_chk: dict[str, Any] | None = None,
+        moved_nodes: Sequence[int] | set[int] | None = None,
+    ) -> dict[str, Any]:
+        """Validate Invariants 1 & 2 (incrementally on moved_nodes when base_chk is given)."""
         if self.n_nodes == 0:
             return {
                 "passed": True,
@@ -246,6 +273,8 @@ class _FastFairnessChecker:
                 "bad_dist_nodes": [],
                 "worst_reg_faces": [],
                 "polys": [None] * self.n_edges,
+                "cur_areas": np.zeros(0, dtype=np.float64),
+                "cur_regs": np.zeros(0, dtype=np.float64),
             }
         if not np.all(np.isfinite(xy)):
             return {
@@ -255,6 +284,8 @@ class _FastFairnessChecker:
                 "bad_dist_nodes": [],
                 "worst_reg_faces": [],
                 "polys": [None] * self.n_edges,
+                "cur_areas": np.zeros(len(self.valid_face_ids), dtype=np.float64),
+                "cur_regs": np.zeros(len(self.valid_face_ids), dtype=np.float64),
             }
 
         tol_c = 1e-9 * self.s_ref
@@ -278,24 +309,53 @@ class _FastFairnessChecker:
         moved_idx = np.flatnonzero(disp_norm > 1e-9)
         bad_dist_nodes: list[int] = []
         if self.n_nodes >= 2 and len(moved_idx) > 0:
-            cur_dmin = cKDTree(xy).query(xy, k=2)[0][:, 1]
-            for idx in moved_idx.tolist():
-                if cur_dmin[idx] + 1e-12 < self.min_dist_floors[idx]:
-                    bad_dist_nodes.append(int(idx))
+            if len(moved_idx) <= 150 and self.n_nodes <= 4000:
+                check_ids = moved_idx
+                diff_m = xy[check_ids, None, :] - xy[None, :, :]
+                d2 = diff_m[:, :, 0] ** 2 + diff_m[:, :, 1] ** 2
+                d2[np.arange(len(check_ids)), check_ids] = np.inf
+                dmin_vals = np.sqrt(d2.min(axis=1))
+                bad_mask = dmin_vals + 1e-12 < self.min_dist_floors[check_ids]
+                if np.any(bad_mask):
+                    bad_dist_nodes = [int(check_ids[k]) for k in np.flatnonzero(bad_mask).tolist()]
+            else:
+                cur_dmin = cKDTree(xy).query(xy, k=2)[0][:, 1]
+                bad_mask = cur_dmin[moved_idx] + 1e-12 < self.min_dist_floors[moved_idx]
+                if np.any(bad_mask):
+                    bad_dist_nodes = [int(moved_idx[k]) for k in np.flatnonzero(bad_mask).tolist()]
 
-        polys: list[Polygon | None] = [None] * self.n_edges
-        bad_topo_faces: list[int] = []
-        bad_area_faces: list[int] = []
-        cur_areas = np.zeros(len(self.valid_face_ids), dtype=np.float64)
-        cur_regs = np.zeros(len(self.valid_face_ids), dtype=np.float64)
         b_lo, b_hi = float(self.cfg.bounded_area_bounds[0]), float(self.cfg.bounded_area_bounds[1])
+        if base_chk is not None and moved_nodes is not None:
+            polys = list(base_chk["polys"])
+            cur_areas = base_chk["cur_areas"].copy()
+            cur_regs = base_chk["cur_regs"].copy()
+            affected_set: set[int] = set()
+            for v in moved_nodes:
+                affected_set.update(self.node_incident_faces[int(v)])
+            faces_to_eval = [
+                (self.face_pos_map[e_idx], e_idx)
+                for e_idx in affected_set
+                if e_idx in self.face_pos_map
+            ]
+            # Inherit unaffected faces' violation sets cleanly.
+            bad_topo_faces = [e for e in base_chk["bad_topo_faces"] if e not in affected_set]
+            bad_area_faces = [e for e in base_chk["bad_area_faces"] if e not in affected_set]
+        else:
+            polys = [None] * self.n_edges
+            cur_areas = np.zeros(len(self.valid_face_ids), dtype=np.float64)
+            cur_regs = np.zeros(len(self.valid_face_ids), dtype=np.float64)
+            faces_to_eval = list(enumerate(self.valid_face_ids))
+            bad_topo_faces = []
+            bad_area_faces = []
 
-        for pos, e_idx in enumerate(self.valid_face_ids):
+        for pos, e_idx in faces_to_eval:
             ring = self.rings[e_idx]
             assert ring is not None
-            ok, poly, c_sarea, c_area, c_reg, _ = polygon_shape_descriptors(xy[ring])
+            ok, poly, c_sarea, c_area, c_reg = _fast_poly_desc(xy[ring])
             if not ok or poly is None or c_area <= self.min_valid_area:
                 bad_topo_faces.append(e_idx)
+                polys[e_idx] = None
+                cur_areas[pos] = 0.0
                 cur_regs[pos] = self.ref_regs[pos] * 2.0
                 continue
             r_sarea = self.ref_sareas[pos]
@@ -319,7 +379,11 @@ class _FastFairnessChecker:
                     bad_area_faces.append(e_idx)
 
         total_area_ratio = (float(cur_areas.sum()) / self.total_ref_area) if self.total_ref_area > 0.0 else 1.0
-        med_area_ratio = (float(np.median(cur_areas)) / self.med_ref_area) if (len(cur_areas) and self.med_ref_area > 0.0) else 1.0
+        med_area_ratio = (
+            float(np.median(cur_areas)) / self.med_ref_area
+            if (len(cur_areas) and self.med_ref_area > 0.0)
+            else 1.0
+        )
         mean_reg_after = float(cur_regs.mean()) if len(cur_regs) else 1.0
 
         if self.cfg.mode == "bounded":
@@ -336,7 +400,10 @@ class _FastFairnessChecker:
         if not reg_ok and len(cur_regs):
             reg_inc = cur_regs - self.ref_regs
             order = np.argsort(-reg_inc)
-            worst_reg_faces = [self.valid_face_ids[int(p)] for p in order[: min(16, len(order))] if reg_inc[p] > 0.0]
+            reg_cap = min(len(order), max(32, len(order) // 4))
+            worst_reg_faces = [
+                self.valid_face_ids[int(p)] for p in order[:reg_cap] if reg_inc[p] > 0.0
+            ]
 
         passed = bool(
             canvas_ok
@@ -361,15 +428,40 @@ class _FastFairnessChecker:
             "med_area_ratio": med_area_ratio,
             "mean_reg_after": mean_reg_after,
             "polys": polys,
+            "cur_areas": cur_areas,
+            "cur_regs": cur_regs,
         }
+
+
+def _pair_weight_for_obj(
+    checker: _FastFairnessChecker,
+    ea: int,
+    eb: int,
+    face_pressure: np.ndarray,
+) -> tuple[float, bool]:
+    shared = len(checker.edge_node_sets[ea] & checker.edge_node_sets[eb])
+    pi_sum = float(face_pressure[ea] + face_pressure[eb])
+    if shared == 0:
+        return 1.0 + 3.0 * pi_sum, True
+    if shared <= 2:
+        return 0.15 * pi_sum, False
+    return 0.0, False
 
 
 def _evaluate_overlap_objective(
     checker: _FastFairnessChecker,
     polys: Sequence[Polygon | None],
     face_pressure: np.ndarray,
+    *,
+    prev_obj: dict[str, Any] | None = None,
+    affected_faces: set[int] | None = None,
 ) -> dict[str, Any]:
-    """Compute omega(C), weighted overlap sum sum(w_pres * A_ov), total overlaps, and W0 overlaps."""
+    """Compute omega(C), weighted overlap sum, total overlaps, and W0 overlaps.
+
+    When `prev_obj` and a small `affected_faces` set are provided, updates only pairs
+    incident to `affected_faces` via AABB prefiltering and skips `clique_witness` when
+    weighted overlap worsened beyond the acceptance margin.
+    """
     valid_polys: list[Polygon] = []
     valid_eids: list[int] = []
     for e_idx in checker.valid_face_ids:
@@ -386,6 +478,102 @@ def _evaluate_overlap_objective(
             "total_overlaps": 0,
             "w0_overlaps": 0,
             "overlaps": [],
+            "pair_weighted": {},
+            "pair_w0": set(),
+        }
+
+    if (
+        prev_obj is not None
+        and affected_faces is not None
+        and "pair_weighted" in prev_obj
+        and 0 < len(affected_faces) < max(4, n_valid // 2)
+    ):
+        # Incremental update: retain unaffected pairs from prev_obj verbatim.
+        aff_set = affected_faces
+        old_pw: dict[tuple[int, int], float] = prev_obj["pair_weighted"]
+        old_w0: set[tuple[int, int]] = prev_obj["pair_w0"]
+        pair_weighted: dict[tuple[int, int], float] = {}
+        pair_w0: set[tuple[int, int]] = set()
+        weighted_sum = 0.0
+        for key, wv in old_pw.items():
+            if key[0] not in aff_set and key[1] not in aff_set:
+                pair_weighted[key] = wv
+                weighted_sum += wv
+                if key in old_w0:
+                    pair_w0.add(key)
+
+        # Query only affected faces against all valid faces using fast vectorized AABBs.
+        bboxes = np.array([p.bounds for p in valid_polys], dtype=np.float64)
+        aff_pos = [pos for pos, eid in enumerate(valid_eids) if eid in aff_set]
+        cand_l: list[int] = []
+        cand_r: list[int] = []
+        seen_c: set[tuple[int, int]] = set()
+        for a_p in aff_pos:
+            bx0, by0, bx1, by1 = bboxes[a_p]
+            hit = (
+                (bboxes[:, 0] <= bx1)
+                & (bboxes[:, 2] >= bx0)
+                & (bboxes[:, 1] <= by1)
+                & (bboxes[:, 3] >= by0)
+            )
+            for nb_p in np.flatnonzero(hit).tolist():
+                if nb_p == a_p:
+                    continue
+                k_p = (a_p, nb_p) if a_p < nb_p else (nb_p, a_p)
+                if k_p not in seen_c:
+                    seen_c.add(k_p)
+                    cand_l.append(k_p[0])
+                    cand_r.append(k_p[1])
+
+        if cand_l:
+            shapes = np.asarray(valid_polys, dtype=object)
+            cl = np.asarray(cand_l, dtype=np.int64)
+            cr = np.asarray(cand_r, dtype=np.int64)
+            ihit = shapely.intersects(shapes[cl], shapes[cr])
+            if np.any(ihit):
+                cl_h = cl[ihit]
+                cr_h = cr[ihit]
+                areas = shapely.area(shapely.intersection(shapes[cl_h], shapes[cr_h]))
+                for l_pos, r_pos, area_val in zip(cl_h.tolist(), cr_h.tolist(), areas.tolist(), strict=True):
+                    if area_val <= AREA_TOLERANCE:
+                        continue
+                    ea = valid_eids[l_pos]
+                    eb = valid_eids[r_pos]
+                    key = (ea, eb) if ea < eb else (eb, ea)
+                    w_pair, is_w0 = _pair_weight_for_obj(checker, ea, eb, face_pressure)
+                    wv = w_pair * float(area_val)
+                    pair_weighted[key] = wv
+                    weighted_sum += wv
+                    if is_w0:
+                        pair_w0.add(key)
+
+        w0_count = len(pair_w0)
+        # Fast rejection: if weighted_overlap worsened > +15%, even an omega decrease would be rejected.
+        if weighted_sum > prev_obj["weighted_overlap"] * 1.15 + 1e-12:
+            return {
+                "omega": int(prev_obj["omega"]) + 1,
+                "weighted_overlap": float(weighted_sum),
+                "total_overlaps": len(pair_weighted),
+                "w0_overlaps": int(w0_count),
+                "overlaps": list(pair_weighted.keys()),
+                "pair_weighted": pair_weighted,
+                "pair_w0": pair_w0,
+            }
+
+        overlaps = list(pair_weighted.keys())
+        adj: list[set[int]] = [set() for _ in range(checker.n_edges)]
+        for ea, eb in overlaps:
+            adj[ea].add(eb)
+            adj[eb].add(ea)
+        omega = len(clique_witness(adj, max(1, n_valid))) if overlaps else 1
+        return {
+            "omega": int(omega),
+            "weighted_overlap": float(weighted_sum),
+            "total_overlaps": len(overlaps),
+            "w0_overlaps": int(w0_count),
+            "overlaps": overlaps,
+            "pair_weighted": pair_weighted,
+            "pair_w0": pair_w0,
         }
 
     left, right = STRtree(valid_polys).query(valid_polys, predicate="intersects")
@@ -398,40 +586,44 @@ def _evaluate_overlap_objective(
             "total_overlaps": 0,
             "w0_overlaps": 0,
             "overlaps": [],
+            "pair_weighted": {},
+            "pair_w0": set(),
         }
 
     shapes = np.asarray(valid_polys, dtype=object)
     areas = shapely.area(shapely.intersection(shapes[left], shapes[right]))
 
-    adj: list[set[int]] = [set() for _ in range(checker.n_edges)]
-    overlaps: list[tuple[int, int]] = []
+    adj = [set() for _ in range(checker.n_edges)]
+    overlaps = []
+    pair_weighted = {}
+    pair_w0 = set()
     weighted_sum = 0.0
-    w0_count = 0
 
     for l_pos, r_pos, area_val in zip(left.tolist(), right.tolist(), areas.tolist(), strict=True):
         if area_val <= AREA_TOLERANCE:
             continue
         ea = valid_eids[l_pos]
         eb = valid_eids[r_pos]
-        overlaps.append((ea, eb) if ea < eb else (eb, ea))
+        key = (ea, eb) if ea < eb else (eb, ea)
+        overlaps.append(key)
         adj[ea].add(eb)
         adj[eb].add(ea)
-        shared = len(checker.edge_node_sets[ea] & checker.edge_node_sets[eb])
-        pi_sum = float(face_pressure[ea] + face_pressure[eb])
-        if shared == 0:
-            w0_count += 1
-            w_pair = 1.0 + 3.0 * pi_sum
-            weighted_sum += w_pair * float(area_val)
-        elif shared <= 2:
-            weighted_sum += 0.15 * pi_sum * float(area_val)
+        w_pair, is_w0 = _pair_weight_for_obj(checker, ea, eb, face_pressure)
+        wv = w_pair * float(area_val)
+        pair_weighted[key] = wv
+        weighted_sum += wv
+        if is_w0:
+            pair_w0.add(key)
 
     omega = len(clique_witness(adj, max(1, n_valid))) if overlaps else 1
     return {
         "omega": int(omega),
         "weighted_overlap": float(weighted_sum),
         "total_overlaps": len(overlaps),
-        "w0_overlaps": int(w0_count),
+        "w0_overlaps": len(pair_w0),
         "overlaps": overlaps,
+        "pair_weighted": pair_weighted,
+        "pair_w0": pair_w0,
     }
 
 
@@ -851,11 +1043,13 @@ def _repair_candidate_xy(
     safe_xy: np.ndarray,
     cand_xy: np.ndarray,
     *,
-    max_repair_passes: int = 8,
+    max_repair_passes: int = 6,
+    base_chk: dict[str, Any] | None = None,
+    moved_nodes: set[int] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Selectively pull back only violating faces/nodes toward safe_xy to preserve valid unfolding."""
     cur = checker.project_xy(cand_xy)
-    chk = checker.check(cur)
+    chk = checker.check(cur, base_chk=base_chk, moved_nodes=moved_nodes)
     if chk["passed"]:
         return cur, chk
 
@@ -870,27 +1064,28 @@ def _repair_candidate_xy(
             if ring is not None:
                 pull_nodes.update(int(v) for v in ring.tolist())
         if not pull_nodes and chk["worst_reg_faces"]:
-            for e_idx in chk["worst_reg_faces"][:8]:
+            n_pull = len(chk["worst_reg_faces"]) if rep_pass >= max_repair_passes - 3 else min(16, len(chk["worst_reg_faces"]))
+            for e_idx in chk["worst_reg_faces"][:n_pull]:
                 ring = checker.rings[e_idx]
                 if ring is not None:
                     pull_nodes.update(int(v) for v in ring.tolist())
         if not pull_nodes and not chk["agg_ok"]:
             # Aggregate area floor missed: gently blend all moved vertices back toward safe_xy.
             cur = checker.project_xy(0.75 * cur + 0.25 * safe_xy)
-            chk = checker.check(cur)
+            chk = checker.check(cur, base_chk=base_chk, moved_nodes=moved_nodes)
             if chk["passed"]:
                 return cur, chk
             continue
         if not pull_nodes:
             break
 
-        # Progressive pullback: earlier passes blend 0.5, final passes snap stubborn violators to safe_xy.
+        # Progressive pullback: earlier passes blend 0.45, final passes snap stubborn violators to safe_xy.
         blend = 0.0 if rep_pass >= max_repair_passes - 2 else 0.45
         for v in pull_nodes:
             if v not in checker.frozen_nodes:
                 cur[v] = blend * cur[v] + (1.0 - blend) * safe_xy[v]
         cur = checker.project_xy(cur)
-        chk = checker.check(cur)
+        chk = checker.check(cur, base_chk=chk, moved_nodes=pull_nodes)
         if chk["passed"]:
             return cur, chk
 
@@ -1025,10 +1220,12 @@ def _apply_community_unfolding(
     checker: _FastFairnessChecker,
     cur_xy: np.ndarray,
     cur_obj: dict[str, Any],
+    cur_chk: dict[str, Any],
     comps: Sequence[dict[str, Any]],
     face_pressure: np.ndarray,
     void_cells: Sequence[dict[str, Any]],
     cfg: ClusterDetanglerConfig,
+    deadline: float,
 ) -> tuple[np.ndarray, dict[str, Any], np.ndarray, np.ndarray, list[dict[str, Any]], int, int]:
     """Step 1(b) + Step 2 + Step 3: Shared-community unfolding & Free-mode chord compaction."""
     n_edges = checker.n_edges
@@ -1040,6 +1237,7 @@ def _apply_community_unfolding(
 
     best_xy = cur_xy.copy()
     best_obj = cur_obj
+    best_chk = cur_chk
 
     # Identify dense single connected components needing internal community unfolding.
     ov_deg = np.zeros(n_edges, dtype=np.int64)
@@ -1173,10 +1371,15 @@ def _apply_community_unfolding(
             })
 
         # Step 3a: Iterative multi-step collective community unfolding toward {t_c}.
+        # Reserve >= 65% of remaining budget for incremental Step 3b per-community polish.
+        rem_total = max(0.5, deadline - time.perf_counter())
+        step3a_deadline = time.perf_counter() + 0.35 * rem_total
         n_steps = max(1, int(cfg.unfold_micro_steps))
         angle_grid = (0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0) if cfg.mode == "free" else (0.0, 10.0, -10.0)
 
         for step_idx in range(n_steps):
+            if time.perf_counter() > step3a_deadline:
+                break
             frac_rem = 1.0 / float(n_steps - step_idx)
             cur_centers = np.array([best_xy[c_nodes].mean(axis=0) for c_nodes in communities], dtype=np.float64)
             step_targets = cur_centers + frac_rem * (targets - cur_centers)
@@ -1239,24 +1442,30 @@ def _apply_community_unfolding(
                     prop_xy[v] = 0.55 * prop_xy[v] + 0.45 * (best_xy[v] + avg_shift)
 
                 # Backtrack step sizes with selective per-violation repair.
-                for alpha in (1.0, 0.75, 0.5, 0.30, 0.15):
+                for alpha in (1.0, 0.75, 0.5, 0.25):
+                    if time.perf_counter() > step3a_deadline:
+                        break
                     trial_xy = best_xy + alpha * (prop_xy - best_xy)
-                    rep_xy, chk = _repair_candidate_xy(checker, best_xy, trial_xy)
+                    rep_xy, chk = _repair_candidate_xy(
+                        checker, best_xy, trial_xy, max_repair_passes=5,
+                    )
                     if not chk["passed"]:
                         continue
                     cand_obj = _evaluate_overlap_objective(checker, chk["polys"], face_pressure)
                     if _is_better_objective(best_obj, cand_obj):
                         best_xy = rep_xy
                         best_obj = cand_obj
+                        best_chk = chk
                         step_improved = True
                         break
-                if step_improved:
+                if step_improved or time.perf_counter() > step3a_deadline:
                     break
+            if (not step_improved) or time.perf_counter() > step3a_deadline:
+                break
 
-        # Step 3b: Per-community pressure-ordered polish with smooth 1-hop bridge co-shift
-        # (and Free-mode local chord compaction) across 2 passes so communities cascade into void space.
-        if cfg.enable_per_community_polish:
-            # Precompute 1-hop / 2-hop shared-face neighbors per community for smooth bridge co-shift.
+        # Step 3b: Time-budgeted, incremental per-community polish with smooth 1-hop/2-hop bridge co-shift.
+        if cfg.enable_per_community_polish and time.perf_counter() < deadline:
+            is_large_comp = len(checker.valid_face_ids) >= 300
             comm_hop1: list[list[int]] = []
             comm_hop2: list[list[int]] = []
             for cid, c_nodes in enumerate(communities):
@@ -1268,7 +1477,7 @@ def _apply_community_unfolding(
                             if u not in c_set and u not in checker.frozen_nodes:
                                 h1.add(u)
                 h2: set[int] = set()
-                if len(h1) <= 64:
+                if len(h1) <= (32 if is_large_comp else 64):
                     for u in h1:
                         for e_idx in checker.node_incident_faces[u]:
                             for w in checker.edge_node_sets[e_idx]:
@@ -1278,12 +1487,26 @@ def _apply_community_unfolding(
                 comm_hop2.append(sorted(h2))
 
             comm_order = sorted(range(n_comm), key=lambda cid: (-float(pressures[cid]), -len(communities[cid]), cid))
-            for _polish_pass in range(2):
+            if is_large_comp:
+                comm_order = comm_order[: min(len(comm_order), 10)]
+            max_passes = 1 if is_large_comp else 2
+            alphas_polish = (1.0, 0.5) if is_large_comp else (1.0, 0.6, 0.3)
+
+            for _polish_pass in range(max_passes):
+                if time.perf_counter() > deadline:
+                    break
                 pass_any_accept = False
                 for cid in comm_order:
+                    if time.perf_counter() > deadline:
+                        break
                     c_nodes = communities[cid]
                     h1_nodes = comm_hop1[cid]
                     h2_nodes = comm_hop2[cid]
+                    moved_set = set(c_nodes) | set(h1_nodes) | set(h2_nodes)
+                    aff_faces: set[int] = set()
+                    for v in moved_set:
+                        aff_faces.update(checker.node_incident_faces[v])
+
                     cur_ctr = best_xy[c_nodes].mean(axis=0)
                     to_t = targets[cid] - cur_ctr
                     dist_t = float(np.hypot(to_t[0], to_t[1]))
@@ -1300,18 +1523,24 @@ def _apply_community_unfolding(
                         else 0.24 * checker.s_ref
                     )
                     if probe_mag > 1e-6 * checker.s_ref:
-                        ortho = np.array([-base_u[1], base_u[0]], dtype=np.float64)
-                        dir_list.extend([base_u * probe_mag, ortho * probe_mag, -ortho * probe_mag])
+                        dir_list.append(base_u * probe_mag)
+                        if not is_large_comp:
+                            ortho = np.array([-base_u[1], base_u[0]], dtype=np.float64)
+                            dir_list.extend([ortho * probe_mag, -ortho * probe_mag])
 
                     kappas_try = (
                         (float(chord_compact_factor[cid]), 1.0)
-                        if (cfg.mode == "free" and chord_compact_factor[cid] < 0.999)
-                        else (1.0,)
+                        if (cfg.mode == "free" and chord_compact_factor[cid] < 0.999 and not is_large_comp)
+                        else (float(chord_compact_factor[cid]) if cfg.mode == "free" else 1.0,)
                     )
                     for shift_vec in dir_list:
+                        if time.perf_counter() > deadline:
+                            break
                         accepted_dir = False
                         for kappa_p in kappas_try:
-                            for alpha in (1.0, 0.6, 0.3):
+                            for alpha in alphas_polish:
+                                if time.perf_counter() > deadline:
+                                    break
                                 trial_xy = best_xy.copy()
                                 step_v = alpha * shift_vec
                                 if kappa_p < 0.999:
@@ -1322,19 +1551,32 @@ def _apply_community_unfolding(
                                 else:
                                     for v in c_nodes:
                                         trial_xy[v] = best_xy[v] + step_v
-                                # Smooth 1-hop / 2-hop bridge co-shift prevents bridge-face tearing.
                                 for u in h1_nodes:
                                     trial_xy[u] = best_xy[u] + 0.55 * step_v
                                 for w in h2_nodes:
                                     trial_xy[w] = best_xy[w] + 0.22 * step_v
 
-                                rep_xy, chk = _repair_candidate_xy(checker, best_xy, trial_xy, max_repair_passes=6)
+                                rep_xy, chk = _repair_candidate_xy(
+                                    checker,
+                                    best_xy,
+                                    trial_xy,
+                                    max_repair_passes=4,
+                                    base_chk=best_chk,
+                                    moved_nodes=moved_set,
+                                )
                                 if not chk["passed"]:
                                     continue
-                                cand_obj = _evaluate_overlap_objective(checker, chk["polys"], face_pressure)
+                                cand_obj = _evaluate_overlap_objective(
+                                    checker,
+                                    chk["polys"],
+                                    face_pressure,
+                                    prev_obj=best_obj,
+                                    affected_faces=aff_faces,
+                                )
                                 if _is_better_objective(best_obj, cand_obj):
                                     best_xy = rep_xy
                                     best_obj = cand_obj
+                                    best_chk = chk
                                     accepted_dir = True
                                     pass_any_accept = True
                                     break
@@ -1432,8 +1674,10 @@ def run_cluster_detangler(
         community_targets.extend(meta_indep)
 
         # Step 1(b)+2+3: Internal shared-community unfolding & Free-mode chord compaction.
+        cur_chk = checker.check(cur_xy)
+        deadline = t0 + max(1.0, float(config.time_budget_seconds))
         cur_xy, cur_obj, ft_comm, ht_comm, meta_comm, n_communities, n_bridges = _apply_community_unfolding(
-            checker, cur_xy, cur_obj, comps, face_pressure, void_cells, config,
+            checker, cur_xy, cur_obj, cur_chk, comps, face_pressure, void_cells, config, deadline,
         )
         mask_c = ht_comm > 0
         face_targets[mask_c] = ft_comm[mask_c]
