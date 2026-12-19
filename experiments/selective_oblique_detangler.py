@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 from collections import deque
 from dataclasses import asdict, dataclass, replace
+import heapq
 import json
 import math
 import os
@@ -65,11 +66,13 @@ from experiments.visnotes_oblique_metrics import (
     DEFAULT_ALPHA_CAP_DEG,
     DEFAULT_SPARSE_COORD_TOL,
     DEFAULT_TAU_LAYER,
+    DEFAULT_VERTICAL_ANGLE_DEG,
     FIXED_CANVAS_CENTER,
     attach_layer_node_coords,
     compute_oblique_penetration_3d,
     compute_pillar_crossings_25d,
     compute_pillar_geometry_stats,
+    compute_shape_retention_diagnostics,
     evaluate_five_invariants,
     evaluate_oblique_readability,
     evaluate_oblique_visibility_fixed_canvas,
@@ -78,6 +81,7 @@ from experiments.visnotes_oblique_metrics import (
 )
 from experiments.visnotes_readability_metrics import (
     DEFAULT_ETA_MAX,
+    DEFAULT_FIGURE_WIDTH_PT,
     DEFAULT_RHO_MIN,
     DEFAULT_W_VIS,
     compute_target_face_scales,
@@ -92,6 +96,7 @@ from experiments.visnotes_visibility import (
     projection_matrix,
 )
 from native.co_unfold_kernel import CoUnfoldKernel
+from solve_layers import dsatur_coloring
 
 
 EPS = 1e-12
@@ -105,24 +110,72 @@ _FACE_POS_AREA_EPS = 1e-12
 
 @dataclass(frozen=True)
 class SelectiveObliqueConfig:
-    """Configuration for Rev. 5 Stage 2 Selective Oblique-Pillar Detangling."""
+    """Configuration for Rev. 6 Phase 6A Stage 2 Selective Oblique-Pillar Detangling."""
 
     mode: str = "free"  # "free" | "anchored" | "fixed"
     tau: float | None = None
     alpha_cap_deg: float = DEFAULT_ALPHA_CAP_DEG
-    alpha_soft_deg: float = 22.0
+    alpha_soft_deg: float = 28.0
     tau_layer: float = DEFAULT_TAU_LAYER
-    q_max: float = 0.40
-    q_seg_max: float = 0.46
-    collar_seg_max: float = 0.50
+    q_max: float = 0.32
+    q_seg_max: float = 0.35
+    collar_seg_max: float = 0.39
     w_vis: int = DEFAULT_W_VIS
 
-    # Optimization & repair budgets
+    # Shape preservation & continuous O1 -> O2 -> O3 homotopy schedule (Rev. 6 §2.1-2.2)
+    reg_blend: float = 0.15  # 0.0 = Stage 1 ARAP only; 0.15 = best Rev. 6 balance
+    w_reg_o1: float = 24.0
+    w_reg_o2: float = 32.0
+    w_goldi_o1: float = 5.0
+    w_goldi_o2: float = 6.0
+    w_sep_o1: float = 24.0
+    w_sep_o2: float = 36.0
+    w_guard_o1: float = 80.0
+    w_guard_o2: float = 120.0
+    w_guard_o3: float = 180.0
+    # Lower soft vertical pull inside the <=39% active budget (collar_seg_max=0.39 structurally guarantees VPR >= 61%)
+    w_vert_o1: float = 0.20
+    w_vert_o2: float = 0.40
+    # Detangling vs restraint force balance (Rev. 6 Iteration 3)
+    w_can_o1: float = 32.0
+    w_can_o2: float = 36.0
+    w_can_o3: float = 28.0
+    w_stag_o1: float = 12.0
+    w_stag_o2: float = 14.0
+    w_stag_o3: float = 10.0
+    w_pierce_o1: float = 36.0
+    w_pierce_o2: float = 48.0
+    w_pierce_o3: float = 40.0
+    w_cohere_val: float = 2.5
+    w_smooth_o1: float = 2.5
+    w_smooth_o2: float = 3.0
+    c_anc_o1: float = 0.06
+    c_anc_o2: float = 0.09
+    w_tilt_soft_o1: float = 1.5
+    w_tilt_soft_o2: float = 2.5
+    seg_efficiency_cost: float = 0.15
+    collar_coh_scale: float = 0.35
+    lambda_area_o1: float = 0.35
+    lambda_area_o2: float = 0.70
+    lambda_area_o3: float = 1.00
+    base_area_floor_ratio: float = 0.90
+
+    # H5 / H6 cross-cluster coherence & fan-aligned initialization (Rev. 6 §2.2, §2.4)
+    enable_sparse_gate: bool = True
+    enable_cross_cluster_coherence: bool = True
+    cross_cluster_coh_weight: float = 0.65
+    cross_cluster_coh_radius_mult: float = 3.0
+    h6_fan_max_deg: float = 25.0
+    h6_perp_bend_scale: float = 0.0
+    h6_amp_scale: float = 0.18
+    h6_amp_rbase_mult: float = 0.80
+
+    # Optimization & repair budgets (kept configurable; do not blindly cap to 40)
     o1_iters: int = 55
     o2_iters: int = 55
-    o3_repair_rounds: int = 2
-    o3_repair_iters: int = 30
-    h8_max_passes: int = 12
+    o3_repair_rounds: int = 3
+    o3_repair_iters: int = 35
+    h8_max_passes: int = 20
     h8_chain_sweeps: int = 40
     h8_bisect_steps: int = 10
     max_same_pairs: int = 24000
@@ -162,8 +215,30 @@ class SelectiveObliqueConfig:
             raise ValueError(f"tau_layer must be finite and non-negative, got {self.tau_layer!r}")
         if not (0.0 <= self.q_max <= 1.0 and 0.0 <= self.q_seg_max <= 1.0 and 0.0 <= self.collar_seg_max <= 1.0):
             raise ValueError("Budget fractions q_max, q_seg_max, collar_seg_max must lie in [0, 1].")
-        if self.o1_iters < 0 or self.o2_iters < 0:
-            raise ValueError("o1_iters and o2_iters must be >= 0.")
+        if not (math.isfinite(self.reg_blend) and 0.0 <= self.reg_blend <= 1.0):
+            raise ValueError(f"reg_blend must lie in [0, 1], got {self.reg_blend!r}")
+        if not (math.isfinite(self.base_area_floor_ratio) and 0.0 <= self.base_area_floor_ratio <= 1.0):
+            raise ValueError(f"base_area_floor_ratio must lie in [0, 1], got {self.base_area_floor_ratio!r}")
+        if not (0.0 <= self.lambda_area_o1 <= self.lambda_area_o2 <= self.lambda_area_o3 <= 1.5):
+            raise ValueError("lambda_area_o1 <= lambda_area_o2 <= lambda_area_o3 must lie in [0, 1.5].")
+        if not (math.isfinite(self.cross_cluster_coh_weight) and 0.0 <= self.cross_cluster_coh_weight <= 1.0):
+            raise ValueError("cross_cluster_coh_weight must lie in [0, 1].")
+        if not (math.isfinite(self.cross_cluster_coh_radius_mult) and self.cross_cluster_coh_radius_mult >= 0.0):
+            raise ValueError("cross_cluster_coh_radius_mult must be >= 0.")
+        if not (math.isfinite(self.h6_fan_max_deg) and 0.0 <= self.h6_fan_max_deg <= 90.0):
+            raise ValueError("h6_fan_max_deg must lie in [0, 90].")
+        if not (math.isfinite(self.h6_perp_bend_scale) and self.h6_perp_bend_scale >= 0.0):
+            raise ValueError("h6_perp_bend_scale must be >= 0.")
+        if not (math.isfinite(self.h6_amp_scale) and self.h6_amp_scale >= 0.0):
+            raise ValueError("h6_amp_scale must be >= 0.")
+        if not (math.isfinite(self.h6_amp_rbase_mult) and self.h6_amp_rbase_mult >= 0.0):
+            raise ValueError("h6_amp_rbase_mult must be >= 0.")
+        if not (math.isfinite(self.seg_efficiency_cost) and self.seg_efficiency_cost >= 0.0):
+            raise ValueError("seg_efficiency_cost must be >= 0.")
+        if not (math.isfinite(self.collar_coh_scale) and 0.0 <= self.collar_coh_scale <= 1.0):
+            raise ValueError("collar_coh_scale must lie in [0, 1].")
+        if self.o1_iters < 0 or self.o2_iters < 0 or self.o3_repair_iters < 0:
+            raise ValueError("o1_iters, o2_iters, and o3_repair_iters must be >= 0.")
 
 
 def _vlog(cfg: SelectiveObliqueConfig, t0: float, tag: str, extra: str = "") -> None:
@@ -741,8 +816,10 @@ def detect_and_cluster_25d_congestion(
     space: _LayeredInstanceSpace,
     target_scales: Mapping[str, Any],
     cfg: SelectiveObliqueConfig,
+    *,
+    s1_mvar: float | None = None,
 ) -> dict[str, Any]:
-    """H5 (Algorithm 3): Absolute-calibrated 2.5D congestion diagnostic & chimney clustering."""
+    """H5 (Algorithm 3, Rev. 6): Graph-level sparse gate + strict per-face congestion + cross-cluster P_coh."""
     t0 = time.perf_counter()
     valid_faces = space.valid_faces
     n_valid = len(valid_faces)
@@ -750,7 +827,12 @@ def detect_and_cluster_25d_congestion(
     r_star = np.asarray(target_scales["r_star"], dtype=np.float64)
     r_base = float(target_scales["r_base"])
 
-    def _empty_result() -> dict[str, Any]:
+    def _empty_result(
+        reason: str | None = None,
+        *,
+        mean_depth: float = 0.0,
+        strict_hot_ratio: float = 0.0,
+    ) -> dict[str, Any]:
         return {
             "clusters": [],
             "hot_faces": set(),
@@ -762,17 +844,22 @@ def detect_and_cluster_25d_congestion(
             "w_vert_mult": np.ones(n_segs, dtype=np.float64),
             "inst_clusters": {},
             "coh_pairs": [],
+            "intra_coh_pair_count": 0,
+            "cross_coh_pair_count": 0,
             "scores": {},
             "active_segment_count": 0,
             "total_segment_count": n_segs,
             "active_segment_ratio": 0.0,
+            "sparse_gate_reason": reason,
+            "mean_overlap_depth": float(mean_depth),
+            "strict_hot_face_ratio": float(strict_hot_ratio),
             "elapsed_seconds": float(time.perf_counter() - t0),
         }
 
     if n_valid == 0 or space.k_count < 2:
-        return _empty_result()
+        return _empty_result("degenerate_graph")
 
-    # Non-strawman unconstrained control: bypass selective clustering & vertical budget
+    # Non-strawman unconstrained control: bypass selective clustering, sparse gate & vertical budget
     if cfg.unconstrained_mode:
         all_free = set(range(space.n_inst))
         return {
@@ -786,12 +873,22 @@ def detect_and_cluster_25d_congestion(
             "w_vert_mult": np.zeros(n_segs, dtype=np.float64),
             "inst_clusters": {iid: [0] for iid in all_free},
             "coh_pairs": [],
+            "intra_coh_pair_count": 0,
+            "cross_coh_pair_count": 0,
             "scores": {},
             "active_segment_count": n_segs,
             "total_segment_count": n_segs,
             "active_segment_ratio": 1.0 if n_segs > 0 else 0.0,
+            "sparse_gate_reason": None,
+            "mean_overlap_depth": 0.0,
+            "strict_hot_face_ratio": 1.0,
             "elapsed_seconds": float(time.perf_counter() - t0),
         }
+
+    # Graph-Level Sparse Gate (branch A): K <= 4 and global MVAR_s1 >= 0.90 -> 100% vertical bypass
+    used_layers = len({int(space.z[f]) for f in valid_faces})
+    if cfg.enable_sparse_gate and used_layers <= 4 and s1_mvar is not None and float(s1_mvar) >= 0.90:
+        return _empty_result("graph_level_k_mvar")
 
     # 1. Per-face absolute-calibrated clutter score s_clut(f)
     occ_map, xing_map, depth_map = _compute_per_face_window_visibility_and_crossings(
@@ -810,6 +907,7 @@ def detect_and_cluster_25d_congestion(
         if vidx is not None:
             pierce_node_cnt[vidx] = pierce_node_cnt.get(vidx, 0) + 1
 
+    mean_depth = float(sum(depth_map.get(f, 0) for f in valid_faces) / max(1, n_valid))
     scores: dict[int, float] = {}
     cand_faces: list[int] = []
     for f in valid_faces:
@@ -827,36 +925,71 @@ def detect_and_cluster_25d_congestion(
         s_clut = 0.35 * o_f + 0.25 * d_f + 0.25 * x_f + 0.15 * p_f
         scores[f] = s_clut
 
+        # Rev. 6 §2.4: Remove standalone pierce_f >= 1 trigger to prevent sparse misfire
         is_abs_cong = (
             (depth_f >= 3 and occ_f >= 0.25)
-            or (pierce_f >= 1)
-            or (xing_f >= 2.0 * float(k_f))
+            or (pierce_f >= 2 and depth_f >= 2)
+            or (xing_f >= 2.0 * float(k_f) and occ_f >= 0.20)
         )
         if is_abs_cong and s_clut >= 0.35:
             cand_faces.append(f)
 
+    strict_hot_ratio = float(len(cand_faces) / max(1, n_valid))
+    # Graph-Level Sparse Gate (branch B): |F_hot_strict| / |E_face| < 0.05 and mean_depth < 2.2
+    if cfg.enable_sparse_gate and strict_hot_ratio < 0.05 and mean_depth < 2.2:
+        res = _empty_result(
+            "graph_level_low_hot_ratio",
+            mean_depth=mean_depth,
+            strict_hot_ratio=strict_hot_ratio,
+        )
+        res["scores"] = scores
+        return res
+
     cand_faces.sort(key=lambda f: (-scores[f], f))
 
-    # 2. Dual-Budget Vertical-First Selection (|F_hot| <= q_max * |E_face| AND active_seg <= q_seg_max)
+    # 2. Marginal segment-efficiency dual-budget selection (|F_hot| <= q_max*|E_face| AND active_seg <= q_seg_max)
+    # Maximizes congested faces resolved per newly unlocked segment, avoiding high-degree hub starvation.
     max_hot_faces = int(math.floor(cfg.q_max * float(n_valid)))
     max_active_segs_core = int(math.floor(cfg.q_seg_max * float(n_segs) + 1e-9)) if n_segs > 0 else 0
     hot_faces: list[int] = []
     active_segs: set[int] = set()
+    face_seg_sets: dict[int, set[int]] = {
+        f: {sidx for iid in space.face_inst_rings[f] for sidx in space.inst_to_segs[iid]}
+        for f in cand_faces
+    }
+    eff_c = max(0.0, float(cfg.seg_efficiency_cost))
+    heap: list[tuple[float, int, int, int]] = []
     for f in cand_faces:
-        if len(hot_faces) >= max_hot_faces:
-            break
-        new_segs = {
-            sidx
-            for iid in space.face_inst_rings[f]
-            for sidx in space.inst_to_segs[iid]
-        }
-        if n_segs > 0 and len(active_segs | new_segs) > max_active_segs_core:
+        d_seg = len(face_seg_sets[f])
+        if n_segs > 0 and d_seg > max_active_segs_core:
             continue
+        eff = scores[f] / (1.0 + eff_c * float(d_seg))
+        heapq.heappush(heap, (-eff, f, 0, d_seg))
+    selected_set: set[int] = set()
+    ver_counter = 0
+    while heap and len(hot_faces) < max_hot_faces:
+        neg_eff, f, _, cached_dseg = heapq.heappop(heap)
+        if f in selected_set:
+            continue
+        f_segs = face_seg_sets[f]
+        new_delta = len(f_segs - active_segs)
+        if n_segs > 0 and (len(active_segs) + new_delta) > max_active_segs_core:
+            continue
+        if new_delta != cached_dseg:
+            ver_counter += 1
+            eff = scores[f] / (1.0 + eff_c * float(new_delta))
+            heapq.heappush(heap, (-eff, f, ver_counter, new_delta))
+            continue
+        selected_set.add(f)
         hot_faces.append(f)
-        active_segs.update(new_segs)
+        active_segs.update(f_segs)
 
     if len(hot_faces) < 4:
-        res = _empty_result()
+        res = _empty_result(
+            "per_face_insufficient_hot",
+            mean_depth=mean_depth,
+            strict_hot_ratio=strict_hot_ratio,
+        )
         res["scores"] = scores
         return res
 
@@ -940,7 +1073,11 @@ def detect_and_cluster_25d_congestion(
         clusters.sort(key=lambda c: (-len(c), c[0]))
 
     if not clusters:
-        res = _empty_result()
+        res = _empty_result(
+            "no_valid_clusters",
+            mean_depth=mean_depth,
+            strict_hot_ratio=strict_hot_ratio,
+        )
         res["scores"] = scores
         return res
 
@@ -1016,15 +1153,18 @@ def detect_and_cluster_25d_congestion(
         if (ia in i_collar or ib in i_collar) or ((ia in i_vert) ^ (ib in i_vert)):
             w_vert_mult[sidx] = 2.0
 
-    # Degree-normalized parallel coherence graph P_coh within each cluster
+    # Degree-normalized parallel coherence graph P_coh:
+    # - Intra-cluster pairs: weight 1.0
+    # - Cross-cluster boundary pairs (d_xy <= 3.0 * r_base, Z-overlapping): weight 0.65 (Rev. 6 §2.2)
     coh_pairs: list[tuple[int, int, float]] = []
+    intra_pair_cnt = 0
+    cross_pair_cnt = 0
     if cfg.enable_parallel_coherence and n_segs >= 2:
         t_cap = math.tan(math.radians(cfg.alpha_cap_deg))
         denom_xy2 = 2.0 * ((2.5 * max(r_base, 1e-6)) ** 2)
         raw_edges: dict[tuple[int, int], float] = {}
 
         for cid, _ in enumerate(clusters):
-            # Active segments belonging to cluster cid
             c_segs: list[int] = []
             for s in space.segments:
                 ia, ib = s["inst_a"], s["inst_b"]
@@ -1059,7 +1199,7 @@ def detect_and_cluster_25d_congestion(
                         continue
                     ov_ratio = ov_z / max(1e-12, min(len1, s2["dz_phys"]))
                     d2 = float(np.sum((pts_s[loc_i] - pts_s[loc_j]) ** 2))
-                    w_hat = math.exp(-d2 / denom_xy2) * ov_ratio
+                    w_hat = 1.0 * math.exp(-d2 / denom_xy2) * ov_ratio
                     if w_hat > 1e-4:
                         cands.append((d2, s2_idx, w_hat))
                 cands.sort(key=lambda item: (item[0], item[1]))
@@ -1067,8 +1207,77 @@ def detect_and_cluster_25d_congestion(
                     pa, pb = (s1_idx, s2_idx) if s1_idx < s2_idx else (s2_idx, s1_idx)
                     if w_hat > raw_edges.get((pa, pb), 0.0):
                         raw_edges[(pa, pb)] = w_hat
+        intra_pair_cnt = len(raw_edges)
+
+        # Inter-cluster boundary coherence (eliminates head-on collisions across cluster seams)
+        if cfg.enable_cross_cluster_coherence and len(clusters) >= 2 and cfg.cross_cluster_coh_weight > 0.0:
+            active_segs_list: list[int] = []
+            seg_cid_sets: dict[int, set[int]] = {}
+            for s in space.segments:
+                ia, ib = s["inst_a"], s["inst_b"]
+                if ia in i_vert and ib in i_vert:
+                    continue
+                cset = set(inst_clusters.get(ia, ())) | set(inst_clusters.get(ib, ()))
+                if not cset:
+                    continue
+                sidx = s["seg_idx"]
+                active_segs_list.append(sidx)
+                seg_cid_sets[sidx] = cset
+
+            if len(active_segs_list) >= 2:
+                pts_g = np.array(
+                    [space.base_xy[space.segments[sidx]["v"]] for sidx in active_segs_list],
+                    dtype=np.float64,
+                )
+                tree_g = cKDTree(pts_g)
+                rad_cross = float(cfg.cross_cluster_coh_radius_mult) * max(r_base, 1e-6)
+                w_cross_mult = float(cfg.cross_cluster_coh_weight)
+                for loc_i, s1_idx in enumerate(active_segs_list):
+                    s1 = space.segments[s1_idx]
+                    c1 = seg_cid_sets[s1_idx]
+                    z1a, z1b = s1["z_a"], s1["z_b"]
+                    len1 = s1["dz_phys"]
+                    nbr_locs = tree_g.query_ball_point(pts_g[loc_i], r=rad_cross)
+                    cands_x: list[tuple[float, int, float]] = []
+                    for loc_j in nbr_locs:
+                        if loc_j == loc_i:
+                            continue
+                        s2_idx = active_segs_list[loc_j]
+                        s2 = space.segments[s2_idx]
+                        if s1["v"] == s2["v"]:
+                            continue
+                        if not c1.isdisjoint(seg_cid_sets[s2_idx]):
+                            continue
+                        ov_z = min(z1b, s2["z_b"]) - max(z1a, s2["z_a"])
+                        if ov_z <= 1e-12:
+                            continue
+                        ov_ratio = ov_z / max(1e-12, min(len1, s2["dz_phys"]))
+                        d2 = float(np.sum((pts_g[loc_i] - pts_g[loc_j]) ** 2))
+                        w_hat_x = w_cross_mult * math.exp(-d2 / denom_xy2) * ov_ratio
+                        if w_hat_x > 1e-4:
+                            cands_x.append((d2, s2_idx, w_hat_x))
+                    cands_x.sort(key=lambda item: (item[0], item[1]))
+                    for _, s2_idx, w_hat_x in cands_x[:4]:
+                        pa, pb = (s1_idx, s2_idx) if s1_idx < s2_idx else (s2_idx, s1_idx)
+                        if (pa, pb) not in raw_edges:
+                            raw_edges[(pa, pb)] = w_hat_x
+                            cross_pair_cnt += 1
 
         if raw_edges:
+            collar_scale = max(0.0, min(1.0, float(cfg.collar_coh_scale)))
+            seg_is_collar = [
+                (space.segments[sidx]["inst_a"] in i_collar or space.segments[sidx]["inst_b"] in i_collar)
+                for sidx in range(n_segs)
+            ]
+            # Soften P_coh on collar-touching segments so collar cushions smoothly without freezing core clusters
+            if collar_scale < 1.0:
+                raw_edges = {
+                    (s1_idx, s2_idx): (
+                        w_hat * collar_scale if (seg_is_collar[s1_idx] or seg_is_collar[s2_idx]) else w_hat
+                    )
+                    for (s1_idx, s2_idx), w_hat in raw_edges.items()
+                    if (not (seg_is_collar[s1_idx] or seg_is_collar[s2_idx])) or collar_scale > 0.0
+                }
             deg_s: dict[int, float] = {}
             for (s1_idx, s2_idx), w_hat in raw_edges.items():
                 deg_s[s1_idx] = deg_s.get(s1_idx, 0.0) + w_hat
@@ -1092,10 +1301,15 @@ def detect_and_cluster_25d_congestion(
         "w_vert_mult": w_vert_mult,
         "inst_clusters": inst_clusters,
         "coh_pairs": coh_pairs,
+        "intra_coh_pair_count": int(intra_pair_cnt),
+        "cross_coh_pair_count": int(cross_pair_cnt),
         "scores": scores,
         "active_segment_count": len(active_segs_all),
         "total_segment_count": n_segs,
         "active_segment_ratio": float(len(active_segs_all) / n_segs) if n_segs > 0 else 0.0,
+        "sparse_gate_reason": None,
+        "mean_overlap_depth": float(mean_depth),
+        "strict_hot_face_ratio": float(strict_hot_ratio),
         "elapsed_seconds": float(time.perf_counter() - t0),
     }
 
@@ -1115,6 +1329,7 @@ def project_vertex_chains_exact(
     mode: str = "free",
     tau: float | None = None,
     max_sweeps: int = 40,
+    target_vertices: set[int] | None = None,
 ) -> tuple[np.ndarray, float]:
     """Exact independent per-vertex-chain projection onto K_v (Invariant 1 & 5, residual < 1e-12)."""
     out = np.asarray(inst_xy, dtype=np.float64).copy()
@@ -1145,7 +1360,8 @@ def project_vertex_chains_exact(
         return px, py
 
     max_residual = 0.0
-    for v in range(space.n_nodes):
+    v_iter = range(space.n_nodes) if target_vertices is None else sorted(target_vertices)
+    for v in v_iter:
         chain = space.vertex_chains[v]
         m_v = len(chain)
         if m_v == 0:
@@ -1286,8 +1502,11 @@ def initialize_terraced_cascade(
     space: _LayeredInstanceSpace,
     h5_info: dict[str, Any],
     cfg: SelectiveObliqueConfig,
+    *,
+    r_star: np.ndarray | None = None,
+    r_base: float = 0.02,
 ) -> tuple[np.ndarray, list[list[int]], dict[str, Any]]:
-    """H6: Void-directed smooth terraced cascade initialization + initial alpha_init=0.80*alpha_cap projection."""
+    """H6 (Rev. 6): Void-directed fan-aligned terraced cascade (no antiparallel repulsion, face r_star[f])."""
     t0 = time.perf_counter()
     inst_xy = space.ref_inst_xy.copy()
     inst_rings = [list(r) for r in space.face_inst_rings]
@@ -1299,6 +1518,9 @@ def initialize_terraced_cascade(
             "cluster_directions": [],
             "max_init_shift": 0.0,
             "max_init_alpha_deg": 0.0,
+            "min_adjacent_cluster_dot": 1.0,
+            "max_adjacent_cluster_fan_deg": 0.0,
+            "antiparallel_adjacent_pairs": 0,
             "elapsed_seconds": float(time.perf_counter() - t0),
         }
 
@@ -1318,6 +1540,9 @@ def initialize_terraced_cascade(
         [[math.cos(2.0 * math.pi * q / 16.0), math.sin(2.0 * math.pi * q / 16.0)] for q in range(16)],
         dtype=np.float64,
     )
+    fan_max_deg = float(cfg.h6_fan_max_deg)
+    fan_cos_min = math.cos(math.radians(fan_max_deg))
+    adj_radius = 0.35
 
     chosen_centers: list[np.ndarray] = []
     chosen_dirs: list[np.ndarray] = []
@@ -1331,10 +1556,41 @@ def initialize_terraced_cascade(
         z_mid = 0.5 * (z_min + z_max)
         h_m = max(1e-6, 0.5 * (z_max - z_min))
 
-        best_q = 0
+        # Collect nearby already-chosen cluster directions for common principal axis + bounded fan
+        nearby_pairs: list[tuple[float, np.ndarray]] = []
+        for prev_c, prev_d in zip(chosen_centers, chosen_dirs, strict=True):
+            cdist = float(np.linalg.norm(cm - prev_c))
+            if cdist < adj_radius:
+                nearby_pairs.append((cdist, prev_d))
+
+        cand_dirs: list[np.ndarray] = []
+        ref_d: np.ndarray | None = None
+        if nearby_pairs:
+            w_sum = np.zeros(2, dtype=np.float64)
+            for cdist, prev_d in nearby_pairs:
+                wt = max(0.05, 1.0 - cdist / adj_radius)
+                w_sum += wt * prev_d
+            nrm = float(np.linalg.norm(w_sum))
+            if nrm > 1e-12:
+                ref_d = w_sum / nrm
+            else:
+                ref_d = nearby_pairs[0][1].copy()
+            base_ang = math.atan2(float(ref_d[1]), float(ref_d[0]))
+            # Sample densely within half-fan around ref_d so pairwise angles stay <= fan_max_deg
+            half_fan_rad = math.radians(0.5 * fan_max_deg)
+            for frac in (-1.0, -0.5, 0.0, 0.5, 1.0):
+                ang = base_ang + frac * half_fan_rad
+                cand_dirs.append(np.array([math.cos(ang), math.sin(ang)], dtype=np.float64))
+            # Also allow 16 global azimuths that stay strictly inside the fan & avoid antiparallel
+            for u in dirs_16:
+                if all(float(np.dot(u, pd)) >= fan_cos_min - 1e-9 for _, pd in nearby_pairs):
+                    cand_dirs.append(u)
+        else:
+            cand_dirs = [dirs_16[q] for q in range(16)]
+
+        best_d = cand_dirs[0]
         best_score = -1e18
-        for q in range(16):
-            u = dirs_16[q]
+        for u in cand_dirs:
             dens_acc = 0.0
             for dist in (0.08, 0.13, 0.18):
                 px = float(cm[0] + dist * u[0])
@@ -1349,19 +1605,24 @@ def initialize_terraced_cascade(
             clr_pos = _box_clearance_along_dir(float(cm[0]), float(cm[1]), float(u[0]), float(u[1]))
             clr_neg = _box_clearance_along_dir(float(cm[0]), float(cm[1]), float(-u[0]), float(-u[1]))
             clr_both = min(clr_pos, clr_neg)
-            # Inter-cluster repulsion so nearby chimneys open away from each other
-            rep_pen = 0.0
-            for prev_c, prev_d in zip(chosen_centers, chosen_dirs, strict=True):
-                cdist = float(np.linalg.norm(cm - prev_c))
-                if cdist < 0.35:
-                    rep_pen += (1.0 - cdist / 0.35) * max(0.0, float(np.dot(u, prev_d)))
+            # Alignment bonus toward common principal axis; strongly penalize opposing/over-fanned pairs
+            align_bonus = 0.0
+            anti_pen = 0.0
+            if ref_d is not None:
+                align_bonus = 0.35 * float(np.dot(u, ref_d))
+                for _, prev_d in nearby_pairs:
+                    dp = float(np.dot(u, prev_d))
+                    if dp < -0.5:
+                        anti_pen += 10.0 * (-0.5 - dp + 0.1)
+                    elif dp < fan_cos_min:
+                        anti_pen += 2.0 * (fan_cos_min - dp)
             cam_bonus = 0.06 * abs(float(np.dot(u, e_horiz)))
-            score = -avg_dens + 0.45 * min(0.30, clr_both) - 0.50 * rep_pen + cam_bonus
+            score = -avg_dens + 0.45 * min(0.30, clr_both) + align_bonus - anti_pen + cam_bonus
             if score > best_score:
                 best_score = score
-                best_q = q
+                best_d = u
 
-        d_m = dirs_16[best_q]
+        d_m = best_d / max(1e-12, float(np.linalg.norm(best_d)))
         d_perp = np.array([-d_m[1], d_m[0]], dtype=np.float64)
         chosen_centers.append(cm)
         chosen_dirs.append(d_m)
@@ -1370,14 +1631,34 @@ def initialize_terraced_cascade(
             _box_clearance_along_dir(float(cm[0]), float(cm[1]), float(d_m[0]), float(d_m[1])),
             _box_clearance_along_dir(float(cm[0]), float(cm[1]), float(-d_m[0]), float(-d_m[1])),
         )
-        d_amp = min(0.45 * h_m * t_cap, 0.40 * cfg.tau_layer, max(0.012, 0.35 * clr_m))
+        h6_sc = float(cfg.h6_amp_scale)
+        h6_rm = float(cfg.h6_amp_rbase_mult)
+        cap_rb = (h6_rm * max(r_base, 1e-4)) if h6_rm > 0.0 else math.inf
+        d_amp = min(h6_sc * h_m * t_cap, h6_sc * cfg.tau_layer, cap_rb, max(0.004, 0.25 * clr_m))
 
         c_layers = sorted({int(space.z[f]) for f in c_faces})
+        perp_scale = float(cfg.h6_perp_bend_scale)
         u_map: dict[int, np.ndarray] = {}
         for lv in c_layers:
             zeta = max(-1.0, min(1.0, (float(space.phys_z[lv]) - z_mid) / h_m))
-            u_map[lv] = d_amp * zeta * d_m + 0.22 * d_amp * (1.0 - zeta * zeta) * d_perp
+            u_map[lv] = d_amp * zeta * d_m + perp_scale * d_amp * (1.0 - zeta * zeta) * d_perp
         cluster_shifts.append(u_map)
+
+    # Adjacent cluster alignment audit
+    min_adj_dot = 1.0
+    max_adj_fan_deg = 0.0
+    antiparallel_adj_pairs = 0
+    for i in range(len(chosen_centers)):
+        for j in range(i + 1, len(chosen_centers)):
+            if float(np.linalg.norm(chosen_centers[i] - chosen_centers[j])) < adj_radius:
+                dp = max(-1.0, min(1.0, float(np.dot(chosen_dirs[i], chosen_dirs[j]))))
+                if dp < min_adj_dot:
+                    min_adj_dot = dp
+                ang_ij = math.degrees(math.acos(dp))
+                if ang_ij > max_adj_fan_deg:
+                    max_adj_fan_deg = ang_ij
+                if dp < -0.5:
+                    antiparallel_adj_pairs += 1
 
     # Apply cluster-membership weighted average * lambda_{v,k} to all free instances
     inst_clusters: dict[int, list[int]] = h5_info["inst_clusters"]
@@ -1407,14 +1688,15 @@ def initialize_terraced_cascade(
         max_sweeps=cfg.h8_chain_sweeps,
     )
 
-    # Refresh per-layer starrize on moved faces (coordinate-preserving first)
+    # Refresh per-layer starrize on moved faces using face-specific r_star[f] (no hardcoded 0.02!)
     for f in space.valid_faces:
         if any(iid in i_free for iid in inst_rings[f]):
             ring = inst_rings[f]
             pts_f = inst_xy[np.asarray(ring, dtype=np.int64)]
             p = Polygon(pts_f)
             if _signed_area(inst_xy, ring) <= _FACE_POS_AREA_EPS or not p.is_valid or p.is_empty:
-                ord_r = dynamic_starrize_and_2opt(inst_xy, ring, r_star=0.02, inplace_nudge=False)
+                rf = float(r_star[f]) if (r_star is not None and f < len(r_star) and r_star[f] > 0.0) else float(r_base)
+                ord_r = dynamic_starrize_and_2opt(inst_xy, ring, r_star=rf, inplace_nudge=False)
                 inst_rings[f] = _ensure_ccw_ring(inst_xy, list(ord_r))
 
     # Init stats
@@ -1432,6 +1714,9 @@ def initialize_terraced_cascade(
         "cluster_directions": [[float(d[0]), float(d[1])] for d in chosen_dirs],
         "max_init_shift": max_init_shift,
         "max_init_alpha_deg": max_init_alpha,
+        "min_adjacent_cluster_dot": float(min_adj_dot),
+        "max_adjacent_cluster_fan_deg": float(max_adj_fan_deg),
+        "antiparallel_adjacent_pairs": int(antiparallel_adj_pairs),
         "elapsed_seconds": float(time.perf_counter() - t0),
     }
 
@@ -1576,8 +1861,8 @@ def _build_v3_stage_inputs(
     cfg: SelectiveObliqueConfig,
     stage: str,
 ) -> dict[str, Any]:
-    """Assemble all 15 terms strictly obeying the 6-point layered-instance contract (§2.5, §3.4)."""
-    assert stage in ("o1", "o2")
+    """Assemble all 15 terms strictly obeying the 6-point layered-instance contract (Rev. 6 §2.1-2.2)."""
+    assert stage in ("o1", "o2", "o3")
     n_edges = space.n_edges
     r_base = float(target_scales["r_base"])
     r_star = np.asarray(target_scales["r_star"], dtype=np.float64)
@@ -1585,45 +1870,67 @@ def _build_v3_stage_inputs(
     l_star = np.asarray(target_scales["edge_len_star"], dtype=np.float64)
     i_vert: set[int] = h5_info["i_vert"]
 
-    # Stage O1 / O2 weights (§3.4, ARAP shape-preserving & strong guard balance)
+    # Smooth continuous O1 -> O2 -> O3 weights (eliminating Rev. 5 120->320->1500 guard jumps)
     if stage == "o1":
-        w_sep = 32.0
+        w_sep = float(cfg.w_sep_o1)
         w_void = 0.20
-        w_can = 24.0
-        w_stag = 9.0
-        w_pierce = 22.0 if cfg.enable_3d_piercing else 0.0
-        w_cohere = 3.5 if (cfg.enable_parallel_coherence and not cfg.unconstrained_mode) else 0.0
-        w_smooth = 3.0 if (cfg.enable_polyline_smoothness and not cfg.unconstrained_mode) else 0.0
-        w_vert_base = 0.6 if (cfg.enable_vertical_sparsity and not cfg.unconstrained_mode) else 0.0
-        w_tilt_soft = 3.0 if not cfg.unconstrained_mode else 0.0
+        w_can = float(cfg.w_can_o1)
+        w_stag = float(cfg.w_stag_o1)
+        w_pierce = float(cfg.w_pierce_o1) if cfg.enable_3d_piercing else 0.0
+        w_cohere = float(cfg.w_cohere_val) if (cfg.enable_parallel_coherence and not cfg.unconstrained_mode) else 0.0
+        w_smooth = float(cfg.w_smooth_o1) if (cfg.enable_polyline_smoothness and not cfg.unconstrained_mode) else 0.0
+        w_vert_base = float(cfg.w_vert_o1) if (cfg.enable_vertical_sparsity and not cfg.unconstrained_mode) else 0.0
+        w_tilt_soft = float(cfg.w_tilt_soft_o1) if not cfg.unconstrained_mode else 0.0
         w_tilt_hard = 60.0 if not cfg.unconstrained_mode else 15.0
-        w_reg = 6.0
-        w_goldi = 2.0
+        w_reg = float(cfg.w_reg_o1)
+        w_goldi = float(cfg.w_goldi_o1)
         w_wedge = 5.0
         w_dih = 4.0
-        w_guard = 120.0
+        w_guard = float(cfg.w_guard_o1)
         w_box = 0.20
-        c_anc = 0.10 if not cfg.unconstrained_mode else 0.02
+        c_anc = float(cfg.c_anc_o1) if not cfg.unconstrained_mode else 0.02
         m_same_mult = 0.14
-    else:
-        w_sep = 65.0
+        lambda_area = float(cfg.lambda_area_o1)
+    elif stage == "o2":
+        w_sep = float(cfg.w_sep_o2)
         w_void = 0.10
-        w_can = 26.0
-        w_stag = 10.0
-        w_pierce = 32.0 if cfg.enable_3d_piercing else 0.0
-        w_cohere = 3.0 if (cfg.enable_parallel_coherence and not cfg.unconstrained_mode) else 0.0
-        w_smooth = 4.0 if (cfg.enable_polyline_smoothness and not cfg.unconstrained_mode) else 0.0
-        w_vert_base = 1.2 if (cfg.enable_vertical_sparsity and not cfg.unconstrained_mode) else 0.0
-        w_tilt_soft = 5.0 if not cfg.unconstrained_mode else 0.0
+        w_can = float(cfg.w_can_o2)
+        w_stag = float(cfg.w_stag_o2)
+        w_pierce = float(cfg.w_pierce_o2) if cfg.enable_3d_piercing else 0.0
+        w_cohere = float(cfg.w_cohere_val) if (cfg.enable_parallel_coherence and not cfg.unconstrained_mode) else 0.0
+        w_smooth = float(cfg.w_smooth_o2) if (cfg.enable_polyline_smoothness and not cfg.unconstrained_mode) else 0.0
+        w_vert_base = float(cfg.w_vert_o2) if (cfg.enable_vertical_sparsity and not cfg.unconstrained_mode) else 0.0
+        w_tilt_soft = float(cfg.w_tilt_soft_o2) if not cfg.unconstrained_mode else 0.0
         w_tilt_hard = 140.0 if not cfg.unconstrained_mode else 25.0
-        w_reg = 8.0
-        w_goldi = 2.5
+        w_reg = float(cfg.w_reg_o2)
+        w_goldi = float(cfg.w_goldi_o2)
         w_wedge = 7.0
         w_dih = 6.0
-        w_guard = 320.0
+        w_guard = float(cfg.w_guard_o2)
         w_box = 0.20
-        c_anc = 0.15 if not cfg.unconstrained_mode else 0.03
+        c_anc = float(cfg.c_anc_o2) if not cfg.unconstrained_mode else 0.03
+        m_same_mult = 0.20
+        lambda_area = float(cfg.lambda_area_o2)
+    else:
+        w_sep = float(cfg.w_sep_o2) * (4.0 / 3.0)
+        w_void = 0.08
+        w_can = float(cfg.w_can_o3)
+        w_stag = float(cfg.w_stag_o3)
+        w_pierce = float(cfg.w_pierce_o3) if cfg.enable_3d_piercing else 0.0
+        w_cohere = float(cfg.w_cohere_val) if (cfg.enable_parallel_coherence and not cfg.unconstrained_mode) else 0.0
+        w_smooth = float(cfg.w_smooth_o2) if (cfg.enable_polyline_smoothness and not cfg.unconstrained_mode) else 0.0
+        w_vert_base = (0.5 * float(cfg.w_vert_o2)) if (cfg.enable_vertical_sparsity and not cfg.unconstrained_mode) else 0.0
+        w_tilt_soft = float(cfg.w_tilt_soft_o2) if not cfg.unconstrained_mode else 0.0
+        w_tilt_hard = 180.0 if not cfg.unconstrained_mode else 30.0
+        w_reg = float(cfg.w_reg_o2)
+        w_goldi = float(cfg.w_goldi_o2)
+        w_wedge = 7.0
+        w_dih = 6.0
+        w_guard = float(cfg.w_guard_o3)
+        w_box = 0.20
+        c_anc = float(cfg.c_anc_o2) if not cfg.unconstrained_mode else 0.03
         m_same_mult = 0.22
+        lambda_area = float(cfg.lambda_area_o3)
 
     # Per-face centroids & bboxes
     centroids = np.zeros((n_edges, 2), dtype=np.float64)
@@ -1805,45 +2112,74 @@ def _build_v3_stage_inputs(
     face_pressure = np.zeros(n_edges, dtype=np.float64)
     face_pressure[valid_mask] = 1.0
 
-    # Term 4b: Area bounds & min vertex dist (strict active-set barrier ONLY when cur_med < med_lb or cur_sum < sum_lb)
+    # Term 4b: Continuous area floor anchored to Stage 1 base_area + ramped median/sum band (Rev. 6 §2.1)
     indiv_lb = np.asarray(fair_limits["indiv_lb"], dtype=np.float64)
     indiv_ub = np.asarray(fair_limits["indiv_ub"], dtype=np.float64)
     med_lb = float(fair_limits["med_lb"])
     sum_lb = float(fair_limits["sum_lb"])
-    face_area_min = np.where(valid_mask, indiv_lb * 1.06, 0.0)
-    if stage == "o2" and space.valid_faces:
-        cur_areas = np.zeros(n_edges, dtype=np.float64)
-        base_areas = np.zeros(n_edges, dtype=np.float64)
-        for f in space.valid_faces:
-            cur_areas[f] = abs(_signed_area(inst_xy, inst_rings[f]))
-            base_areas[f] = abs(_signed_area(space.ref_inst_xy, space.face_inst_rings[f]))
+    ub_cap = np.minimum(indiv_ub * 0.92, 1.0)
+    hard_lb = np.minimum(indiv_lb * 1.06, ub_cap)
+    base_areas = np.zeros(n_edges, dtype=np.float64)
+    cur_areas = np.zeros(n_edges, dtype=np.float64)
+    s1_free_edge_lens: list[float] = []
+    for f in space.valid_faces:
+        base_r = space.face_inst_rings[f]
+        base_areas[f] = abs(_signed_area(space.ref_inst_xy, base_r))
+        cur_areas[f] = abs(_signed_area(inst_xy, inst_rings[f]))
+        if face_has_free[f]:
+            kf = len(base_r)
+            for idx_e in range(kf):
+                ua = base_r[idx_e]
+                ub = base_r[(idx_e + 1) % kf]
+                el = float(np.hypot(
+                    space.ref_inst_xy[ub, 0] - space.ref_inst_xy[ua, 0],
+                    space.ref_inst_xy[ub, 1] - space.ref_inst_xy[ua, 1],
+                ))
+                if el > 1e-12:
+                    s1_free_edge_lens.append(el)
+
+    base_floor = np.minimum(float(cfg.base_area_floor_ratio) * base_areas, ub_cap)
+    face_area_min = np.where(valid_mask, np.maximum(hard_lb, base_floor), 0.0)
+    if space.valid_faces and lambda_area > 0.0:
         cur_valid_a = cur_areas[space.valid_faces]
         cur_med = float(np.median(cur_valid_a))
         cur_sum = float(cur_valid_a.sum())
-        if cur_med < med_lb:
-            # Lift ONLY the minimal set of near-median free faces needed to restore median >= med_lb
+        med_trigger = med_lb * 1.03
+        if cur_med < med_trigger:
             below_cnt = int(np.sum(cur_valid_a < med_lb))
             n_need = max(20, below_cnt - (len(space.valid_faces) // 2) + 25)
             cands_m: list[tuple[float, int]] = []
             for f in space.valid_faces:
-                if face_has_free[f] and cur_areas[f] < med_lb * 1.03:
-                    cands_m.append((med_lb - cur_areas[f], f))
+                if face_has_free[f] and cur_areas[f] < med_trigger:
+                    cands_m.append((max(0.0, med_lb - cur_areas[f]), f))
             cands_m.sort(key=lambda item: (item[0], item[1]))
             for _, f in cands_m[:n_need]:
-                tgt_f = min(med_lb * 1.03, float(indiv_ub[f]) * 0.92)
+                # Never demand growth beyond base_area in O1/O2 so initial barrier stays smooth
+                raw_tgt = med_lb * (1.03 if stage == "o3" else 1.02)
+                if stage != "o3":
+                    raw_tgt = min(raw_tgt, float(base_areas[f]))
+                tgt_f = min(raw_tgt, float(ub_cap[f]))
                 if tgt_f > face_area_min[f]:
-                    face_area_min[f] = tgt_f
+                    face_area_min[f] = float(face_area_min[f]) + lambda_area * (tgt_f - float(face_area_min[f]))
         if cur_sum < sum_lb:
-            sum_prot = np.where(
-                cur_areas < 0.95 * base_areas,
-                np.minimum(0.95 * base_areas, indiv_ub * 0.92),
-                0.0,
-            )
-            face_area_min = np.where(valid_mask, np.maximum(face_area_min, sum_prot), 0.0)
+            sum_tgt = np.minimum(0.95 * base_areas, ub_cap)
+            lift = np.maximum(0.0, sum_tgt - face_area_min)
+            face_area_min = np.where(valid_mask, face_area_min + lambda_area * lift, 0.0)
     face_area_max = np.where(valid_mask, np.minimum(indiv_ub * 0.96, 1.0), 1.0)
     d_v_min = float(fair_limits["d_v_min"])
     min_d = (d_v_min * 1.06) if d_v_min > 1e-12 else 0.0
-    min_edge = min(0.35 * r_base, max(min_d, 0.14 * r_base)) if cfg.mode == "free" else min(0.25 * r_base, max(1e-5, 1.15 * min_d))
+    if cfg.mode == "free":
+        base_min_edge = min(0.35 * r_base, max(min_d, 0.14 * r_base))
+        if s1_free_edge_lens:
+            e_min_s1 = float(min(s1_free_edge_lens))
+            e_p05_s1 = float(np.percentile(s1_free_edge_lens, 5))
+            # Anchor edge floor below Stage 1 minimum free edge so transition creates zero spike
+            anchored_edge = min(0.85 * e_min_s1, 0.75 * e_p05_s1)
+            min_edge = min(0.35 * r_base, max(base_min_edge, anchored_edge))
+        else:
+            min_edge = base_min_edge
+    else:
+        min_edge = min(0.25 * r_base, max(1e-5, 1.15 * min_d))
 
     # Term 6: Scale-matched anchor weight w_anc = c_anc * (r_base / tau_layer)^2
     eff_tau_l = max(cfg.tau_layer, 1e-4)
@@ -1941,8 +2277,8 @@ def _build_v3_stage_inputs(
         "can_v": np.asarray(can_v_l, dtype=np.int32),
         "can_weight": np.asarray(can_w_l, dtype=np.float64),
         "w_rigid": float(w_reg),
-        # Preserve Stage 1 Goldilocks shapes & areas via rotation-invariant ARAP (reg_blend=0.0)
-        "reg_blend": np.zeros(n_edges, dtype=np.float64),
+        # 0.0 = rotation-invariant ARAP to Stage 1 shape; >0 blends regular k-gon Procrustes
+        "reg_blend": np.where(valid_mask, float(cfg.reg_blend), 0.0),
         "face_target_area": face_tgt_area,
         "w_guard": float(w_guard),
         "w_flip_mult": 12.0,
@@ -2112,9 +2448,11 @@ def _run_lbfgs_v3_free(
     out_xy = inst_xy_init.copy()
     out_xy[free_arr] = best_x.reshape(-1, 2)
     e_fin, _, terms_fin = kernel.evaluate_v3(out_xy, return_grad=False, **eval_kwargs)
+    nit = int(getattr(res, "nit", 0))
     return out_xy, {
-        "nit": int(getattr(res, "nit", 0)),
+        "nit": nit,
         "nfev": int(getattr(res, "nfev", 0)),
+        "hit_maxiter": bool(nit >= maxiter and maxiter > 0),
         "e_init": float(e0),
         "e_final": float(e_fin) if math.isfinite(e_fin) else float(best_e),
         "terms_init": terms0,
@@ -2129,10 +2467,16 @@ def _starrize_layer_faces(
     i_free: set[int],
     r_star: np.ndarray,
     r_base: float,
+    *,
+    target_layers: set[int] | None = None,
 ) -> list[list[int]]:
     """Refresh dynamic_starrize_and_2opt ONLY on invalid / CW faces with >= 1 free instance."""
     out_rings = [list(r) for r in inst_rings]
-    for f in space.valid_faces:
+    if target_layers is None:
+        faces_iter = space.valid_faces
+    else:
+        faces_iter = [f for lv in sorted(target_layers) for f in space.faces_by_layer.get(lv, ())]
+    for f in faces_iter:
         ring = out_rings[f]
         if not any(iid in i_free for iid in ring):
             continue
@@ -2141,6 +2485,12 @@ def _starrize_layer_faces(
             p = Polygon(inst_xy[np.asarray(ring, dtype=np.int64)])
             if p.is_valid and not p.is_empty and p.exterior.is_simple:
                 continue
+        base_r = list(space.face_inst_rings[f])
+        sa_b = _signed_area(inst_xy, base_r)
+        pb = Polygon(inst_xy[np.asarray(base_r, dtype=np.int64)])
+        if sa_b > _FACE_POS_AREA_EPS and pb.is_valid and not pb.is_empty and pb.exterior.is_simple:
+            out_rings[f] = base_r
+            continue
         rf = float(r_star[f]) if f < len(r_star) and r_star[f] > 0.0 else r_base
         ord_r = dynamic_starrize_and_2opt(inst_xy, ring, r_star=rf, mu_sol=0.25, inplace_nudge=False)
         out_rings[f] = _ensure_ccw_ring(inst_xy, list(ord_r))
@@ -2236,6 +2586,8 @@ def _scan_layer_violations(
         med_ok = (len(a_arr) == 0) or (cur_med >= med_lb - tol)
         sum_ok = (len(a_arr) == 0) or (cur_sum >= sum_lb - tol)
     else:
+        cur_med = 0.0
+        cur_sum = 0.0
         med_ok = True
         sum_ok = True
 
@@ -2255,6 +2607,8 @@ def _scan_layer_violations(
         "close_inst_pairs": close_inst_pairs,
         "med_ok": med_ok,
         "sum_ok": sum_ok,
+        "cur_med": cur_med,
+        "cur_sum": cur_sum,
     }
 
 
@@ -2297,22 +2651,52 @@ def _repair_and_project_h8(
         alt_passes = p_idx + 1
         moved_any = False
 
-        # (1) Re-starrize invalid / CW faces (coordinate-preserving first)
+        # (1) Restore Stage 1 base ring first if valid; otherwise re-starrize invalid / CW faces
         for f in scan["invalid_faces"]:
-            ring = cur_rings[f]
-            rf = float(r_star[f]) if f < len(r_star) and r_star[f] > 0.0 else r_base
-            cand_r = _ensure_ccw_ring(
-                cur_xy,
-                list(dynamic_starrize_and_2opt(cur_xy, ring, r_star=rf, mu_sol=0.25, inplace_nudge=False)),
-            )
-            cur_rings[f] = cand_r
+            base_r = list(space.face_inst_rings[f])
+            sa_b = _signed_area(cur_xy, base_r)
+            pb = Polygon(cur_xy[np.asarray(base_r, dtype=np.int64)])
+            if sa_b > _FACE_POS_AREA_EPS and pb.is_valid and not pb.is_empty and pb.exterior.is_simple:
+                cur_rings[f] = base_r
+            else:
+                ring = cur_rings[f]
+                rf = float(r_star[f]) if f < len(r_star) and r_star[f] > 0.0 else r_base
+                cur_rings[f] = _ensure_ccw_ring(
+                    cur_xy,
+                    list(dynamic_starrize_and_2opt(cur_xy, ring, r_star=rf, mu_sol=0.25, inplace_nudge=False)),
+                )
             moved_any = True
 
-        # (2) Local same-layer overlap pushout on non-shared free instances
+        # (1b) Restore original Stage 1 ring order on overlapping faces if it strictly reduces layer overlaps
+        if scan["overlap_pairs"]:
+            ov_fids = sorted({f for pair in scan["overlap_pairs"] for f in pair})
+            for f in ov_fids:
+                base_r = list(space.face_inst_rings[f])
+                if cur_rings[f] == base_r:
+                    continue
+                sa_b = _signed_area(cur_xy, base_r)
+                pb = Polygon(cur_xy[np.asarray(base_r, dtype=np.int64)])
+                if not (sa_b > _FACE_POS_AREA_EPS and pb.is_valid and not pb.is_empty and pb.exterior.is_simple):
+                    continue
+                old_r = cur_rings[f]
+                lv_f = int(space.z[f])
+                sc_old = _scan_layer_violations(cur_xy, cur_rings, space, fair_limits, target_layers={lv_f})
+                cur_rings[f] = base_r
+                sc_new = _scan_layer_violations(cur_xy, cur_rings, space, fair_limits, target_layers={lv_f})
+                if (
+                    len(sc_new["invalid_faces"]) <= len(sc_old["invalid_faces"])
+                    and len(sc_new["overlap_pairs"]) < len(sc_old["overlap_pairs"])
+                ):
+                    moved_any = True
+                else:
+                    cur_rings[f] = old_r
+
+        # (2) Adaptive damped local same-layer overlap pushout on non-shared free instances
         if scan["overlap_pairs"]:
             disp = np.zeros_like(cur_xy)
             cnt = np.zeros(space.n_inst, dtype=np.int64)
             ring_sets = {f: set(cur_rings[f]) for pair in scan["overlap_pairs"] for f in pair}
+            pass_decay = 0.94 ** p_idx
             for fa, fb in scan["overlap_pairs"]:
                 pa = cur_xy[np.asarray(cur_rings[fa], dtype=np.int64)]
                 pb = cur_xy[np.asarray(cur_rings[fb], dtype=np.int64)]
@@ -2323,7 +2707,18 @@ def _repair_and_project_h8(
                     ux, uy = math.cos(ang), math.sin(ang)
                 else:
                     ux, uy = vec[0] / dist, vec[1] / dist
-                step = 0.22 * float(min(r_star[fa], r_star[fb]) if (r_star[fa] > 0 and r_star[fb] > 0) else r_base)
+                poly_a = Polygon(pa)
+                poly_b = Polygon(pb)
+                if not poly_a.is_valid:
+                    poly_a = poly_a.buffer(0)
+                if not poly_b.is_valid:
+                    poly_b = poly_b.buffer(0)
+                inter = poly_a.intersection(poly_b) if (poly_a and poly_b and not poly_a.is_empty and not poly_b.is_empty) else None
+                ov_a = float(inter.area) if (inter is not None and not inter.is_empty) else 0.0
+                min_fa = max(1e-12, min(float(poly_a.area) if poly_a else 0.0, float(poly_b.area) if poly_b else 0.0))
+                sev = min(1.0, math.sqrt(max(0.0, ov_a) / min_fa))
+                r_pair = float(min(r_star[fa], r_star[fb]) if (r_star[fa] > 0 and r_star[fb] > 0) else r_base)
+                step = pass_decay * max(0.08, min(0.24, 0.30 * sev)) * r_pair
                 sh = ring_sets[fa] & ring_sets[fb]
                 for iid in cur_rings[fa]:
                     if iid not in sh and iid in i_free:
@@ -2400,22 +2795,20 @@ def _repair_and_project_h8(
         )
         scan = _scan_layer_violations(cur_xy, cur_rings, space, fair_limits)
 
-    # Step 2.4(a'): Local single-layer instance damping before full-chain bisection.
-    # Pulls ONLY directly violating layer-instances toward P_base and absorbs tilt smoothly via exact chain projection,
-    # avoiding cascading rollbacks across unaffected layers or unrelated clusters.
+    # Step 2.4(a'): Layer-local instance damping (direct violations first, then 1-hop face closure)
+    # with strict med_ok/sum_ok non-regression so tiny local overlaps never trigger giant-cluster bisection.
     local_damp_steps = 0
     if not scan["ok"] and cfg.h8_max_passes > 0:
-        for beta in (0.60, 0.25, 0.0):
+        for _damp_round in range(4):
             if scan["ok"]:
                 break
+            viol_faces: set[int] = set(scan["invalid_faces"]) | set(scan["area_bad_faces"])
             viol_insts: set[int] = set()
-            for f in scan["invalid_faces"]:
-                viol_insts.update(iid for iid in cur_rings[f] if iid in i_free)
-            for f in scan["area_bad_faces"]:
-                viol_insts.update(iid for iid in cur_rings[f] if iid in i_free)
             for fa, fb in scan["overlap_pairs"]:
-                viol_insts.update(iid for iid in cur_rings[fa] if iid in i_free)
-                viol_insts.update(iid for iid in cur_rings[fb] if iid in i_free)
+                viol_faces.add(fa)
+                viol_faces.add(fb)
+            for f in viol_faces:
+                viol_insts.update(iid for iid in cur_rings[f] if iid in i_free)
             for ia, ib in scan["close_inst_pairs"]:
                 if ia in i_free:
                     viol_insts.add(ia)
@@ -2423,29 +2816,214 @@ def _repair_and_project_h8(
                     viol_insts.add(ib)
             if not viol_insts:
                 break
-            cand_xy = cur_xy.copy()
+            one_hop: set[int] = set(viol_insts)
             for iid in viol_insts:
-                cand_xy[iid] = space.ref_inst_xy[iid] + beta * (cur_xy[iid] - space.ref_inst_xy[iid])
-            cand_xy, cand_res = project_vertex_chains_exact(
-                cand_xy, space, i_vert,
-                alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
-                mode=cfg.mode, tau=cfg.tau, max_sweeps=cfg.h8_chain_sweeps,
+                for f in space.inst_to_faces[iid]:
+                    one_hop.update(nb for nb in cur_rings[f] if nb in i_free)
+            improved_this_round = False
+            for target_set in (viol_insts, one_hop):
+                if improved_this_round or scan["ok"]:
+                    break
+                t_verts_a = {space.inst_to_vk[iid][0] for iid in target_set}
+                t_layers_a = {
+                    space.inst_to_vk[iid][1]
+                    for v in t_verts_a
+                    for iid in space.vertex_chains[v]
+                }
+                for beta in (0.75, 0.50, 0.25, 0.0):
+                    if scan["ok"]:
+                        break
+                    cand_xy = cur_xy.copy()
+                    for iid in target_set:
+                        cand_xy[iid] = space.ref_inst_xy[iid] + beta * (cur_xy[iid] - space.ref_inst_xy[iid])
+                    cand_xy, cand_res = project_vertex_chains_exact(
+                        cand_xy, space, i_vert,
+                        alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
+                        mode=cfg.mode, tau=cfg.tau, max_sweeps=cfg.h8_chain_sweeps,
+                        target_vertices=t_verts_a,
+                    )
+                    cand_rings = _starrize_layer_faces(
+                        cand_xy, cur_rings, space, i_free, r_star, r_base,
+                        target_layers=t_layers_a,
+                    )
+                    cand_scan = _scan_layer_violations(cand_xy, cand_rings, space, fair_limits)
+                    old_v_cnt = (
+                        len(scan["invalid_faces"]) + len(scan["area_bad_faces"])
+                        + len(scan["overlap_pairs"]) + len(scan["close_inst_pairs"])
+                    )
+                    new_v_cnt = (
+                        len(cand_scan["invalid_faces"]) + len(cand_scan["area_bad_faces"])
+                        + len(cand_scan["overlap_pairs"]) + len(cand_scan["close_inst_pairs"])
+                    )
+                    med_non_regress = (
+                        (cand_scan["med_ok"] or not scan["med_ok"])
+                        and (cand_scan["cur_med"] >= scan["cur_med"] - 1e-12 or cand_scan["med_ok"])
+                    )
+                    sum_non_regress = (
+                        (cand_scan["sum_ok"] or not scan["sum_ok"])
+                        and (cand_scan["cur_sum"] >= scan["cur_sum"] - 1e-12 or cand_scan["sum_ok"])
+                    )
+                    agg_improved = (
+                        (not scan["med_ok"] and cand_scan["med_ok"])
+                        or (not scan["sum_ok"] and cand_scan["sum_ok"])
+                    )
+                    accept_damp = (
+                        cand_scan["ok"]
+                        or (new_v_cnt < old_v_cnt and med_non_regress and sum_non_regress)
+                        or (new_v_cnt <= old_v_cnt and agg_improved and med_non_regress and sum_non_regress)
+                    )
+                    if accept_damp:
+                        cur_xy, cur_rings = cand_xy, cand_rings
+                        chain_res = max(chain_res, cand_res)
+                        scan = cand_scan
+                        local_damp_steps += 1
+                        improved_this_round = True
+                        break
+            if not improved_this_round:
+                break
+
+    # Step 2.4(a''): Surgical per-violation layer-local damping (smallest blast radius first,
+    # keeping high-degree hub chains untouched so giant components never get reverted to 0!).
+    if not scan["ok"] and cfg.h8_max_passes > 0:
+        def _vcount(sc_d: dict[str, Any]) -> int:
+            return (
+                len(sc_d["invalid_faces"])
+                + len(sc_d["area_bad_faces"])
+                + len(sc_d["overlap_pairs"])
+                + len(sc_d["close_inst_pairs"])
             )
-            cand_rings = _starrize_layer_faces(cand_xy, cur_rings, space, i_free, r_star, r_base)
-            cand_scan = _scan_layer_violations(cand_xy, cand_rings, space, fair_limits)
-            old_v_cnt = (
-                len(scan["invalid_faces"]) + len(scan["area_bad_faces"])
-                + len(scan["overlap_pairs"]) + len(scan["close_inst_pairs"])
-            )
-            new_v_cnt = (
-                len(cand_scan["invalid_faces"]) + len(cand_scan["area_bad_faces"])
-                + len(cand_scan["overlap_pairs"]) + len(cand_scan["close_inst_pairs"])
-            )
-            if cand_scan["ok"] or new_v_cnt < old_v_cnt:
-                cur_xy, cur_rings = cand_xy, cand_rings
-                chain_res = max(chain_res, cand_res)
-                scan = cand_scan
-                local_damp_steps += 1
+
+        for _fix_it in range(24):
+            if scan["ok"] or _vcount(scan) == 0:
+                break
+            # Build per-violation candidate sets in priority order; do NOT break on the first hard pair!
+            viol_items: list[list[set[int]]] = []
+            for f in scan["invalid_faces"][:8]:
+                s_f = {iid for iid in cur_rings[f] if iid in i_free}
+                if s_f:
+                    viol_items.append([s_f])
+            for f in scan["area_bad_faces"][:8]:
+                s_f = {iid for iid in cur_rings[f] if iid in i_free}
+                if s_f:
+                    viol_items.append([s_f])
+            ov_list = list(scan["overlap_pairs"])
+            ov_face_deg: dict[int, int] = {}
+            for fa_o, fb_o in ov_list:
+                ov_face_deg[fa_o] = ov_face_deg.get(fa_o, 0) + 1
+                ov_face_deg[fb_o] = ov_face_deg.get(fb_o, 0) + 1
+            for fa, fb in ov_list[:10]:
+                c_sets: list[set[int]] = []
+                ra, rb = set(cur_rings[fa]), set(cur_rings[fb])
+                sh = ra & rb
+                fa_ns = {iid for iid in ra - sh if iid in i_free}
+                fb_ns = {iid for iid in rb - sh if iid in i_free}
+                deg_a = sum(int(inst_deg[i]) for i in fa_ns)
+                deg_b = sum(int(inst_deg[i]) for i in fb_ns)
+                if deg_a <= deg_b:
+                    if fa_ns:
+                        c_sets.append(fa_ns)
+                    if fb_ns:
+                        c_sets.append(fb_ns)
+                else:
+                    if fb_ns:
+                        c_sets.append(fb_ns)
+                    if fa_ns:
+                        c_sets.append(fa_ns)
+                # Prefer damping the single lower-degree side of shared hub faces if still overlapping
+                for fh in (fa, fb):
+                    if ov_face_deg.get(fh, 0) >= 2:
+                        fh_all = {iid for iid in cur_rings[fh] if iid in i_free}
+                        if fh_all and fh_all not in c_sets:
+                            c_sets.append(fh_all)
+                both_ns = fa_ns | fb_ns
+                if both_ns and both_ns not in c_sets:
+                    c_sets.append(both_ns)
+                both_all = {iid for iid in ra | rb if iid in i_free}
+                if both_all and both_all not in c_sets:
+                    c_sets.append(both_all)
+                if c_sets:
+                    viol_items.append(c_sets)
+            for ia, ib in scan["close_inst_pairs"][:8]:
+                c_sets = []
+                for iid in sorted((ia, ib), key=lambda x: int(inst_deg[x])):
+                    if iid in i_free:
+                        c_sets.append({iid})
+                pair_s = {iid for iid in (ia, ib) if iid in i_free}
+                if len(pair_s) == 2:
+                    c_sets.append(pair_s)
+                if c_sets:
+                    viol_items.append(c_sets)
+
+            fixed_one = False
+            touched_v_cache: dict[tuple[int, ...], tuple[set[int], set[int]]] = {}
+            seen_tkeys: set[tuple[int, ...]] = set()
+            for c_sets in viol_items:
+                if fixed_one:
+                    break
+                for tset in c_sets:
+                    if fixed_one:
+                        break
+                    tkey = tuple(sorted(tset))
+                    if tkey in seen_tkeys:
+                        continue
+                    seen_tkeys.add(tkey)
+                    if tkey not in touched_v_cache:
+                        t_verts = {space.inst_to_vk[iid][0] for iid in tset}
+                        t_layers = {
+                            space.inst_to_vk[iid][1]
+                            for v in t_verts
+                            for iid in space.vertex_chains[v]
+                        }
+                        touched_v_cache[tkey] = (t_verts, t_layers)
+                    t_verts, t_layers = touched_v_cache[tkey]
+                    base_loc_sc = _scan_layer_violations(
+                        cur_xy, cur_rings, space, fair_limits, target_layers=t_layers,
+                    )
+                    old_loc_vc = _vcount(base_loc_sc)
+                    if old_loc_vc == 0:
+                        continue
+                    for beta in (0.75, 0.50, 0.25, 0.0):
+                        cand_xy = cur_xy.copy()
+                        for iid in tset:
+                            cand_xy[iid] = space.ref_inst_xy[iid] + beta * (cur_xy[iid] - space.ref_inst_xy[iid])
+                        cand_xy, cand_res = project_vertex_chains_exact(
+                            cand_xy, space, i_vert,
+                            alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
+                            mode=cfg.mode, tau=cfg.tau, max_sweeps=cfg.h8_chain_sweeps,
+                            target_vertices=t_verts,
+                        )
+                        cand_rings = _starrize_layer_faces(
+                            cand_xy, cur_rings, space, i_free, r_star, r_base,
+                            target_layers=t_layers,
+                        )
+                        for lv_r in t_layers:
+                            for ff in space.faces_by_layer.get(lv_r, ()):
+                                base_rr = list(space.face_inst_rings[ff])
+                                if cand_rings[ff] != base_rr:
+                                    sa_rr = _signed_area(cand_xy, base_rr)
+                                    prr = Polygon(cand_xy[np.asarray(base_rr, dtype=np.int64)])
+                                    if sa_rr > _FACE_POS_AREA_EPS and prr.is_valid and not prr.is_empty and prr.exterior.is_simple:
+                                        cand_rings[ff] = base_rr
+                        cand_loc_sc = _scan_layer_violations(
+                            cand_xy, cand_rings, space, fair_limits, target_layers=t_layers,
+                        )
+                        if _vcount(cand_loc_sc) < old_loc_vc:
+                            cand_full_sc = _scan_layer_violations(cand_xy, cand_rings, space, fair_limits)
+                            med_ok_nr = (cand_full_sc["med_ok"] or not scan["med_ok"]) and (
+                                cand_full_sc["cur_med"] >= scan["cur_med"] - 1e-12 or cand_full_sc["med_ok"]
+                            )
+                            sum_ok_nr = (cand_full_sc["sum_ok"] or not scan["sum_ok"]) and (
+                                cand_full_sc["cur_sum"] >= scan["cur_sum"] - 1e-12 or cand_full_sc["sum_ok"]
+                            )
+                            if cand_full_sc["ok"] or (_vcount(cand_full_sc) < _vcount(scan) and med_ok_nr and sum_ok_nr):
+                                cur_xy, cur_rings = cand_xy, cand_rings
+                                chain_res = max(chain_res, cand_res)
+                                scan = cand_full_sc
+                                local_damp_steps += 1
+                                fixed_one = True
+                                break
+            if not fixed_one:
+                break
 
     # Theorem 1: Vertex-Chain-Closed Component Bisection (guarantees 0 violations across all 5 Invariants!)
     bisect_rounds = 0
@@ -2504,12 +3082,15 @@ def _repair_and_project_h8(
                     )
         return trial_xy, trial_rings
 
-    for _round in range(6):
-        if scan["ok"]:
-            break
-        bisect_rounds += 1
+    def _run_component_bisection_pass(
+        g_in: np.ndarray,
+        rings_in: list[list[int]],
+        sc_in: dict[str, Any],
+    ) -> tuple[np.ndarray, np.ndarray, list[list[int]], dict[str, Any], int]:
+        g_cur = g_in.copy()
+        rings_cur = [list(r) for r in rings_in]
+        xy_cur, rings_cur = _materialize_from_gamma(g_cur, rings_cur, None)
 
-        # Build connected components of violating base vertices (closed under vertex chains!)
         parent: dict[int, int] = {}
 
         def _find(x: int) -> int:
@@ -2527,50 +3108,101 @@ def _repair_and_project_h8(
                     parent[ra] = rb
 
         def _add_face_verts(f: int) -> None:
-            vs = [space.inst_to_vk[iid][0] for iid in cur_rings[f]]
+            vs = [space.inst_to_vk[iid][0] for iid in rings_cur[f]]
             if not vs:
                 return
             for v in vs:
                 parent.setdefault(v, v)
                 _union(vs[0], v)
 
-        for f in scan["invalid_faces"]:
+        for f in sc_in["invalid_faces"]:
             _add_face_verts(f)
-        for f in scan["area_bad_faces"]:
+        for f in sc_in["area_bad_faces"]:
             _add_face_verts(f)
-        for fa, fb in scan["overlap_pairs"]:
+        for fa, fb in sc_in["overlap_pairs"]:
             _add_face_verts(fa)
             _add_face_verts(fb)
-            if cur_rings[fa] and cur_rings[fb]:
-                _union(space.inst_to_vk[cur_rings[fa][0]][0], space.inst_to_vk[cur_rings[fb][0]][0])
-        for ia, ib in scan["close_inst_pairs"]:
+            if rings_cur[fa] and rings_cur[fb]:
+                _union(space.inst_to_vk[rings_cur[fa][0]][0], space.inst_to_vk[rings_cur[fb][0]][0])
+        for ia, ib in sc_in["close_inst_pairs"]:
             va, vb = space.inst_to_vk[ia][0], space.inst_to_vk[ib][0]
             parent.setdefault(va, va)
             parent.setdefault(vb, vb)
             _union(va, vb)
 
-        # If all local violations are already 0 and ONLY aggregate med_ok / sum_ok failed, break to aggregate repair
         if not parent:
-            break
+            return g_cur, xy_cur, rings_cur, sc_in, 0
 
         comp_map: dict[int, set[int]] = {}
         for v in parent:
             comp_map.setdefault(_find(v), set()).add(v)
         comps = sorted(comp_map.values(), key=lambda s: (-len(s), min(s)))
-        bisect_components += len(comps)
 
         for comp_vs_init in comps:
             comp_vs = set(comp_vs_init)
-            # Expand comp_vs minimally (up to 2 hops) if gamma=0 exposes cross-layer shear or intruder overlap
-            for _exp in range(2):
+            # Rev. 6 Iteration 2: Hop-0-first localized bisection!
+            # Test fine scalar t in (0, 1] on the minimal violating component FIRST before
+            # expanding (up to 6 hops), preventing t=0.0 chain reactions from swallowing giant clusters.
+            best_g = g_cur.copy()
+            best_xy_c, best_rings_c = xy_cur, rings_cur
+            for _exp in range(7):
                 comp_insts = {iid for v in comp_vs for iid in space.vertex_chains[v]}
                 comp_faces = {f for iid in comp_insts for f in space.inst_to_faces[iid]}
                 comp_layers = {space.inst_to_vk[iid][1] for iid in comp_insts}
-                g0 = gamma_v.copy()
-                for v in comp_vs:
-                    g0[v] = 0.0
-                xy0, rings0 = _materialize_from_gamma(g0, cur_rings, comp_vs)
-                sc0 = _scan_layer_violations(xy0, rings0, space, fair_limits, target_layers=comp_layers)
+
+                def _eval_comp(t_val: float) -> tuple[bool, np.ndarray, np.ndarray, list[list[int]], dict[str, Any]]:
+                    g_try = g_cur.copy()
+                    for v in comp_vs:
+                        g_try[v] = t_val * g_cur[v]
+                    t_xy, t_rings = _materialize_from_gamma(g_try, rings_cur, comp_vs)
+                    sc = _scan_layer_violations(
+                        t_xy, t_rings, space, fair_limits, target_layers=comp_layers,
+                    )
+                    clean = sc["ok"] or not (
+                        any(f in comp_faces for f in sc["invalid_faces"])
+                        or any(f in comp_faces for f in sc["area_bad_faces"])
+                        or any(fa in comp_faces or fb in comp_faces for fa, fb in sc["overlap_pairs"])
+                        or any(ia in comp_insts or ib in comp_insts for ia, ib in sc["close_inst_pairs"])
+                    )
+                    return clean, g_try, t_xy, t_rings, sc
+
+                # Probe high scalars first so slight local damping succeeds without reverting to 0
+                seed_lo: float | None = None
+                seed_hi = 1.0
+                for t_probe in (0.90, 0.75, 0.50, 0.25, 0.0):
+                    clean_p, g_p, xy_p, rings_p, sc_p = _eval_comp(t_probe)
+                    if clean_p:
+                        seed_lo = t_probe
+                        best_g, best_xy_c, best_rings_c = g_p, xy_p, rings_p
+                        break
+                    seed_hi = t_probe if t_probe > 0.0 else seed_hi
+                    if t_probe == 0.0:
+                        sc0 = sc_p
+                        xy0, rings0 = xy_p, rings_p
+
+                if seed_lo is not None:
+                    # Refine largest clean scalar in [seed_lo, seed_hi]
+                    lo, hi = seed_lo, seed_hi
+                    for _bs in range(cfg.h8_bisect_steps):
+                        if hi - lo <= 1e-3:
+                            break
+                        mid = 0.5 * (lo + hi)
+                        clean_m, g_m, xy_m, rings_m, _ = _eval_comp(mid)
+                        if clean_m:
+                            lo = mid
+                            best_g, best_xy_c, best_rings_c = g_m, xy_m, rings_m
+                        else:
+                            hi = mid
+                    break
+
+                if _exp == 6:
+                    best_g = g_cur.copy()
+                    for v in comp_vs:
+                        best_g[v] = 0.0
+                    best_xy_c, best_rings_c = xy0, rings0
+                    break
+
+                # No scalar t in [0, 1] worked at this hop -> expand by 1 hop using conflicts from sc0
                 extra_vs: set[int] = set()
                 for f in sc0["invalid_faces"]:
                     if f in comp_faces:
@@ -2588,53 +3220,30 @@ def _repair_and_project_h8(
                         extra_vs.add(space.inst_to_vk[ib][0])
                 extra_vs -= comp_vs
                 if not extra_vs:
+                    best_g = g_cur.copy()
+                    for v in comp_vs:
+                        best_g[v] = 0.0
+                    best_xy_c, best_rings_c = xy0, rings0
                     break
                 comp_vs |= extra_vs
 
-            comp_insts = {iid for v in comp_vs for iid in space.vertex_chains[v]}
-            comp_faces = {f for iid in comp_insts for f in space.inst_to_faces[iid]}
-            comp_layers = {space.inst_to_vk[iid][1] for iid in comp_insts}
+            g_cur = best_g
+            xy_cur, rings_cur = best_xy_c, best_rings_c
 
-            def _comp_is_clean(t_xy: np.ndarray, t_rings: list[list[int]]) -> bool:
-                sc = _scan_layer_violations(
-                    t_xy, t_rings, space, fair_limits, target_layers=comp_layers,
-                )
-                if sc["ok"]:
-                    return True
-                if any(f in comp_faces for f in sc["invalid_faces"]):
-                    return False
-                if any(f in comp_faces for f in sc["area_bad_faces"]):
-                    return False
-                if any(fa in comp_faces or fb in comp_faces for fa, fb in sc["overlap_pairs"]):
-                    return False
-                if any(ia in comp_insts or ib in comp_insts for ia, ib in sc["close_inst_pairs"]):
-                    return False
-                return True
+        sc_out = _scan_layer_violations(xy_cur, rings_cur, space, fair_limits)
+        return g_cur, xy_cur, rings_cur, sc_out, len(comps)
 
-            # Binary search largest feasible scalar t in [0, 1] scaling gamma_v[comp_vs] -> t * gamma_v[comp_vs]
-            lo, hi = 0.0, 1.0
-            best_g = gamma_v.copy()
-            for v in comp_vs:
-                best_g[v] = 0.0
-            best_xy_c, best_rings_c = _materialize_from_gamma(best_g, cur_rings, comp_vs)
-            for _bs in range(cfg.h8_bisect_steps):
-                mid = 0.5 * (lo + hi)
-                g_try = gamma_v.copy()
-                for v in comp_vs:
-                    g_try[v] = mid * gamma_v[v]
-                t_xy, t_rings = _materialize_from_gamma(g_try, cur_rings, comp_vs)
-                if _comp_is_clean(t_xy, t_rings):
-                    lo = mid
-                    best_g = g_try
-                    best_xy_c, best_rings_c = t_xy, t_rings
-                else:
-                    hi = mid
-            gamma_v = best_g
-            cur_xy, cur_rings = best_xy_c, best_rings_c
+    for _round in range(6):
+        if scan["ok"]:
+            break
+        gamma_v, cur_xy, cur_rings, scan, n_comps = _run_component_bisection_pass(gamma_v, cur_rings, scan)
+        if n_comps == 0:
+            break
+        bisect_rounds += 1
+        bisect_components += n_comps
 
-        scan = _scan_layer_violations(cur_xy, cur_rings, space, fair_limits)
-
-    # If only aggregate med_ok / sum_ok failed, restore ONLY the minimal set of faces that crossed below med_lb
+    # If only aggregate med_ok / sum_ok failed, restore faces ordered symmetrically by disp_loss / area_gain
+    # without prematurely breaking on local violations (Rev. 6 §2.3)
     if not scan["ok"] and not (
         scan["invalid_faces"] or scan["area_bad_faces"] or scan["overlap_pairs"] or scan["close_inst_pairs"]
     ):
@@ -2643,16 +3252,91 @@ def _repair_and_project_h8(
         for f in space.valid_faces:
             a_cur = abs(_signed_area(cur_xy, cur_rings[f]))
             a_ref = abs(_signed_area(space.ref_inst_xy, space.face_inst_rings[f]))
-            if not scan["med_ok"] and a_cur < med_lb and a_ref >= med_lb:
-                if any(iid in i_free for iid in cur_rings[f]):
-                    crossed_faces.append((med_lb - a_cur, f))
-            elif not scan["sum_ok"] and a_cur < 0.98 * a_ref:
-                if any(iid in i_free for iid in cur_rings[f]):
-                    crossed_faces.append((a_cur - a_ref, f))
+            if a_cur >= a_ref:
+                continue
+            free_in_f = [iid for iid in cur_rings[f] if iid in i_free]
+            if not free_in_f:
+                continue
+            need_med = (not scan["med_ok"]) and a_cur < med_lb and a_ref >= med_lb
+            need_sum = (not scan["sum_ok"]) and a_cur < 0.98 * a_ref
+            if need_med or need_sum:
+                area_gain = max(1e-12, a_ref - a_cur)
+                disp_loss = sum(
+                    math.hypot(
+                        float(cur_xy[iid, 0] - space.ref_inst_xy[iid, 0]),
+                        float(cur_xy[iid, 1] - space.ref_inst_xy[iid, 1]),
+                    )
+                    for iid in free_in_f
+                )
+                crossed_faces.append((disp_loss / area_gain, f))
         crossed_faces.sort(key=lambda item: (item[0], item[1]))
         if crossed_faces:
-            batch_vs: set[int] = set()
+            # Pass 1: Surgical layer-local zero-collision restoration (only free_in_f -> ref, no chain wipeout)
+            def _agg_gap(sc_d: dict[str, Any]) -> tuple[float, float]:
+                m_gap = max(0.0, med_lb - float(sc_d["cur_med"])) if not sc_d["med_ok"] else 0.0
+                s_gap = max(0.0, float(fair_limits["sum_lb"]) - float(sc_d["cur_sum"])) if not sc_d["sum_ok"] else 0.0
+                return m_gap, s_gap
+
+            p1_changed = False
             for _, f in crossed_faces:
+                if scan["ok"]:
+                    break
+                f_free = [iid for iid in cur_rings[f] if iid in i_free]
+                if not f_free:
+                    continue
+                f_verts = {space.inst_to_vk[iid][0] for iid in f_free}
+                f_layers = {
+                    space.inst_to_vk[iid][1]
+                    for v in f_verts
+                    for iid in space.vertex_chains[v]
+                }
+                cand_xy = cur_xy.copy()
+                for iid in f_free:
+                    cand_xy[iid] = space.ref_inst_xy[iid]
+                cand_xy, cand_res = project_vertex_chains_exact(
+                    cand_xy, space, i_vert,
+                    alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
+                    mode=cfg.mode, tau=cfg.tau, max_sweeps=cfg.h8_chain_sweeps,
+                    target_vertices=f_verts,
+                )
+                cand_rings = _starrize_layer_faces(
+                    cand_xy, cur_rings, space, i_free, r_star, r_base,
+                    target_layers=f_layers,
+                )
+                loc_sc = _scan_layer_violations(
+                    cand_xy, cand_rings, space, fair_limits, target_layers=f_layers,
+                )
+                if loc_sc["invalid_faces"] or loc_sc["area_bad_faces"] or loc_sc["overlap_pairs"] or loc_sc["close_inst_pairs"]:
+                    continue
+                cand_sc = _scan_layer_violations(cand_xy, cand_rings, space, fair_limits)
+                if cand_sc["invalid_faces"] or cand_sc["area_bad_faces"] or cand_sc["overlap_pairs"] or cand_sc["close_inst_pairs"]:
+                    continue
+                old_mg, old_sg = _agg_gap(scan)
+                new_mg, new_sg = _agg_gap(cand_sc)
+                improved_agg = (
+                    cand_sc["ok"]
+                    or (new_mg < old_mg - 1e-12 and new_sg <= old_sg + 1e-12)
+                    or (new_sg < old_sg - 1e-12 and new_mg <= old_mg + 1e-12)
+                )
+                if improved_agg:
+                    cur_xy, cur_rings = cand_xy, cand_rings
+                    chain_res = max(chain_res, cand_res)
+                    scan = cand_sc
+                    local_damp_steps += 1
+                    p1_changed = True
+            if p1_changed and not scan["ok"]:
+                delta_xy_orig = cur_xy - space.ref_inst_xy
+                orig_rings = [list(r) for r in cur_rings]
+                gamma_v = np.ones(space.n_nodes, dtype=np.float64)
+
+        if crossed_faces and not scan["ok"]:
+            # Pass 2: Symmetric batch_vs reset with bounded deduplicated localized component bisection
+            batch_vs: set[int] = set()
+            seen_viol_sigs: set[tuple[Any, ...]] = set()
+            bisect_tries = 0
+            for _, f in crossed_faces:
+                if scan["ok"]:
+                    break
                 for iid in cur_rings[f]:
                     if iid in i_free:
                         batch_vs.add(space.inst_to_vk[iid][0])
@@ -2661,17 +3345,61 @@ def _repair_and_project_h8(
                     g_try[v] = 0.0
                 cand_xy, cand_rings = _materialize_from_gamma(g_try, cur_rings, batch_vs)
                 cand_sc = _scan_layer_violations(cand_xy, cand_rings, space, fair_limits)
-                if cand_sc["med_ok"] and cand_sc["sum_ok"]:
-                    if cand_sc["ok"]:
-                        gamma_v = g_try
-                        cur_xy, cur_rings = cand_xy, cand_rings
-                        scan = cand_sc
-                        bisect_rounds += 1
+                if cand_sc["ok"]:
+                    gamma_v = g_try
+                    cur_xy, cur_rings = cand_xy, cand_rings
+                    scan = cand_sc
+                    bisect_rounds += 1
                     break
+                if cand_sc["med_ok"] and cand_sc["sum_ok"] and bisect_tries < 3:
+                    vsig = (
+                        tuple(cand_sc["invalid_faces"]),
+                        tuple(cand_sc["area_bad_faces"]),
+                        tuple(cand_sc["overlap_pairs"]),
+                        tuple(cand_sc["close_inst_pairs"]),
+                    )
+                    if vsig in seen_viol_sigs:
+                        continue
+                    seen_viol_sigs.add(vsig)
+                    bisect_tries += 1
+                    # Try localized 6-hop component bisection instead of breaking to global fallback
+                    g_loc, xy_loc, rings_loc, sc_loc, n_loc = _run_component_bisection_pass(
+                        g_try, cand_rings, cand_sc,
+                    )
+                    if sc_loc["ok"]:
+                        gamma_v = g_loc
+                        cur_xy, cur_rings = xy_loc, rings_loc
+                        scan = sc_loc
+                        bisect_rounds += 1
+                        bisect_components += n_loc
+                        break
 
-    # Final global safety net: bisect UNIFORM scalar gamma in [0, 1] on IMMUTABLE delta_xy_orig (0 violations proved!)
+    # Final global safety net (ISOLATED — target trigger rate 0% across all Rev. 6 experiments!)
     global_fallback_gamma: float | None = None
+    h8_global_fallback_triggered = False
+    h8_global_fallback_reason: str | None = None
+    h8_global_fallback_remaining_violations = 0
+    h8_global_fallback_target_faces: list[int] = []
     if not scan["ok"]:
+        h8_global_fallback_triggered = True
+        fb_faces: set[int] = set(scan["invalid_faces"]) | set(scan["area_bad_faces"])
+        for fa, fb in scan["overlap_pairs"]:
+            fb_faces.add(fa)
+            fb_faces.add(fb)
+        h8_global_fallback_target_faces = sorted(fb_faces)
+        h8_global_fallback_remaining_violations = (
+            len(scan["invalid_faces"])
+            + len(scan["area_bad_faces"])
+            + len(scan["overlap_pairs"])
+            + len(scan["close_inst_pairs"])
+            + (0 if scan["med_ok"] else 1)
+            + (0 if scan["sum_ok"] else 1)
+        )
+        h8_global_fallback_reason = (
+            f"invalid={len(scan['invalid_faces'])};area_bad={len(scan['area_bad_faces'])};"
+            f"overlap={len(scan['overlap_pairs'])};close={len(scan['close_inst_pairs'])};"
+            f"med_ok={scan['med_ok']};sum_ok={scan['sum_ok']}"
+        )
         lo, hi = 0.0, 1.0
         g_zero = np.zeros(space.n_nodes, dtype=np.float64)
         best_xy_g, best_rings_g = _materialize_from_gamma(g_zero, orig_rings, None)
@@ -2698,10 +3426,21 @@ def _repair_and_project_h8(
     return cur_xy, cur_rings, {
         "alt_passes": int(alt_passes),
         "local_damp_steps": int(local_damp_steps),
+        "h8_local_damp_count": int(local_damp_steps),
         "chain_proj_max_res": float(max(chain_res, final_chain_res)),
         "bisection_components": int(bisect_components),
+        "h8_bisect_components": int(bisect_components),
         "bisection_rounds": int(bisect_rounds),
         "global_fallback_gamma": global_fallback_gamma,
+        "h8_global_fallback_triggered": bool(h8_global_fallback_triggered),
+        "h8_global_fallback_reason": h8_global_fallback_reason,
+        "h8_global_fallback_remaining_violations": int(h8_global_fallback_remaining_violations),
+        "h8_global_fallback_target_faces": h8_global_fallback_target_faces,
+        "h8_global_audit_triggered": False,
+        "h8_global_audit_gamma": None,
+        "h8_global_audit_reason": None,
+        "h8_global_audit_remaining_violations": 0,
+        "h8_global_audit_target_faces": [],
         "scan_ok": bool(scan["ok"]),
         "elapsed_seconds": float(time.perf_counter() - t0),
     }
@@ -2744,6 +3483,130 @@ def _summarize_audit(
     }
 
 
+def _guard_ratio(prev_val: float, next_val: float) -> float:
+    if prev_val <= 1e-9 and next_val <= 1e-9:
+        return 1.0
+    return float(next_val / max(prev_val, 1e-9))
+
+
+def classify_regime_iii_sparse(
+    ref_unit_data: Mapping[str, Any],
+    *,
+    k_ref: int | None = None,
+    overlap_pairs: Sequence[tuple[int, int]] | None = None,
+    mvar_init: float | None = None,
+    r_med_pt_init: float | None = None,
+    delta_vis: float | None = None,
+    figure_width_pt: float = DEFAULT_FIGURE_WIDTH_PT,
+    max_k_ref: int = 5,
+    min_mvar_init: float = 0.92,
+    max_c0_ratio: float = 0.50,
+    min_r_med_pt: float = 0.50,
+) -> dict[str, Any]:
+    """Stage 1 entry gate routing Regime III sparse hypergraphs automatically to FixedXY (Rev. 6 §2.4).
+
+    Prevents harmful free XY expansion on already-sparse layouts (e.g., DBLP-TPAMI '13-'15,
+    DBLP-TOR '13-'20) while leaving dense or collapsed-radius layouts (e.g., DBLP-THMS+ '13-'23,
+    DBLP-TVCG '15-'17, Marseilles '13) on Free-2.5D.
+    """
+    ref_norm = normalize_to_unit_canvas(dict(ref_unit_data), margin=0.0)
+    base_xy = {str(n["id"]): (float(n["x"]), float(n["y"])) for n in ref_norm.get("nodes", ())}
+    edges = list(ref_norm.get("hyperedges", ()))
+    valid_eids: list[int] = []
+    valid_polys: list[Polygon] = []
+    for eid, edge in enumerate(edges):
+        rids = _dedup_ring(edge.get("nodes", ()))
+        if len(rids) < 3:
+            continue
+        pts = [base_xy[str(nid)] for nid in rids if str(nid) in base_xy]
+        if len(pts) < 3:
+            continue
+        poly = Polygon(pts)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly is not None and not poly.is_empty and float(poly.area) > _FACE_POS_AREA_EPS:
+            valid_eids.append(eid)
+            valid_polys.append(poly)
+
+    n_faces = len(valid_eids)
+    if overlap_pairs is not None:
+        c0_pairs = list(overlap_pairs)
+    else:
+        c0_pairs = []
+        if n_faces >= 2:
+            ql, qr = STRtree(valid_polys).query(valid_polys, predicate="intersects")
+            keep = ql < qr
+            ql, qr = ql[keep], qr[keep]
+            if len(ql):
+                arr_p = np.asarray(valid_polys, dtype=object)
+                ov_a = shapely.area(shapely.intersection(arr_p[ql], arr_p[qr]))
+                for pos in np.flatnonzero(ov_a > AREA_TOLERANCE).tolist():
+                    c0_pairs.append((valid_eids[int(ql[pos])], valid_eids[int(qr[pos])]))
+
+    c0_count = len(c0_pairs)
+    c0_ratio = float(c0_count / max(1, n_faces))
+
+    init_layers: np.ndarray | None = None
+    if k_ref is None or mvar_init is None:
+        colors = dsatur_coloring(len(edges), c0_pairs)
+        init_layers = np.array([int(colors.get(i, 0)) for i in range(len(edges))], dtype=np.int64)
+        derived_k = (int(init_layers.max()) + 1) if len(init_layers) else 0
+    else:
+        derived_k = int(k_ref)
+    resolved_k_ref = int(k_ref) if k_ref is not None else derived_k
+    resolved_dv = float(delta_vis) if delta_vis is not None else float(canonical_z_step(max(1, resolved_k_ref)))
+
+    if mvar_init is None:
+        if init_layers is None:
+            colors = dsatur_coloring(len(edges), c0_pairs)
+            init_layers = np.array([int(colors.get(i, 0)) for i in range(len(edges))], dtype=np.int64)
+        vis_res = evaluate_oblique_visibility_fixed_canvas(
+            ref_norm, init_layers, "uniform", delta_vis=resolved_dv, include_pillar_metrics=False,
+        )
+        resolved_mvar = float(vis_res["mvar"])
+    else:
+        resolved_mvar = float(mvar_init)
+
+    if r_med_pt_init is None:
+        radii_pt = [math.sqrt(max(0.0, float(p.area)) / math.pi) * float(figure_width_pt) for p in valid_polys]
+        resolved_r_med = float(np.median(radii_pt)) if radii_pt else 0.0
+    else:
+        resolved_r_med = float(r_med_pt_init)
+
+    chk_k = resolved_k_ref <= int(max_k_ref)
+    chk_mvar = resolved_mvar >= float(min_mvar_init)
+    chk_c0 = c0_ratio < float(max_c0_ratio)
+    chk_rad = resolved_r_med >= float(min_r_med_pt)
+    is_sparse = bool(chk_k and chk_mvar and chk_c0 and chk_rad)
+
+    return {
+        "is_regime_iii_sparse": is_sparse,
+        "recommended_mode": "fixed" if is_sparse else "free",
+        "skip_stage2": is_sparse,
+        "metrics": {
+            "n_faces": int(n_faces),
+            "c0_pair_count": int(c0_count),
+            "c0_ratio": float(c0_ratio),
+            "k_ref": int(resolved_k_ref),
+            "mvar_init": float(resolved_mvar),
+            "r_med_pt_init": float(resolved_r_med),
+            "delta_vis": float(resolved_dv),
+        },
+        "checks": {
+            "k_ref_le_max": chk_k,
+            "mvar_init_ge_min": chk_mvar,
+            "c0_ratio_lt_max": chk_c0,
+            "r_med_pt_ge_min": chk_rad,
+        },
+        "thresholds": {
+            "max_k_ref": int(max_k_ref),
+            "min_mvar_init": float(min_mvar_init),
+            "max_c0_ratio": float(max_c0_ratio),
+            "min_r_med_pt": float(min_r_med_pt),
+        },
+    }
+
+
 def solve_selective_oblique_detangling(
     stage1_layout: Mapping[str, Any],
     ref_unit_data: Mapping[str, Any],
@@ -2752,7 +3615,7 @@ def solve_selective_oblique_detangling(
     k_ref: int | None = None,
     delta_vis: float | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Run Rev. 5 Stage 2 Selective Oblique-Pillar Detangling (H5 -> H6 -> H7 -> H8)."""
+    """Run Rev. 6 Stage 2 Selective Oblique-Pillar Detangling (H5 -> H6 -> H7[O1-O2-O3] -> H8)."""
     t_start = time.perf_counter()
     cfg = cfg if cfg is not None else SelectiveObliqueConfig()
     cfg.validate()
@@ -2779,12 +3642,15 @@ def solve_selective_oblique_detangling(
 
     # Fixed mode or degenerate graph -> return Stage 1 unchanged
     if cfg.mode == "fixed" or space.k_count < 2 or not space.valid_faces:
+        sparse_reason = "fixed_mode" if cfg.mode == "fixed" else "degenerate_graph"
         out_unchanged = attach_layer_node_coords(
             stage1_layout,
             {},
             oblique_meta={
                 "solver": "unconstrained_oblique" if cfg.unconstrained_mode else "selective_oblique_detangler",
                 "skipped_sparse": True,
+                "sparse_gate_reason": sparse_reason,
+                "vertical_tol_deg": float(DEFAULT_VERTICAL_ANGLE_DEG),
                 "alpha_cap_deg": float(cfg.alpha_cap_deg),
                 "tau_layer": float(cfg.tau_layer),
                 "vpr_segments": 1.0,
@@ -2799,17 +3665,30 @@ def solve_selective_oblique_detangling(
             mode=cfg.mode, tau=cfg.tau, k_ref=k_ref, delta_vis=dv,
             layers=z, layer_heights=heights,
             alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
+            stage1_readability=s1_read, final_readability=s1_read,
         )
+        shape_ret = compute_shape_retention_diagnostics(s1_read, s1_read)
         return out_unchanged, {
             "solver": "unconstrained_oblique" if cfg.unconstrained_mode else "selective_oblique_detangler",
             "config": asdict(cfg),
             "skipped_sparse": True,
+            "sparse_gate_reason": sparse_reason,
+            "vertical_tol_deg": float(DEFAULT_VERTICAL_ANGLE_DEG),
             "k_ref": k_ref,
             "delta_vis": dv,
-            "h5_clustering": {"cluster_count": 0, "hot_face_count": 0},
+            "h5_clustering": {"cluster_count": 0, "hot_face_count": 0, "sparse_gate_reason": sparse_reason},
             "h6_init": {"enabled": False},
             "h7_opt": {"skipped": True},
-            "h8_projection": {"skipped": True, "final_passed": bool(five_inv["passed"])},
+            "h8_projection": {
+                "skipped": True,
+                "h8_global_fallback_triggered": False,
+                "h8_global_audit_triggered": False,
+                "h8_global_audit_gamma": None,
+                "h8_local_damp_count": 0,
+                "h8_bisect_components": 0,
+                "final_passed": bool(five_inv["passed"]),
+            },
+            "shape_retention": shape_ret,
             "stage1_audit": s1_summary,
             "final_audit": {
                 "summary": s1_summary,
@@ -2820,22 +3699,27 @@ def solve_selective_oblique_detangling(
             "elapsed_seconds": float(time.perf_counter() - t_start),
         }
 
-    # Step 2.1 (H5): Absolute-calibrated 2.5D congestion diagnostic & chimney clustering
-    h5 = detect_and_cluster_25d_congestion(stage1_layout, space, target_scales, cfg)
+    # Step 2.1 (H5): Graph-level sparse gate + congestion clustering + cross-cluster P_coh
+    h5 = detect_and_cluster_25d_congestion(
+        stage1_layout, space, target_scales, cfg, s1_mvar=float(s1_summary["mvar"]),
+    )
     _vlog(
         cfg, t_start, "H5_cluster",
         f"hot={len(h5['hot_faces'])}/{len(space.valid_faces)} clusters={len(h5['clusters'])} "
-        f"free={len(h5['i_free'])}/{space.n_inst} active_seg={h5['active_segment_ratio']:.2f}",
+        f"free={len(h5['i_free'])}/{space.n_inst} active_seg={h5['active_segment_ratio']:.2f} "
+        f"coh=({h5['intra_coh_pair_count']}+{h5['cross_coh_pair_count']}) sparse={h5['sparse_gate_reason']}",
     )
 
     if not h5["clusters"] or not h5["i_free"]:
-        # Sparse graph automatically preserved 100% vertical with 0 displacement!
+        sparse_reason = h5.get("sparse_gate_reason") or "no_active_clusters"
         out_sparse = attach_layer_node_coords(
             stage1_layout,
             {},
             oblique_meta={
                 "solver": "selective_oblique_detangler",
                 "skipped_sparse": True,
+                "sparse_gate_reason": sparse_reason,
+                "vertical_tol_deg": float(DEFAULT_VERTICAL_ANGLE_DEG),
                 "alpha_cap_deg": float(cfg.alpha_cap_deg),
                 "tau_layer": float(cfg.tau_layer),
                 "vpr_segments": 1.0,
@@ -2851,11 +3735,15 @@ def solve_selective_oblique_detangling(
             mode=cfg.mode, tau=cfg.tau, k_ref=k_ref, delta_vis=dv,
             layers=z, layer_heights=heights,
             alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
+            stage1_readability=s1_read, final_readability=s1_read,
         )
+        shape_ret = compute_shape_retention_diagnostics(s1_read, s1_read)
         return out_sparse, {
             "solver": "selective_oblique_detangler",
             "config": asdict(cfg),
             "skipped_sparse": True,
+            "sparse_gate_reason": sparse_reason,
+            "vertical_tol_deg": float(DEFAULT_VERTICAL_ANGLE_DEG),
             "k_ref": k_ref,
             "delta_vis": dv,
             "h5_clustering": {
@@ -2872,11 +3760,25 @@ def solve_selective_oblique_detangling(
                 "total_segment_count": len(space.segments),
                 "active_segment_ratio": 0.0,
                 "coh_pair_count": 0,
+                "intra_coh_pair_count": 0,
+                "cross_coh_pair_count": 0,
+                "sparse_gate_reason": sparse_reason,
+                "mean_overlap_depth": float(h5.get("mean_overlap_depth", 0.0)),
+                "strict_hot_face_ratio": float(h5.get("strict_hot_face_ratio", 0.0)),
                 "elapsed_seconds": h5["elapsed_seconds"],
             },
             "h6_init": {"enabled": False},
             "h7_opt": {"skipped": True},
-            "h8_projection": {"skipped": True, "final_passed": bool(five_inv["passed"])},
+            "h8_projection": {
+                "skipped": True,
+                "h8_global_fallback_triggered": False,
+                "h8_global_audit_triggered": False,
+                "h8_global_audit_gamma": None,
+                "h8_local_damp_count": 0,
+                "h8_bisect_components": 0,
+                "final_passed": bool(five_inv["passed"]),
+            },
+            "shape_retention": shape_ret,
             "stage1_audit": s1_summary,
             "final_audit": {
                 "summary": s1_summary,
@@ -2887,21 +3789,24 @@ def solve_selective_oblique_detangling(
             "elapsed_seconds": float(time.perf_counter() - t_start),
         }
 
-    # Step 2.2 (H6): Void-directed terraced cascade initialization + initial chain projection
-    cur_xy, cur_rings, h6_rep = initialize_terraced_cascade(space, h5, cfg)
+    # Step 2.2 (H6): Fan-aligned void-directed terraced cascade init with per-face r_star[f]
+    r_star = np.asarray(target_scales["r_star"], dtype=np.float64)
+    r_base = float(target_scales["r_base"])
+    cur_xy, cur_rings, h6_rep = initialize_terraced_cascade(
+        space, h5, cfg, r_star=r_star, r_base=r_base,
+    )
     _vlog(
         cfg, t_start, "H6_init",
-        f"max_shift={h6_rep['max_init_shift']:.4f} max_alpha={h6_rep['max_init_alpha_deg']:.1f}deg",
+        f"max_shift={h6_rep['max_init_shift']:.4f} max_alpha={h6_rep['max_init_alpha_deg']:.1f}deg "
+        f"anti={h6_rep['antiparallel_adjacent_pairs']}",
     )
 
-    # Step 2.3 (H7): C++17 ABI v3 2-Stage Continuous Optimization (Stage O1 -> Stage O2)
+    # Step 2.3 (H7): C++17 ABI v3 continuous O1 -> O2 -> O3 optimization + full 15-term logging
     t_h7 = time.perf_counter()
     i_vert: set[int] = h5["i_vert"]
     i_free: set[int] = h5["i_free"]
     free_ids = sorted(i_free)
     frozen_u8 = np.array([1 if iid in i_vert else 0 for iid in range(space.n_inst)], dtype=np.uint8)
-    r_star = np.asarray(target_scales["r_star"], dtype=np.float64)
-    r_base = float(target_scales["r_base"])
     area_star = np.asarray(target_scales["area_star"], dtype=np.float64)
     valid_mask = np.zeros(space.n_edges, dtype=bool)
     valid_mask[space.valid_faces] = True
@@ -2910,6 +3815,12 @@ def solve_selective_oblique_detangling(
     lib_path = Path(cfg.library_path) if cfg.library_path else None
     o1_stats: dict[str, Any] = {}
     o2_stats: dict[str, Any] = {}
+    o3_round_logs: list[dict[str, Any]] = []
+    o1_post_proj_terms: dict[str, float] | None = None
+    o2_post_proj_terms: dict[str, float] | None = None
+    h8_final_terms: dict[str, float] | None = None
+    o3_rounds_run = 0
+    h8_rep: dict[str, Any] = {}
 
     with CoUnfoldKernel(
         space.face_offsets,
@@ -2922,7 +3833,7 @@ def solve_selective_oblique_detangling(
     ) as kernel:
         kernel.update_rings(space.rings_to_flat_i32(cur_rings), face_target_area=face_tgt_area)
 
-        # Stage O1: Coherent Chimney Detangling
+        # Stage O1: Coherent Chimney Detangling (with continuous 0.90*base_area floor + lambda_area=0.35)
         o1_kw = _build_v3_stage_inputs(
             space, cur_xy, cur_rings, h5, target_scales, fair_limits, cfg, stage="o1",
         )
@@ -2936,12 +3847,14 @@ def solve_selective_oblique_detangling(
         )
         cur_rings = _starrize_layer_faces(cur_xy, cur_rings, space, i_free, r_star, r_base)
         kernel.update_rings(space.rings_to_flat_i32(cur_rings), face_target_area=face_tgt_area)
+        _, _, o1_post_proj_terms = kernel.evaluate_v3(cur_xy, return_grad=False, **o1_kw)
+        o1_stats["terms_post_proj"] = o1_post_proj_terms
         _vlog(
             cfg, t_start, "H7_O1",
             f"nit={o1_stats['nit']} e={o1_stats['e_init']:.2f}->{o1_stats['e_final']:.2f}",
         )
 
-        # Stage O2: Fine 3D Piercing, Tilt Sparsity & Polish (with rebuilt active pairs)
+        # Stage O2: Fine 3D Piercing, Tilt Sparsity & Polish (lambda_area=0.70, w_guard=120)
         o2_kw = _build_v3_stage_inputs(
             space, cur_xy, cur_rings, h5, target_scales, fair_limits, cfg, stage="o2",
         )
@@ -2954,17 +3867,17 @@ def solve_selective_oblique_detangling(
             mode=cfg.mode, tau=cfg.tau, max_sweeps=cfg.h8_chain_sweeps,
         )
         cur_rings = _starrize_layer_faces(cur_xy, cur_rings, space, i_free, r_star, r_base)
+        kernel.update_rings(space.rings_to_flat_i32(cur_rings), face_target_area=face_tgt_area)
+        _, _, o2_post_proj_terms = kernel.evaluate_v3(cur_xy, return_grad=False, **o2_kw)
+        o2_stats["terms_post_proj"] = o2_post_proj_terms
         _vlog(
             cfg, t_start, "H7_O2",
             f"nit={o2_stats['nit']} e={o2_stats['e_init']:.2f}->{o2_stats['e_final']:.2f}",
         )
 
-        # Stage O3 (Conditional Local Guard Polish): if any local violations remain after O2+chain projection,
-        # optimize ONLY the violating faces' free instances with strong C++ guard/separation/tilt gradients
-        # while keeping all clean clusters completely frozen!
-        o3_rounds_run = 0
+        # Stage O3 (Smooth Continuous Local Guard Polish: w_guard=180, lambda_area=1.00, NO 1500 jump!)
         if cfg.o3_repair_rounds > 0 and cfg.o3_repair_iters > 0:
-            for _r3 in range(cfg.o3_repair_rounds):
+            for r3_idx in range(cfg.o3_repair_rounds):
                 sc3 = _scan_layer_violations(cur_xy, cur_rings, space, fair_limits)
                 if sc3["ok"]:
                     break
@@ -2981,7 +3894,6 @@ def solve_selective_oblique_detangling(
                         viol_free.add(ia)
                     if ib in i_free:
                         viol_free.add(ib)
-                # Also lift exact required number of median-deficit / sum-deficit faces directly via C++ guard gradient!
                 med_boost_faces: list[int] = []
                 if not sc3["med_ok"] or not sc3["sum_ok"]:
                     med_lb_v = float(fair_limits["med_lb"])
@@ -2994,10 +3906,10 @@ def solve_selective_oblique_detangling(
                         if not any(iid in i_free for iid in cur_rings[f]):
                             continue
                         ar = abs(_signed_area(space.ref_inst_xy, space.face_inst_rings[f]))
-                        if (not sc3["med_ok"]) and ac < med_lb_v * 1.04:
-                            cands_m.append((med_lb_v - ac, f))
+                        if (not sc3["med_ok"]) and ac < med_lb_v * 1.03:
+                            cands_m.append((max(0.0, med_lb_v - ac), f))
                         elif (not sc3["sum_ok"]) and ac < 0.98 * ar:
-                            cands_m.append((ac - ar, f))
+                            cands_m.append((max(0.0, 0.98 * ar - ac), f))
                     cands_m.sort(key=lambda item: (item[0], item[1]))
                     n_need = max(25, below_cnt - (len(space.valid_faces) // 2) + 25)
                     med_boost_faces = [f for _, f in cands_m[:n_need]]
@@ -3007,15 +3919,16 @@ def solve_selective_oblique_detangling(
                     break
                 kernel.update_rings(space.rings_to_flat_i32(cur_rings), face_target_area=face_tgt_area)
                 o3_kw = _build_v3_stage_inputs(
-                    space, cur_xy, cur_rings, h5, target_scales, fair_limits, cfg, stage="o2",
+                    space, cur_xy, cur_rings, h5, target_scales, fair_limits, cfg, stage="o3",
                 )
                 if med_boost_faces:
                     med_lb_v = float(fair_limits["med_lb"])
+                    indiv_ub_arr = np.asarray(fair_limits["indiv_ub"], dtype=np.float64)
                     fa_min = np.asarray(o3_kw["face_area_min"], dtype=np.float64).copy()
                     for f in med_boost_faces:
-                        fa_min[f] = max(fa_min[f], med_lb_v * 1.04)
+                        tgt_m = min(med_lb_v * 1.03, float(indiv_ub_arr[f]) * 0.92, 1.0)
+                        fa_min[f] = max(fa_min[f], tgt_m)
                     o3_kw["face_area_min"] = fa_min
-                # Ensure every currently violating overlap / close pair is explicitly present in O3 inputs
                 if sc3["overlap_pairs"]:
                     exist_pairs = {
                         (int(a), int(b)) if int(a) < int(b) else (int(b), int(a))
@@ -3052,17 +3965,7 @@ def solve_selective_oblique_detangling(
                         o3_kw["prox_a"] = np.concatenate([o3_kw["prox_a"], np.asarray(px_a, dtype=np.int32)])
                         o3_kw["prox_b"] = np.concatenate([o3_kw["prox_b"], np.asarray(px_b, dtype=np.int32)])
 
-                o3_kw["w_sep"] = 220.0
-                o3_kw["w_guard"] = 1500.0
-                o3_kw["w_tilt_hard"] = 500.0 if not cfg.unconstrained_mode else 60.0
-                o3_kw["w_can"] = 6.0
-                o3_kw["w_stag"] = 2.0
-                o3_kw["w_pierce"] = 10.0 if cfg.enable_3d_piercing else 0.0
-                o3_kw["w_rigid"] = 10.0
-                o3_kw["w_vert_default"] = 0.2 * float(o3_kw["w_vert_default"])
-                o3_kw["seg_w_vert"] = 0.2 * np.asarray(o3_kw["seg_w_vert"], dtype=np.float64)
-
-                cur_xy, _ = _run_lbfgs_v3_free(
+                cur_xy, o3_r_stats = _run_lbfgs_v3_free(
                     kernel, cur_xy, space, sorted(viol_free), o3_kw,
                     maxiter=cfg.o3_repair_iters, cfg=cfg,
                 )
@@ -3072,19 +3975,84 @@ def solve_selective_oblique_detangling(
                     mode=cfg.mode, tau=cfg.tau, max_sweeps=cfg.h8_chain_sweeps,
                 )
                 cur_rings = _starrize_layer_faces(cur_xy, cur_rings, space, i_free, r_star, r_base)
+                kernel.update_rings(space.rings_to_flat_i32(cur_rings), face_target_area=face_tgt_area)
+                _, _, o3_post_terms = kernel.evaluate_v3(cur_xy, return_grad=False, **o3_kw)
+                o3_r_stats["round"] = int(r3_idx + 1)
+                o3_r_stats["viol_free_count"] = int(len(viol_free))
+                o3_r_stats["terms_post_proj"] = o3_post_terms
+                o3_round_logs.append(o3_r_stats)
                 o3_rounds_run += 1
             if o3_rounds_run:
                 _vlog(cfg, t_start, "H7_O3", f"repair_rounds={o3_rounds_run}")
-    h7_seconds = float(time.perf_counter() - t_h7)
 
-    # Step 2.4 (H8): Exact Per-Chain Convex Projection + Per-Layer Repair + Theorem 1 Chain-Closed Bisection
-    cur_xy, cur_rings, h8_rep = _repair_and_project_h8(
-        cur_xy, cur_rings, space, i_vert, i_free, target_scales, fair_limits, cfg,
-    )
+        h7_seconds = float(time.perf_counter() - t_h7)
+
+        # Step 2.4 (H8): Exact Per-Chain Convex Projection + Local Repair + Theorem 1 Bisection
+        cur_xy, cur_rings, h8_rep = _repair_and_project_h8(
+            cur_xy, cur_rings, space, i_vert, i_free, target_scales, fair_limits, cfg,
+        )
+        # Evaluate 15-term energy breakdown after H8 for transparent spike/convergence audit
+        kernel.update_rings(space.rings_to_flat_i32(cur_rings), face_target_area=face_tgt_area)
+        h8_eval_kw = _build_v3_stage_inputs(
+            space, cur_xy, cur_rings, h5, target_scales, fair_limits, cfg, stage="o2",
+        )
+        _, _, h8_final_terms = kernel.evaluate_v3(cur_xy, return_grad=False, **h8_eval_kw)
     _vlog(
         cfg, t_start, "H8_done",
-        f"passes={h8_rep['alt_passes']} bisect_rnd={h8_rep['bisection_rounds']} res={h8_rep['chain_proj_max_res']:.2e}",
+        f"passes={h8_rep['alt_passes']} bisect_rnd={h8_rep['bisection_rounds']} "
+        f"fb={h8_rep['h8_global_fallback_triggered']} res={h8_rep['chain_proj_max_res']:.2e}",
     )
+
+    # Summarize O1 -> O2 -> O3 -> H8 guard_soft transitions and convergence flags
+    g_o1_init = float((o1_stats.get("terms_init") or {}).get("guard_soft", 0.0))
+    g_o1_fin = float((o1_stats.get("terms_final") or {}).get("guard_soft", 0.0))
+    g_o1_post = float((o1_post_proj_terms or {}).get("guard_soft", g_o1_fin))
+    g_o2_init = float((o2_stats.get("terms_init") or {}).get("guard_soft", 0.0))
+    g_o2_fin = float((o2_stats.get("terms_final") or {}).get("guard_soft", 0.0))
+    g_o2_post = float((o2_post_proj_terms or {}).get("guard_soft", g_o2_fin))
+    g_o3_init = float((o3_round_logs[0].get("terms_init") or {}).get("guard_soft", g_o2_post)) if o3_round_logs else None
+    g_o3_fin = float((o3_round_logs[-1].get("terms_post_proj") or {}).get("guard_soft", g_o2_post)) if o3_round_logs else None
+    g_h8_fin = float((h8_final_terms or {}).get("guard_soft", 0.0))
+
+    r_o1_o2_raw = _guard_ratio(g_o1_fin, g_o2_init)
+    r_o1_o2_barrier = _guard_ratio(g_o1_post, g_o2_init)
+    r_o2_o3_raw = _guard_ratio(g_o2_fin, g_o3_init) if g_o3_init is not None else 1.0
+    r_o2_o3_barrier = _guard_ratio(g_o2_post, g_o3_init) if g_o3_init is not None else 1.0
+    max_spike_ratio = max(r_o1_o2_barrier, r_o2_o3_barrier)
+    max_spike_delta = max(
+        g_o2_init - g_o1_post,
+        (g_o3_init - g_o2_post) if g_o3_init is not None else 0.0,
+    )
+    o3_stats_summary: dict[str, Any] = {
+        "rounds_run": int(o3_rounds_run),
+        "rounds": o3_round_logs,
+        "terms_init": o3_round_logs[0].get("terms_init") if o3_round_logs else None,
+        "terms_final": o3_round_logs[-1].get("terms_final") if o3_round_logs else None,
+        "terms_post_proj": o3_round_logs[-1].get("terms_post_proj") if o3_round_logs else None,
+        "hit_maxiter": any(bool(r.get("hit_maxiter", False)) for r in o3_round_logs),
+    }
+    guard_soft_audit = {
+        "o1_init": g_o1_init,
+        "o1_final": g_o1_fin,
+        "o1_post_proj": g_o1_post,
+        "o2_init": g_o2_init,
+        "o2_final": g_o2_fin,
+        "o2_post_proj": g_o2_post,
+        "o3_init": g_o3_init,
+        "o3_final": g_o3_fin,
+        "h8_final": g_h8_fin,
+        "o1_to_o2_raw_ratio": r_o1_o2_raw,
+        "o1_to_o2_barrier_ratio": r_o1_o2_barrier,
+        "o2_to_o3_raw_ratio": r_o2_o3_raw,
+        "o2_to_o3_barrier_ratio": r_o2_o3_barrier,
+        "max_spike_ratio": float(max_spike_ratio),
+        "max_spike_delta": float(max_spike_delta),
+        "o1_nit": int(o1_stats.get("nit", 0)),
+        "o1_hit_maxiter": bool(o1_stats.get("hit_maxiter", False)),
+        "o2_nit": int(o2_stats.get("nit", 0)),
+        "o2_hit_maxiter": bool(o2_stats.get("hit_maxiter", False)),
+        "o3_hit_maxiter": bool(o3_stats_summary["hit_maxiter"]),
+    }
 
     # Assemble sparse output layout & independent audit
     vert_fixed_pairs = [
@@ -3094,6 +4062,8 @@ def solve_selective_oblique_detangling(
     prelim_meta = {
         "solver": "unconstrained_oblique" if cfg.unconstrained_mode else "selective_oblique_detangler",
         "skipped_sparse": False,
+        "sparse_gate_reason": None,
+        "vertical_tol_deg": float(DEFAULT_VERTICAL_ANGLE_DEG),
         "alpha_cap_deg": float(cfg.alpha_cap_deg),
         "tau_layer": float(cfg.tau_layer),
         "cluster_count": int(len(h5["clusters"])),
@@ -3111,9 +4081,19 @@ def solve_selective_oblique_detangling(
         layers=z, layer_heights=heights,
         alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
         vert_fixed_instances=[(space.node_ids[space.inst_to_vk[iid][0]], space.inst_to_vk[iid][1]) for iid in i_vert],
+        stage1_readability=s1_read,
     )
-    # Final failsafe: if any numerical edge case failed evaluate_five_invariants, bisect uniformly toward P_base
+    # Final global failsafe #2 (ISOLATED — target trigger rate 0% across all Rev. 6 experiments!)
     if not five_inv["passed"]:
+        h8_rep["h8_global_audit_triggered"] = True
+        h8_rep["h8_global_audit_reason"] = "; ".join(five_inv.get("violations", ()))
+        h8_rep["h8_global_audit_remaining_violations"] = int(len(five_inv.get("violations", ())))
+        aud_scan = _scan_layer_violations(cur_xy, cur_rings, space, fair_limits)
+        aud_faces: set[int] = set(aud_scan["invalid_faces"]) | set(aud_scan["area_bad_faces"])
+        for fa, fb in aud_scan["overlap_pairs"]:
+            aud_faces.add(fa)
+            aud_faces.add(fb)
+        h8_rep["h8_global_audit_target_faces"] = sorted(aud_faces)
         delta_all = cur_xy - space.ref_inst_xy
         lo, hi = 0.0, 1.0
         best_layout = space.build_output_layout(
@@ -3125,6 +4105,7 @@ def solve_selective_oblique_detangling(
             layers=z, layer_heights=heights,
             alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
             vert_fixed_instances=[(space.node_ids[space.inst_to_vk[iid][0]], space.inst_to_vk[iid][1]) for iid in i_vert],
+            stage1_readability=s1_read,
         )
         for _ in range(cfg.h8_bisect_steps):
             mid = 0.5 * (lo + hi)
@@ -3137,6 +4118,7 @@ def solve_selective_oblique_detangling(
                 layers=z, layer_heights=heights,
                 alpha_cap_deg=cfg.alpha_cap_deg, tau_layer=cfg.tau_layer,
                 vert_fixed_instances=[(space.node_ids[space.inst_to_vk[iid][0]], space.inst_to_vk[iid][1]) for iid in i_vert],
+                stage1_readability=s1_read,
             )
             if t_inv["passed"]:
                 lo = mid
@@ -3148,6 +4130,7 @@ def solve_selective_oblique_detangling(
         five_inv = best_inv
         h8_rep["global_audit_bisect"] = True
         h8_rep["global_audit_gamma"] = float(lo)
+        h8_rep["h8_global_audit_gamma"] = float(lo)
 
     fin_vis = evaluate_oblique_visibility_fixed_canvas(
         out_layout, z, heights, delta_vis=dv, w_vis=cfg.w_vis,
@@ -3156,21 +4139,27 @@ def solve_selective_oblique_detangling(
         out_layout, z, heights, delta_vis=dv,
     )
     fin_summary = _summarize_audit(fin_vis, fin_read)
+    shape_ret = compute_shape_retention_diagnostics(s1_read, fin_read)
+    five_inv["shape_retention"] = shape_ret
 
-    # Enrich oblique_meta with audited stats (VPR, alpha_max, 3D penetrations)
+    # Enrich oblique_meta with audited stats (VPR @ 0.5 deg, alpha_max, 3D penetrations, rollback flags)
     if isinstance(out_layout.get("oblique_meta"), dict):
         out_layout["oblique_meta"]["vpr_segments"] = float(fin_summary["vpr"])
         out_layout["oblique_meta"]["vpr_vertices"] = float(fin_summary["vpr_v"])
         out_layout["oblique_meta"]["alpha_max_deg"] = float(fin_summary["alpha_max_deg"])
         out_layout["oblique_meta"]["pen_3d_inclusive"] = int(fin_summary["pen_3d_inclusive"])
         out_layout["oblique_meta"]["x_pil_25d"] = float(fin_summary["x_pil_25d"])
+        out_layout["oblique_meta"]["h8_global_fallback_triggered"] = bool(h8_rep["h8_global_fallback_triggered"])
+        out_layout["oblique_meta"]["h8_global_audit_triggered"] = bool(h8_rep["h8_global_audit_triggered"])
 
     h8_rep["final_passed"] = bool(five_inv["passed"])
+    h8_rep["terms_final"] = h8_final_terms
     _vlog(
         cfg, t_start, "Final_audit",
         f"MVAR={s1_summary['mvar']:.4f}->{fin_summary['mvar']:.4f} "
         f"pen3D={s1_summary['pen_3d_inclusive']}->{fin_summary['pen_3d_inclusive']} "
         f"VPR={fin_summary['vpr']:.2f} amax={fin_summary['alpha_max_deg']:.1f}deg "
+        f"rRatio={shape_ret['r_med_pt_ratio']:.3f} gSpike={max_spike_ratio:.2f}x "
         f"xpil={fin_summary['x_pil_25d']:.1f} pass={five_inv['passed']}",
     )
 
@@ -3178,6 +4167,8 @@ def solve_selective_oblique_detangling(
         "solver": "unconstrained_oblique" if cfg.unconstrained_mode else "selective_oblique_detangler",
         "config": asdict(cfg),
         "skipped_sparse": False,
+        "sparse_gate_reason": None,
+        "vertical_tol_deg": float(DEFAULT_VERTICAL_ANGLE_DEG),
         "k_ref": k_ref,
         "delta_vis": dv,
         "h5_clustering": {
@@ -3194,15 +4185,24 @@ def solve_selective_oblique_detangling(
             "total_segment_count": int(h5["total_segment_count"]),
             "active_segment_ratio": float(h5["active_segment_ratio"]),
             "coh_pair_count": int(len(h5["coh_pairs"])),
+            "intra_coh_pair_count": int(h5.get("intra_coh_pair_count", 0)),
+            "cross_coh_pair_count": int(h5.get("cross_coh_pair_count", 0)),
+            "sparse_gate_reason": None,
+            "mean_overlap_depth": float(h5.get("mean_overlap_depth", 0.0)),
+            "strict_hot_face_ratio": float(h5.get("strict_hot_face_ratio", 0.0)),
             "elapsed_seconds": float(h5["elapsed_seconds"]),
         },
         "h6_init": h6_rep,
         "h7_opt": {
             "o1": o1_stats,
             "o2": o2_stats,
+            "o3": o3_stats_summary,
+            "h8_terms_final": h8_final_terms,
+            "guard_soft_audit": guard_soft_audit,
             "elapsed_seconds": h7_seconds,
         },
         "h8_projection": h8_rep,
+        "shape_retention": shape_ret,
         "stage1_audit": s1_summary,
         "final_audit": {
             "summary": fin_summary,
@@ -3268,7 +4268,7 @@ def solve_unconstrained_oblique(
 
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Run Rev. 5 Stage 2 Selective Oblique-Pillar Detangling.")
+    p = argparse.ArgumentParser(description="Run Rev. 6 Stage 2 Selective Oblique-Pillar Detangling.")
     p.add_argument("stage1_json", type=Path)
     p.add_argument("ref_json", type=Path)
     p.add_argument("--solver", choices=("selective", "unconstrained"), default="selective")
@@ -3278,6 +4278,13 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--delta-vis", type=float, default=None)
     p.add_argument("--alpha-cap", type=float, default=DEFAULT_ALPHA_CAP_DEG)
     p.add_argument("--tau-layer", type=float, default=DEFAULT_TAU_LAYER)
+    p.add_argument("--reg-blend", type=float, default=0.15)
+    p.add_argument("--q-max", type=float, default=0.32)
+    p.add_argument("--q-seg-max", type=float, default=0.35)
+    p.add_argument("--collar-seg-max", type=float, default=0.39)
+    p.add_argument("--o1-iters", type=int, default=55)
+    p.add_argument("--o2-iters", type=int, default=55)
+    p.add_argument("--o3-iters", type=int, default=35)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--output", type=Path, default=None)
     p.add_argument("--report", type=Path, default=None)
@@ -3294,6 +4301,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         tau=args.tau,
         alpha_cap_deg=args.alpha_cap,
         tau_layer=args.tau_layer,
+        reg_blend=args.reg_blend,
+        q_max=args.q_max,
+        q_seg_max=args.q_seg_max,
+        collar_seg_max=args.collar_seg_max,
+        o1_iters=args.o1_iters,
+        o2_iters=args.o2_iters,
+        o3_repair_iters=args.o3_iters,
         seed=args.seed,
         verbose=args.verbose,
     )

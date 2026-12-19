@@ -62,6 +62,7 @@ FIXED_CANVAS_CENTER: tuple[float, float] = (0.5, 0.5)
 FIXED_CANVAS_SPAN: float = 1.0
 DEFAULT_SPARSE_COORD_TOL: float = 1e-9
 DEFAULT_VERTICAL_ANGLE_DEG: float = 0.5
+VERTICAL_ANGLE_THRESHOLD_DEG: float = DEFAULT_VERTICAL_ANGLE_DEG
 DEFAULT_ALPHA_CAP_DEG: float = 35.0
 DEFAULT_TAU_LAYER: float = 0.22
 
@@ -1696,6 +1697,51 @@ def _reference_face_area(xy: Mapping[str, tuple[float, float]], edge: Mapping[st
     return float(poly.area)
 
 
+def compute_shape_retention_diagnostics(
+    stage1_readability: Mapping[str, Any],
+    final_readability: Mapping[str, Any],
+    *,
+    min_radius_ratio: float = 0.95,
+    max_angle_drop_deg: float = 2.0,
+) -> dict[str, Any]:
+    """Compare Stage 2 readability/shape metrics against Stage 1 baseline (Rev. 6 §2.1).
+
+    Records r_med_pt / r_med_pt_s1, theta_p10 / theta_p10_s1 (and delta deg),
+    and X_2D / X_2D_s1 so shape degradation cannot hide behind MVAR changes.
+    """
+    r_s1 = float(stage1_readability.get("median_radius_pt", stage1_readability.get("r_med_pt", 0.0)))
+    r_fin = float(final_readability.get("median_radius_pt", final_readability.get("r_med_pt", 0.0)))
+    t_s1 = float(stage1_readability.get("min_angle_p10_deg", stage1_readability.get("theta_p10_deg", 0.0)))
+    t_fin = float(final_readability.get("min_angle_p10_deg", final_readability.get("theta_p10_deg", 0.0)))
+    x_s1 = float(stage1_readability.get("x_2d", 0.0))
+    x_fin = float(final_readability.get("x_2d", 0.0))
+
+    r_ratio = (r_fin / r_s1) if r_s1 > 1e-12 else (1.0 if r_fin <= 1e-12 else math.inf)
+    t_ratio = (t_fin / t_s1) if t_s1 > 1e-12 else (1.0 if t_fin <= 1e-12 else math.inf)
+    t_delta = t_fin - t_s1
+    x_ratio = (x_fin / x_s1) if x_s1 > 1e-12 else (1.0 if x_fin <= 1e-12 else math.inf)
+
+    r_ok = bool(r_ratio >= float(min_radius_ratio) - 1e-12)
+    t_ok = bool(t_delta >= -float(max_angle_drop_deg) - 1e-12)
+    return {
+        "r_med_pt_s1": r_s1,
+        "r_med_pt_final": r_fin,
+        "r_med_pt_ratio": float(r_ratio),
+        "theta_p10_deg_s1": t_s1,
+        "theta_p10_deg_final": t_fin,
+        "theta_p10_deg_ratio": float(t_ratio),
+        "theta_p10_deg_delta": float(t_delta),
+        "x_2d_s1": x_s1,
+        "x_2d_final": x_fin,
+        "x_2d_ratio": float(x_ratio),
+        "min_radius_ratio_required": float(min_radius_ratio),
+        "max_angle_drop_deg_allowed": float(max_angle_drop_deg),
+        "r_med_pt_ge_required": r_ok,
+        "theta_p10_drop_within_limit": t_ok,
+        "shape_non_degraded": bool(r_ok and t_ok),
+    }
+
+
 def evaluate_five_invariants(
     ref_data: Mapping[str, Any],
     cur_layout: Mapping[str, Any],
@@ -1709,6 +1755,8 @@ def evaluate_five_invariants(
     alpha_cap_deg: float = DEFAULT_ALPHA_CAP_DEG,
     tau_layer: float = DEFAULT_TAU_LAYER,
     vert_fixed_instances: Iterable[tuple[Any, int]] | None = None,
+    stage1_readability: Mapping[str, Any] | None = None,
+    final_readability: Mapping[str, Any] | None = None,
     rho_min: float = DEFAULT_RHO_MIN,
     eta_max: float = DEFAULT_ETA_MAX,
     tol: float = 1e-9,
@@ -2156,10 +2204,11 @@ def evaluate_five_invariants(
     )
 
     passed = bool(inv1_passed and inv2_passed and inv3_passed and inv4_passed and inv5_passed)
-    return {
+    result: dict[str, Any] = {
         "passed": passed,
         "mode": mode,
         "tau": effective_tau,
+        "vertical_tol_deg": float(DEFAULT_VERTICAL_ANGLE_DEG),
         "violations": violations,
         "invariants": {
             "invariant_1": {
@@ -2230,6 +2279,18 @@ def evaluate_five_invariants(
         "pillar_stats": p_stats,
         "penetration_3d": pen_3d,
     }
+    if stage1_readability is not None:
+        fin_read_diag = (
+            final_readability
+            if final_readability is not None
+            else evaluate_oblique_readability(
+                cur_layout, z, heights, delta_vis=resolved_delta,
+            )
+        )
+        result["shape_retention"] = compute_shape_retention_diagnostics(
+            stage1_readability, fin_read_diag,
+        )
+    return result
 
 
 __all__ = [
@@ -2237,6 +2298,7 @@ __all__ = [
     "FIXED_CANVAS_SPAN",
     "DEFAULT_SPARSE_COORD_TOL",
     "DEFAULT_VERTICAL_ANGLE_DEG",
+    "VERTICAL_ANGLE_THRESHOLD_DEG",
     "DEFAULT_ALPHA_CAP_DEG",
     "DEFAULT_TAU_LAYER",
     "extract_layer_node_coords",
@@ -2246,6 +2308,7 @@ __all__ = [
     "compute_oblique_penetration_3d",
     "compute_pillar_crossings_25d",
     "compute_pillar_geometry_stats",
+    "compute_shape_retention_diagnostics",
     "evaluate_oblique_visibility_fixed_canvas",
     "evaluate_oblique_readability",
     "evaluate_five_invariants",
