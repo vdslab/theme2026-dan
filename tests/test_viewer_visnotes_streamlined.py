@@ -486,6 +486,9 @@ async function runScenario(searchQuery) {
     assert.equal(summaryPs.length, 2, "Both Layout A and Layout B span summaries must appear");
     assert.ok(summaryPs[0].textContent.includes("Layout A"), "Summary 0 must describe Layout A");
     assert.ok(summaryPs[1].textContent.includes("Layout B"), "Summary 1 must describe Layout B");
+    const obliquePs = detailChildren.filter((c) => c.className === "detail-oblique muted");
+    assert.equal(obliquePs.length, 2, "Oblique tilt & 3D piercing stats must appear for both A and B");
+    assert.ok(obliquePs[0].textContent.includes("Max tilt") && obliquePs[0].textContent.includes("3D pierce"));
     const detailBoxes = detailChildren.filter((c) => c.tagName === "DETAILS");
     assert.equal(detailBoxes.length, 2, "Collapsible edge lists for A and B");
     assert.equal(detailChildren.filter((c) => c.tagName === "UL").length, 0, "No duplicate top-level ul");
@@ -511,6 +514,8 @@ async function runScenario(searchQuery) {
     elements.get("lang-mode").value = "ja";
     elements.get("lang-mode").dispatchEvent(new Event("change"));
     assert.ok(elements.get("app-title").textContent.includes("ビューア"));
+    const jaObliquePs = elements.get("node-details").children.filter((c) => c.className === "detail-oblique muted");
+    assert.ok(jaObliquePs.length >= 1 && jaObliquePs[0].textContent.includes("傾き最大") && jaObliquePs[0].textContent.includes("3D 貫通"));
     elements.get("lang-mode").value = "en";
     elements.get("lang-mode").dispatchEvent(new Event("change"));
     assert.ok(elements.get("app-title").textContent.includes("Viewer"));

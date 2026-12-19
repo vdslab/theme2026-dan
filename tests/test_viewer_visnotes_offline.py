@@ -53,7 +53,9 @@ class ViewerOfflineAndConsistencyTests(unittest.TestCase):
         self.assertNotIn("CDN", js)
         self.assertIn('import("three")', js)
         self.assertIn('import("three/addons/controls/OrbitControls.js")', js)
-        self.assertIn("[(node.x - bounds.midX) / bounds.span, (node.y - bounds.midY) / bounds.span]", js)
+        self.assertIn("nodeXYAtLayer(this.data, node, level)", js)
+        self.assertIn("[(pt.x - this.bounds.midX) / this.bounds.span, (pt.y - this.bounds.midY) / this.bounds.span]", js)
+        self.assertIn("this.xy = (node, level = null) => this.xyAtLayer(node, level);", js)
 
     def test_viewer_relative_asset_paths_resolve_inside_repo_root(self):
         html = (ROOT / "viewer_visnotes.html").read_text(encoding="utf-8")

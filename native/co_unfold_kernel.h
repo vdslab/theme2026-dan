@@ -140,6 +140,60 @@ struct CoUnfoldEvalInputV2 {
     double w_stag;
 };
 
+// Extended ABI v3 input for Selective Oblique-Pillar Layered Co-Unfolding.
+// Embeds CoUnfoldEvalInputV2 as first member for full backward compatibility.
+// Output terms (length 15, weighted contributions summing to total energy):
+//   0..10: Identical to ABI v2
+//   11: Term (11) Oblique pillar Charbonnier verticality sparsity + soft/hard tilt barrier
+//   12: Term (12) Unequal-Z harmonic-scaled 3-point pillar smoothness
+//   13: Term (13) Degree-normalized cluster parallel oblique pillar coherence
+//   14: Term (14) Strict (t in (0,1)) & Boundary (t in {0,1}) 3D pillar-face piercing avoidance
+struct CoUnfoldEvalInputV3 {
+    CoUnfoldEvalInputV2 v2;
+
+    // Term (11): Oblique tilt & verticality sparsity (r_base shared from v2.r_base)
+    std::int32_t seg_count;
+    const std::int32_t* seg_a;        // [seg_count] lower layer instance id
+    const std::int32_t* seg_b;        // [seg_count] upper layer instance id
+    const double* seg_dz;             // [seg_count] physical Delta Z_s > 0
+    const double* seg_w_vert;         // [seg_count], nullable -> w_vert_default
+    double w_vert_default;            // default Charbonnier sparsity weight
+    double eps_sparsity;              // <= 0 -> 0.02 * r_base
+    double tan_alpha_soft;            // e.g. tan(22 deg)
+    double tan_alpha_cap;             // e.g. tan(35 deg)
+    double w_tilt_soft;
+    double w_tilt_hard;
+
+    // Term (12): Unequal-Z 3-point pillar smoothness
+    std::int32_t smooth_count;
+    const std::int32_t* smooth_a;     // [smooth_count]
+    const std::int32_t* smooth_b;     // [smooth_count]
+    const std::int32_t* smooth_c;     // [smooth_count]
+    const double* smooth_lam;         // [smooth_count] lambda_r in (0, 1)
+    const double* smooth_coeff;       // [smooth_count] precomputed c_abc / w_smooth, nullable -> 1.0
+    double w_smooth;
+
+    // Term (13): Cluster parallel oblique pillar coherence
+    std::int32_t coh_count;
+    const std::int32_t* coh_a1;       // [coh_count]
+    const std::int32_t* coh_b1;       // [coh_count]
+    const double* coh_dz1;            // [coh_count] Delta Z_1 > 0
+    const std::int32_t* coh_a2;       // [coh_count]
+    const std::int32_t* coh_b2;       // [coh_count]
+    const double* coh_dz2;            // [coh_count] Delta Z_2 > 0
+    const double* coh_coeff;          // [coh_count] precomputed C_12 / w_cohere, nullable -> 1.0
+    double w_cohere;
+
+    // Term (14): Strict & Boundary 3D oblique pillar-face piercing avoidance (32-dir shared axes)
+    std::int32_t pierce_count;
+    const std::int32_t* pierce_a;     // [pierce_count] segment lower instance id
+    const std::int32_t* pierce_b;     // [pierce_count] segment upper instance id
+    const double* pierce_t;           // [pierce_count] t in [0, 1] (0 or 1 for boundary piercing)
+    const std::int32_t* pierce_face;  // [pierce_count] non-member face id f
+    const double* pierce_margin;      // [pierce_count], nullable -> 0.08 * r_f*
+    double w_pierce;
+};
+
 CO_UNFOLD_EXPORT int co_unfold_abi_version() noexcept;
 
 // Create reusable solver context for a fixed hypergraph topology and reference XY.
@@ -184,6 +238,17 @@ CO_UNFOLD_EXPORT int co_unfold_update_rings(
 CO_UNFOLD_EXPORT int co_unfold_evaluate_v2(
     void* handle,
     const CoUnfoldEvalInputV2* input,
+    double* out_energy,
+    double* out_grad,
+    double* out_terms
+) noexcept;
+
+// Evaluate extended 15-term energy and exact analytic gradient (ABI v3).
+// out_terms (nullable): length 15. Zero heap allocations during evaluation.
+// Returns 0 on success, 1 on invalid parameters, 2 on internal failure.
+CO_UNFOLD_EXPORT int co_unfold_evaluate_v3(
+    void* handle,
+    const CoUnfoldEvalInputV3* input,
     double* out_energy,
     double* out_grad,
     double* out_terms
