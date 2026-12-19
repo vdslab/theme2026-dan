@@ -21,6 +21,7 @@ from experiments.hinge_unfolder import OVERLAP_AREA_EPS, classify_face_anchors, 
 from experiments.topology_preconditioner import (
     _convex_hull_area_fast,
     _estimate_raster_coverage,
+    _perimeter_pts,
     _signed_area_pts,
     build_goldilocks_edge_sets,
     compute_target_scales,
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MARSEILLE_PATH = ROOT / "experiments" / "visnotes_revision_01" / "data" / "marseille_fixed.json"
 TVCG_PATH = ROOT / "experiments" / "visnotes_revision_01" / "data" / "dblp_tvcg.json"
 VISPUB_PATH = ROOT / "experiments" / "visnotes_scale_1k_bench_01" / "data" / "vispubdata_2010_2021_lcc.json"
+MASUTA_CLEANED_PATH = ROOT / "experiments" / "visnotes_revision_01" / "data" / "cleaned_masuta_separated.json"
 
 
 def _verify_zero_same_layer_overlaps(data: dict, layers: np.ndarray) -> int:
@@ -137,6 +139,93 @@ class TestPreconditionerAndStarrize(unittest.TestCase):
         area_conv = _signed_area_pts(conv_pts[ord_conv])
         hull_a = _convex_hull_area_fast(conv_pts)
         self.assertGreater(area_conv / hull_a, 0.999)
+
+    def test_dynamic_starrize_2opt_bit_equivalence_and_masuta_speed(self) -> None:
+        """Optimized 2-opt must match naive O(k^4) reference bit-for-bit and run masuta_cleaned (<2.0s/pass)."""
+        def _naive_2opt_ref(pts: np.ndarray, init_order: list[int], mu_sol: float = 0.25, max_passes: int = 4) -> list[int]:
+            k = len(init_order)
+            hull_area = _convex_hull_area_fast(pts)
+            order = list(init_order)
+            ord_pts = pts[order]
+            if not (4 <= k <= 64 and hull_area > 1e-13 and is_simple_ccw_ring(ord_pts)):
+                return order
+            inv_hull = 1.0 / hull_area
+            best_obj = _perimeter_pts(ord_pts) - float(mu_sol) * (_signed_area_pts(ord_pts) * inv_hull)
+            for _ in range(max_passes):
+                improved = False
+                best_swap = None
+                best_swap_obj = best_obj - 1e-11
+                for i in range(k - 1):
+                    for j in range(i + 2, k):
+                        if i == 0 and j == k - 1:
+                            continue
+                        cand = order[: i + 1] + list(reversed(order[i + 1 : j + 1])) + order[j + 1 :]
+                        cand_pts = pts[cand]
+                        if not is_simple_ccw_ring(cand_pts):
+                            continue
+                        cand_obj = _perimeter_pts(cand_pts) - float(mu_sol) * (_signed_area_pts(cand_pts) * inv_hull)
+                        if cand_obj < best_swap_obj:
+                            best_swap_obj = cand_obj
+                            best_swap = (i, j)
+                if best_swap is not None:
+                    si, sj = best_swap
+                    order = order[: si + 1] + list(reversed(order[si + 1 : sj + 1])) + order[sj + 1 :]
+                    best_obj = best_swap_obj
+                    improved = True
+                if not improved:
+                    break
+            return order
+
+        # 1) Exact bit-equivalence on synthetic random point clouds up to k=64
+        rng = np.random.default_rng(2026)
+        for k in (6, 12, 24, 48, 64):
+            pts = rng.uniform(0.05, 0.95, size=(k, 2))
+            nodes = list(range(k))
+            init_ring = dynamic_starrize_and_2opt(pts.copy(), nodes, r_star=0.05, max_2opt_passes=0)
+            ref_ring = _naive_2opt_ref(pts, init_ring, mu_sol=0.25, max_passes=4)
+            fast_ring = dynamic_starrize_and_2opt(pts.copy(), nodes, r_star=0.05, max_2opt_passes=4)
+            self.assertEqual(fast_ring, ref_ring, msg=f"2-opt mismatch vs naive O(k^4) on synthetic k={k}")
+
+        # 2) Speed & exact equivalence on real masuta_cleaned (159 faces, high-arity up to k=64)
+        if MASUTA_CLEANED_PATH.is_file():
+            mdata = json.loads(MASUTA_CLEANED_PATH.read_text(encoding="utf-8-sig"))
+            nodes_m = mdata["nodes"]
+            id_to_i = {n["id"]: idx for idx, n in enumerate(nodes_m)}
+            xy_m = np.asarray([(float(n["x"]), float(n["y"])) for n in nodes_m], dtype=np.float64)
+            rings_m = [
+                list(dict.fromkeys(id_to_i[nid] for nid in e["nodes"] if nid in id_to_i))
+                for e in mdata["hyperedges"]
+            ]
+            t0 = time.perf_counter()
+            xy_work = xy_m.copy()
+            out_rings = [
+                dynamic_starrize_and_2opt(xy_work, r, r_star=0.03, inplace_nudge=True) if len(r) >= 3 else list(r)
+                for r in rings_m
+            ]
+            elapsed = time.perf_counter() - t0
+            self.assertLess(
+                elapsed,
+                2.0,
+                msg=f"masuta_cleaned 159-face dynamic_starrize_and_2opt pass took {elapsed:.3f}s >= 2.0s",
+            )
+            # Spot-check exact bit-equivalence on representative high-arity faces (including max k <= 64)
+            hi_faces = sorted(
+                [(len(r), idx) for idx, r in enumerate(rings_m) if 12 <= len(r) <= 64],
+                reverse=True,
+            )[:3]
+            for arity, fidx in hi_faces:
+                r = rings_m[fidx]
+                pts_f = xy_m[r].copy()
+                local_nodes = list(range(len(r)))
+                init_loc = dynamic_starrize_and_2opt(pts_f.copy(), local_nodes, r_star=0.03, max_2opt_passes=0)
+                ref_loc = _naive_2opt_ref(pts_f, init_loc, mu_sol=0.25, max_passes=4)
+                fast_loc = dynamic_starrize_and_2opt(pts_f.copy(), local_nodes, r_star=0.03, max_2opt_passes=4)
+                self.assertEqual(
+                    fast_loc,
+                    ref_loc,
+                    msg=f"masuta_cleaned face {fidx} (k={arity}) mismatch vs naive O(k^4)",
+                )
+                self.assertEqual([r[i] for i in fast_loc], out_rings[fidx])
 
     def test_block_cut_peeling_preserves_core_bridge_degree2(self) -> None:
         # Core A: 7 vertices (0..6) in a dense biconnected cycle of 4-hyperedges.
