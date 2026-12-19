@@ -3,10 +3,11 @@
 
 Generates 5 publication-grade PNG figures strictly from saved verified Phase 3A
 multi-seed data (`results/experiments/visnotes_goldilocks_bench_01/`), adhering to
-Rev. 4 §4.1 perceptual rendering specifications:
-  - Zero foreground crimson vertical-pillar birdcage on static full overviews
-    (pillars omitted in static full views; subtle depth-sorted neutral slate pillars
-    used ONLY inside 5-layer Z-slices).
+perceptual rendering specifications:
+  - Always-on depth-sorted shared-vertex vertical pillars for every multi-layer
+    shared vertex (`z_min < z_max`), interleaved layer-by-layer with polygon faces
+    in density-adapted fine translucent neutral slate (`#475569` / `#64748b`) plus
+    layer-contact micro-dots — replacing opaque foreground crimson pillar birdcages.
   - Convex-safe interior 14% rounded/filleted polygon contours + crisp vertex markers.
   - Controlled layer-coded soft multi-color (`layer_multi`, synchronized with
     viewer_visnotes.js LAYER_MULTI_STOPS) with depth-attenuated strokes (zero red flooding).
@@ -385,13 +386,145 @@ def render_clean_topdown_panel(
         )
 
 
+def extract_shared_vertex_pillars(
+    data: dict[str, Any],
+    node_idx: dict[Any, int],
+    layers: list[int],
+) -> list[tuple[int, list[int], int]]:
+    """Extract all multi-layer shared vertices (`z_min < z_max`).
+
+    Returns a list of `(v_idx, sorted_unique_layers, span)` tuples where
+    `span = sorted_unique_layers[-1] - sorted_unique_layers[0] >= 1`.
+    """
+    edges = data.get("hyperedges", [])
+    n_nodes = len(data.get("nodes", []))
+    layer_sets: list[set[int]] = [set() for _ in range(n_nodes)]
+    for e_idx, edge in enumerate(edges):
+        if e_idx >= len(layers):
+            continue
+        lv = int(layers[e_idx])
+        for nid in edge.get("nodes", ()):
+            vi = node_idx.get(nid)
+            if vi is not None:
+                layer_sets[vi].add(lv)
+
+    pillars: list[tuple[int, list[int], int]] = []
+    for v_idx, lset in enumerate(layer_sets):
+        if len(lset) >= 2:
+            lvs = sorted(lset)
+            span = lvs[-1] - lvs[0]
+            if span >= 1:
+                pillars.append((v_idx, lvs, span))
+    return pillars
+
+
+def build_depth_sorted_pillar_layers(
+    pillars: list[tuple[int, list[int], int]],
+    xy: np.ndarray,
+    heights: list[float],
+    delta_vis: float,
+    *,
+    z_slice: tuple[int, int] | None = None,
+) -> tuple[
+    dict[int, list[tuple[float, np.ndarray, tuple[float, float, float, float], float]]],
+    dict[int, list[np.ndarray]],
+    list[np.ndarray],
+]:
+    """Decompose shared-vertex pillars into per-layer depth-sorted segments and contact dots.
+
+    Every shared vertex (`z_min < z_max`) is split across consecutive layer steps `[lv, lv+1]`
+    so segments interleave cleanly between polygon layer `lv` and layer `lv+1` (no opaque
+    foreground birdcage). Color, linewidth, and opacity adapt smoothly to shared-vertex count
+    using neutral slate tones (`#475569` / `#64748b`), mildly emphasizing long-span hub pillars
+    in dense Scale-1k stacks.
+
+    Returns:
+      - `active_segs_by_layer`: `lv -> [(depth_key, seg_2x2, rgba, lw), ...]`
+      - `contact_dots_by_layer`: `lv -> [proj_pt_2, ...]` (contact dots at vertex's incident layers)
+      - `ghost_segs`: segments outside `z_slice` rendered softly to match ghost layers
+    """
+    k_count = len(heights)
+    active_segs_by_layer: dict[int, list[tuple[float, np.ndarray, tuple[float, float, float, float], float]]] = {}
+    contact_dots_by_layer: dict[int, list[np.ndarray]] = {}
+    ghost_segs: list[np.ndarray] = []
+
+    if not pillars or k_count < 2:
+        return active_segs_by_layer, contact_dots_by_layer, ghost_segs
+
+    n_sh = len(pillars)
+    spans = sorted(p[2] for p in pillars)
+    # Top ~18% longest spans (and at least 3 layers) receive slightly crisper slate emphasis
+    q_idx = min(len(spans) - 1, int(0.82 * len(spans)))
+    hub_span_thresh = max(3, spans[q_idx])
+
+    if z_slice is not None:
+        base_col, hub_col = SLATE_PILLAR, "#334155"
+        base_alpha, hub_alpha = 0.38, 0.48
+        base_lw, hub_lw = 0.58, 0.72
+    elif n_sh <= 160:
+        base_col, hub_col = SLATE_PILLAR, "#334155"
+        base_alpha, hub_alpha = 0.38, 0.48
+        base_lw, hub_lw = 0.62, 0.76
+    elif n_sh <= 480:
+        base_col, hub_col = SLATE_PILLAR, "#334155"
+        base_alpha, hub_alpha = 0.30, 0.42
+        base_lw, hub_lw = 0.52, 0.68
+    elif n_sh <= 950:
+        base_col, hub_col = SLATE, SLATE_PILLAR
+        base_alpha, hub_alpha = 0.25, 0.38
+        base_lw, hub_lw = 0.46, 0.60
+    else:
+        # Scale-1k (>950 shared vertices): keep short/medium pillars delicate, long-span hubs crisp
+        base_col, hub_col = SLATE, SLATE_PILLAR
+        base_alpha, hub_alpha = 0.21, 0.36
+        base_lw, hub_lw = 0.42, 0.56
+
+    # Pre-project base (z=0) XY positions and z_step once for fast vectorized projection
+    v_indices = np.array([p[0] for p in pillars], dtype=np.int64)
+    base_pts = project_unit_pts(xy[v_indices], 0.0, delta_vis)
+    _, _, _, _, z_step = projection_matrix(RENDER_AZIMUTH, RENDER_ELEVATION, delta_vis)
+
+    for idx_in_list, (_, lvs, span) in enumerate(pillars):
+        bx = float(base_pts[idx_in_list, 0])
+        by = float(base_pts[idx_in_list, 1])
+        # Back-to-front ordering key within the same layer (higher projected y = farther back)
+        depth_key = -by
+        is_hub = span >= hub_span_thresh
+        rgba = to_rgba(hub_col, hub_alpha) if is_hub else to_rgba(base_col, base_alpha)
+        lw = hub_lw if is_hub else base_lw
+
+        lo, hi = lvs[0], min(lvs[-1], k_count - 1)
+        for lv in lvs:
+            if lv >= k_count:
+                continue
+            if z_slice is None or (z_slice[0] <= lv <= z_slice[1]):
+                pt = np.array([bx, by + float(heights[lv]) * z_step], dtype=np.float64)
+                contact_dots_by_layer.setdefault(lv, []).append(pt)
+
+        for lv in range(lo, hi):
+            y0 = by + float(heights[lv]) * z_step
+            y1 = by + float(heights[lv + 1]) * z_step
+            seg = np.array([[bx, y0], [bx, y1]], dtype=np.float64)
+            if z_slice is not None:
+                # Segment lies inside the active 5-layer Z-slice band if both endpoints are in band
+                if z_slice[0] <= lv and (lv + 1) <= z_slice[1]:
+                    active_segs_by_layer.setdefault(lv, []).append((depth_key, seg, rgba, lw))
+                else:
+                    ghost_segs.append(seg)
+            else:
+                active_segs_by_layer.setdefault(lv, []).append((depth_key, seg, rgba, lw))
+
+    return active_segs_by_layer, contact_dots_by_layer, ghost_segs
+
+
 def render_clean_25d_panel(
     ax: plt.Axes,
     data: dict[str, Any],
     *,
     delta_vis: float,
     z_slice: tuple[int, int] | None = None,
-    show_slice_pillars: bool = False,
+    show_shared_pillars: bool = True,
+    show_slice_pillars: bool | None = None,
     show_z_rail: bool = True,
     fixed_xlim: tuple[float, float] | None = None,
     fixed_ylim: tuple[float, float] | None = None,
@@ -400,8 +533,10 @@ def render_clean_25d_panel(
     subtitle: str = "",
     accent_color: str = GRID,
 ) -> None:
+    if show_slice_pillars is not None and z_slice is not None:
+        show_shared_pillars = bool(show_slice_pillars)
+
     xy, node_idx, rings = extract_clean_rings(data)
-    edges = data["hyperedges"]
     layers = extract_layers(data)
     heights = get_layer_heights(data, layers)
     k_count = max(1, len(heights))
@@ -470,11 +605,8 @@ def render_clean_25d_panel(
     b_lw = 0.45 if dense else (1.00 if z_slice is not None else 0.78)
 
     ghost_verts: list[np.ndarray] = []
-    active_verts: list[np.ndarray] = []
-    active_fc: list[tuple[float, float, float, float]] = []
-    active_ec: list[tuple[float, float, float, float]] = []
-    active_lw: list[float] = []
-    vertex_dots: list[np.ndarray] = []
+    faces_by_layer: dict[int, list[tuple[np.ndarray, tuple[float, float, float, float], tuple[float, float, float, float], float]]] = {}
+    vertex_dots_by_layer: dict[int, list[np.ndarray]] = {}
 
     for _, lv, proj, raw_proj in face_records:
         if z_slice is not None and not (z_slice[0] <= lv <= z_slice[1]):
@@ -483,12 +615,30 @@ def render_clean_25d_panel(
             fc, ec, lw = layer_multi_depth_style(
                 lv, k_count, base_fill_alpha=b_fa, base_edge_alpha=b_ea, base_lw=b_lw, z_slice=z_slice
             )
-            active_verts.append(proj)
-            active_fc.append(fc)
-            active_ec.append(ec)
-            active_lw.append(lw)
+            faces_by_layer.setdefault(lv, []).append((proj, fc, ec, lw))
             if not dense:
-                vertex_dots.append(raw_proj)
+                vertex_dots_by_layer.setdefault(lv, []).append(raw_proj)
+
+    pillar_segs_by_layer: dict[int, list[tuple[float, np.ndarray, tuple[float, float, float, float], float]]] = {}
+    pillar_contacts_by_layer: dict[int, list[np.ndarray]] = {}
+    ghost_pillar_segs: list[np.ndarray] = []
+    n_shared_pillars = 0
+    if show_shared_pillars and k_count >= 2:
+        pillars = extract_shared_vertex_pillars(data, node_idx, layers)
+        n_shared_pillars = len(pillars)
+        pillar_segs_by_layer, pillar_contacts_by_layer, ghost_pillar_segs = build_depth_sorted_pillar_layers(
+            pillars, xy, heights, delta_vis, z_slice=z_slice
+        )
+
+    if ghost_pillar_segs:
+        ax.add_collection(
+            LineCollection(
+                ghost_pillar_segs,
+                colors=to_rgba("#94a3b8", 0.065),
+                linewidths=0.26,
+                zorder=1.9,
+            )
+        )
 
     if ghost_verts:
         ax.add_collection(
@@ -501,60 +651,70 @@ def render_clean_25d_panel(
             )
         )
 
-    # Subtle neutral-slate pillars ONLY inside 5-layer Z-slices (NEVER crimson birdcage)
-    if show_slice_pillars and z_slice is not None and k_count >= 2:
-        inc_by_v: list[list[int]] = [[] for _ in range(len(xy))]
-        for e_idx, edge in enumerate(edges):
-            for nid in set(edge.get("nodes", ())):
-                if nid in node_idx:
-                    inc_by_v[node_idx[nid]].append(e_idx)
-        pillar_segs: list[np.ndarray] = []
-        for v_idx, inc in enumerate(inc_by_v):
-            if len(inc) < 2:
-                continue
-            lvs = [int(layers[e]) for e in inc]
-            lo, hi = min(lvs), max(lvs)
-            if hi < z_slice[0] or lo > z_slice[1]:
-                continue
-            lo_d, hi_d = max(lo, z_slice[0]), min(hi, z_slice[1])
-            if lo_d < hi_d:
-                p_lo = project_unit_pts(xy[v_idx : v_idx + 1], float(heights[lo_d]), delta_vis)[0]
-                p_hi = project_unit_pts(xy[v_idx : v_idx + 1], float(heights[hi_d]), delta_vis)[0]
-                pillar_segs.append(np.vstack([p_lo, p_hi]))
-        if pillar_segs:
+    # Interleave faces, contact dots, and pillar segments layer-by-layer (zorder 3.0 -> 5.2)
+    # so pillars pass naturally between layer `lv` and layer `lv+1` with true depth ordering.
+    z_span = 2.2 / max(1, k_count)
+    contact_dot_s = (
+        3.2 if z_slice is not None else (3.0 if n_shared_pillars <= 180 else (1.8 if n_shared_pillars <= 600 else 1.0))
+    )
+    contact_dot_alpha = (
+        0.65 if z_slice is not None else (0.58 if n_shared_pillars <= 180 else (0.45 if n_shared_pillars <= 600 else 0.30))
+    )
+    vdot_s = 2.8 if z_slice is not None else (2.6 if len(face_records) <= 180 else 1.5)
+
+    for lv in range(k_count):
+        z_base = 3.0 + lv * z_span
+        layer_faces = faces_by_layer.get(lv)
+        if layer_faces:
             ax.add_collection(
-                LineCollection(
-                    pillar_segs,
-                    colors=to_rgba(SLATE_PILLAR, 0.28),
-                    linewidths=0.55,
-                    zorder=3.2,
+                PolyCollection(
+                    [f[0] for f in layer_faces],
+                    facecolors=[f[1] for f in layer_faces],
+                    edgecolors=[f[2] for f in layer_faces],
+                    linewidths=[f[3] for f in layer_faces],
+                    antialiaseds=True,
+                    zorder=z_base,
                 )
             )
 
-    if active_verts:
-        ax.add_collection(
-            PolyCollection(
-                active_verts,
-                facecolors=active_fc,
-                edgecolors=active_ec,
-                linewidths=active_lw,
-                antialiaseds=True,
-                zorder=4.0,
-            )
-        )
+        layer_vdots = vertex_dots_by_layer.get(lv)
+        if layer_vdots:
+            v_arr = np.vstack(layer_vdots)
+            if len(v_arr) > 0:
+                ax.scatter(
+                    v_arr[:, 0],
+                    v_arr[:, 1],
+                    s=vdot_s,
+                    c="#1e293b",
+                    alpha=0.42 if z_slice is not None else 0.36,
+                    linewidths=0.0,
+                    zorder=z_base + 0.25 * z_span,
+                )
 
-    if vertex_dots:
-        v_arr = np.vstack(vertex_dots)
-        if len(v_arr) > 0:
-            dot_s = 3.2 if z_slice is not None else (3.2 if len(face_records) <= 180 else 1.7)
+        layer_contacts = pillar_contacts_by_layer.get(lv)
+        if layer_contacts:
+            c_arr = np.asarray(layer_contacts, dtype=np.float64)
             ax.scatter(
-                v_arr[:, 0],
-                v_arr[:, 1],
-                s=dot_s,
-                c="#1e293b",
-                alpha=0.52 if z_slice is not None else 0.45,
+                c_arr[:, 0],
+                c_arr[:, 1],
+                s=contact_dot_s,
+                c="#334155",
+                alpha=contact_dot_alpha,
                 linewidths=0.0,
-                zorder=4.6,
+                zorder=z_base + 0.42 * z_span,
+            )
+
+        layer_psegs = pillar_segs_by_layer.get(lv)
+        if layer_psegs:
+            layer_psegs.sort(key=lambda item: item[0])
+            ax.add_collection(
+                LineCollection(
+                    [item[1] for item in layer_psegs],
+                    colors=[item[2] for item in layer_psegs],
+                    linewidths=[item[3] for item in layer_psegs],
+                    capstyle="round",
+                    zorder=z_base + 0.68 * z_span,
+                )
             )
 
     if show_z_rail and k_count >= 2:
@@ -822,8 +982,8 @@ def render_fig3_25d_clean_regimes(exp_dir: Path, out_path: Path) -> None:
     )
 
     fig.suptitle(
-        "Phase 3A Representative Regimes: Clean 5-Stage Fixed-Step WYSIWYG 2.5D Comparison (Zero Red Pillar Birdcage, seed-0)",
-        fontsize=12.8,
+        "Phase 3A Representative Regimes: Depth-Sorted 2.5D Comparison with Shared-Vertex Slate Pillars (seed-0)",
+        fontsize=12.6,
         fontweight="bold",
         color=TITLE_BLACK,
         y=0.974,
@@ -831,28 +991,29 @@ def render_fig3_25d_clean_regimes(exp_dir: Path, out_path: Path) -> None:
     fig.text(
         0.5,
         0.946,
-        "Identical δ_vis(K_ref), el=35°, az=45°, unit [0, 1]² baseplate & shared axis bounds per row. Static pillars omitted; 14% filleted contours + depth-attenuated layer_multi.",
+        "Identical δ_vis(K_ref), el=35°, az=45°, unit [0, 1]² baseplate & shared axis bounds per row. Depth-sorted subtle slate shared-vertex pillars (replacing opaque foreground red pillars) + 14% filleted contours.",
         ha="center",
         va="center",
-        fontsize=9.0,
+        fontsize=8.75,
         color=MUTED,
     )
 
     legend_handles = [
-        Patch(facecolor=LAYER_MULTI_CMAP(0.05), edgecolor="#064e3b", alpha=0.55, label="Lower layers (Teal, softer stroke)"),
+        Patch(facecolor=LAYER_MULTI_CMAP(0.05), edgecolor="#064e3b", alpha=0.55, label="Lower layers (Teal)"),
         Patch(facecolor=LAYER_MULTI_CMAP(0.45), edgecolor="#1e3a8a", alpha=0.55, label="Middle layers (Blue/Indigo)"),
-        Patch(facecolor=LAYER_MULTI_CMAP(0.95), edgecolor="#78350f", alpha=0.55, label="Upper layers (Amber, crisp stroke)"),
-        Line2D([0], [0], marker="o", ms=4.0, mfc="#1e293b", mec="none", ls="none", label="Polygon vertex marker"),
-        Line2D([0], [0], color=BLUE, lw=1.4, label="Right-side WYSIWYG Z-height rail (true stack height)"),
+        Patch(facecolor=LAYER_MULTI_CMAP(0.95), edgecolor="#78350f", alpha=0.55, label="Upper layers (Amber)"),
+        Line2D([0], [0], color=SLATE_PILLAR, lw=1.15, alpha=0.72, label="Shared-vertex pillar (depth-sorted slate)"),
+        Line2D([0], [0], marker="o", ms=3.8, mfc="#334155", mec="none", ls="none", label="Layer contact / vertex dot"),
+        Line2D([0], [0], color=BLUE, lw=1.4, label="WYSIWYG Z-height rail"),
     ]
     fig.legend(
         handles=legend_handles,
         loc="upper center",
         bbox_to_anchor=(0.5, 0.922),
-        ncol=5,
+        ncol=6,
         frameon=False,
-        fontsize=8.0,
-        columnspacing=1.2,
+        fontsize=7.75,
+        columnspacing=1.0,
     )
 
     p_idx = 0
@@ -883,7 +1044,7 @@ def render_fig3_25d_clean_regimes(exp_dir: Path, out_path: Path) -> None:
                 ax,
                 lay,
                 delta_vis=delta_vis,
-                show_slice_pillars=False,
+                show_shared_pillars=True,
                 show_z_rail=True,
                 fixed_xlim=xlim,
                 fixed_ylim=ylim,
@@ -945,8 +1106,8 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
     )
 
     fig.suptitle(
-        "Scale-1k Large-Dense Benchmarks: Clean Full Stack (FixedXY vs. Blind-2D Explosion vs. Free-2.5D) & Densest 5-Layer Z-Slice (seed-0)",
-        fontsize=12.4,
+        "Scale-1k Large-Dense Benchmarks: Depth-Sorted 2.5D Full Stack & Densest 5-Layer Z-Slice with Slate Pillars (seed-0)",
+        fontsize=12.2,
         fontweight="bold",
         color=TITLE_BLACK,
         y=0.972,
@@ -954,10 +1115,10 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
     fig.text(
         0.5,
         0.937,
-        "Cols 1–3 share exact fixed δ_vis & identical axis bounds (exposing Blind-2D's 97–135 layer explosion vs. Free-2.5D's 41–43 layers). Cols 4–5 zoom into densest 5-layer Z-slices (shared FixedXY/Free bounds, subtle slate pillars).",
+        "Cols 1–3 share exact fixed δ_vis & identical axis bounds (all shared vertices linked via depth-sorted subtle slate pillars, exposing Blind-2D's 97–135 layer explosion). Cols 4–5 zoom into densest 5-layer Z-slices.",
         ha="center",
         va="center",
-        fontsize=8.8,
+        fontsize=8.55,
         color=MUTED,
     )
 
@@ -967,7 +1128,7 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
         Patch(facecolor=LAYER_MULTI_CMAP(0.95), edgecolor="#78350f", alpha=0.55, label="Stack / slice top (Amber)"),
         Patch(facecolor="#94a3b8", edgecolor="#94a3b8", alpha=0.18, label="Outside 5-layer Z-slice (ghost)"),
         Line2D([0], [0], color=AMBER, lw=2.4, label="Active 5-layer Z-slice rail band"),
-        Line2D([0], [0], color=SLATE_PILLAR, lw=1.1, alpha=0.55, label="Subtle slate pillar (Z-slice only)"),
+        Line2D([0], [0], color=SLATE_PILLAR, lw=1.15, alpha=0.72, label="Shared-vertex pillar (depth-sorted slate)"),
     ]
     fig.legend(
         handles=legend_handles,
@@ -1018,7 +1179,7 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
             delta_vis=delta_vis,
             fixed_xlim=xlim_full3,
             fixed_ylim=ylim_full3,
-            show_slice_pillars=False,
+            show_shared_pillars=True,
             title=f"FixedXY Full (K={r_fix['used_layers']})",
             subtitle=(
                 f"MVAR={float(r_fix['mvar']):.3f} · X2D={int(r_fix['x2d']):,}\n"
@@ -1032,7 +1193,7 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
             delta_vis=delta_vis,
             fixed_xlim=xlim_full3,
             fixed_ylim=ylim_full3,
-            show_slice_pillars=False,
+            show_shared_pillars=True,
             title=f"Blind-Goldilocks-2D (K={r_bl['used_layers']}!)",
             title_color=AMBER,
             subtitle=(
@@ -1048,7 +1209,7 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
             delta_vis=delta_vis,
             fixed_xlim=xlim_full3,
             fixed_ylim=ylim_full3,
-            show_slice_pillars=False,
+            show_shared_pillars=True,
             title=f"Proposed Free-2.5D (K={r_fr['used_layers']}, {dk_bl:+d} vs Blind)",
             title_color=BLUE,
             subtitle=(
@@ -1062,7 +1223,7 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
             fix_lay,
             delta_vis=delta_vis,
             z_slice=band_fix,
-            show_slice_pillars=True,
+            show_shared_pillars=True,
             fixed_xlim=xlim_sl2,
             fixed_ylim=ylim_sl2,
             title=f"FixedXY 5-Layer Z-Slice (L{band_fix[0]}–L{band_fix[1]})",
@@ -1077,7 +1238,7 @@ def render_fig4_scale1k_zslice(exp_dir: Path, out_path: Path) -> None:
             fr_lay,
             delta_vis=delta_vis,
             z_slice=band_fr,
-            show_slice_pillars=True,
+            show_shared_pillars=True,
             fixed_xlim=xlim_sl2,
             fixed_ylim=ylim_sl2,
             title=f"Free-2.5D 5-Layer Z-Slice (L{band_fr[0]}–L{band_fr[1]})",

@@ -21,6 +21,7 @@ const UI = {
     zghost: byId("zghost-toggle"),
     dispGhost: byId("dispghost-toggle"),
     fillet: byId("fillet-toggle"),
+    pillars: byId("pillars-toggle"),
     colorMode: byId("color-mode"),
     globalStyle: byId("global-style"),
     elevationPresets: byId("elevation-presets"),
@@ -60,6 +61,8 @@ const I18N = {
         dispGhostUnavailableTitle: "初期 XY 座標情報がないため無効",
         fillet: "角丸輪郭",
         filletTitle: "ポリゴン角を凸安全フィレット（最大 14%）で滑らかに丸め、元頂点にマーカーを表示",
+        pillars: "共有柱",
+        pillarsTitle: "2 層以上に跨る共有頂点を奥行きソート細線スレート柱で常時接続表示",
         colorModeLabel: "ポリゴン色",
         colorModeGroupAria: "ポリゴン配色モード",
         colorMonoBlue: "単色ブルー",
@@ -168,6 +171,8 @@ const I18N = {
         dispGhostUnavailableTitle: "Disabled (no initial XY coordinates in JSON)",
         fillet: "Rounded",
         filletTitle: "Apply convex-safe rounded corner fillets (up to 14% inset) while keeping markers on original vertices",
+        pillars: "Shared Pillars",
+        pillarsTitle: "Show depth-tested subtle neutral-slate vertical pillars connecting shared vertices across layers",
         colorModeLabel: "Polygon Color",
         colorModeGroupAria: "Polygon color mode",
         colorMonoBlue: "Mono Blue",
@@ -361,6 +366,18 @@ function adaptiveLayerStep(maxHeight) {
     if (!Number.isFinite(maxHeight) || maxHeight <= 0) return 0.03;
     if (maxHeight <= 15) return Math.min(0.055, Math.max(0.024, 0.48 / maxHeight));
     return Math.min(0.032, Math.max(0.016, 0.75 / maxHeight));
+}
+
+function computeSharedPillarOpacity(sharedCount, isSelectedContext = false, isGhost = false, isFocusOnly = false) {
+    if (isGhost) return isSelectedContext ? 0.04 : 0.07;
+    const n = Math.max(1, Number.isFinite(sharedCount) ? sharedCount : 1);
+    const logLo = Math.log(25);
+    const logHi = Math.log(600);
+    const tNorm = Math.min(1, Math.max(0, (Math.log(n) - logLo) / (logHi - logLo)));
+    const base = 0.45 - (0.45 - 0.24) * tNorm;
+    if (!isSelectedContext) return base;
+    if (isFocusOnly) return Math.max(0.07, base * 0.26);
+    return Math.max(0.10, base * 0.36);
 }
 
 const LAYER_MULTI_STOPS = [
@@ -1639,6 +1656,8 @@ class View {
         this.pillarSegments = [];
         this.haloSegments = [];
         this.subPillarSegments = [];
+        this.sharedPillarSegments = [];
+        this.sharedPillarCount = 0;
         this.socketMeshes = [];
         this.subSocketMeshes = [];
         this.pierceRingMeshes = [];
@@ -1761,6 +1780,8 @@ class View {
         this.pillarSegments = [];
         this.haloSegments = [];
         this.subPillarSegments = [];
+        this.sharedPillarSegments = [];
+        this.sharedPillarCount = 0;
         this.socketMeshes = [];
         this.subSocketMeshes = [];
         this.pierceRingMeshes = [];
@@ -2294,6 +2315,123 @@ class View {
         return narrowed && (sliceBounds.high - sliceBounds.low <= 5 + EPSILON);
     }
 
+    buildSharedVertexPillars(state, theme, sliceBounds, selectedNode = null, excludeSet = null, style = "fill") {
+        this.sharedPillarSegments = [];
+        this.sharedPillarCount = 0;
+        if (!this.data || !sliceBounds) return;
+        const { low: sLow, high: sHigh } = sliceBounds;
+        const { THREE } = this;
+        const inSpans = [];
+        const ghostSpans = [];
+
+        for (const node of this.data.nodes.values()) {
+            if (selectedNode && node === selectedNode) continue;
+            if (excludeSet && excludeSet.has(node)) continue;
+            const occ = Array.from(new Set(node.edges.map((e) => e.height))).sort((a, b) => a - b);
+            if (occ.length < 2) continue;
+            const lo = occ[0];
+            const hi = occ.at(-1);
+            if (hi - lo <= EPSILON) continue;
+            const [x, y] = this.xy(node);
+
+            const inLo = Math.max(lo, sLow);
+            const inHi = Math.min(hi, sHigh);
+            if (inHi - inLo > EPSILON) {
+                inSpans.push({ x, y, lo: inLo, hi: inHi });
+            }
+
+            if (state.zghost) {
+                if (lo < sLow - EPSILON) {
+                    const gHi = Math.min(hi, sLow);
+                    if (gHi - lo > EPSILON) ghostSpans.push({ x, y, lo, hi: gHi });
+                }
+                if (hi > sHigh + EPSILON) {
+                    const gLo = Math.max(lo, sHigh);
+                    if (hi - gLo > EPSILON) ghostSpans.push({ x, y, lo: gLo, hi });
+                }
+            }
+        }
+
+        this.sharedPillarCount = inSpans.length;
+        const isSelectedContext = Boolean(selectedNode);
+        const isFocusOnly = isSelectedContext && style === "focus";
+
+        const emitBuckets = (spans, opacity, role, isGhost) => {
+            if (!spans.length) return;
+            const buckets = new Map();
+            for (const { x, y, lo, hi } of spans) {
+                const breaks = [lo];
+                for (const h of this.sortedHeights) {
+                    if (h > lo + EPSILON && h < hi - EPSILON) breaks.push(h);
+                }
+                breaks.push(hi);
+                for (let i = 0; i < breaks.length - 1; i++) {
+                    const lowerH = breaks[i];
+                    const upperH = breaks[i + 1];
+                    const zLow = this.heightToZ(lowerH);
+                    const zHigh = this.heightToZ(upperH);
+                    if (zHigh - zLow <= EPSILON) continue;
+                    const key = String(lowerH) + "|" + String(upperH);
+                    let bucket = buckets.get(key);
+                    if (!bucket) {
+                        bucket = { lowerH, upperH, pts: [] };
+                        buckets.set(key, bucket);
+                    }
+                    bucket.pts.push(new THREE.Vector3(x, y, zLow), new THREE.Vector3(x, y, zHigh));
+                }
+            }
+            for (const { lowerH, upperH, pts } of buckets.values()) {
+                if (!pts.length) continue;
+                if (typeof THREE.LineSegments === "function") {
+                    const geom = new THREE.BufferGeometry().setFromPoints(pts);
+                    const mat = new THREE.LineBasicMaterial({
+                        color: theme.hubPillar,
+                        transparent: true,
+                        opacity,
+                        depthTest: true,
+                        depthWrite: false,
+                    });
+                    const segObj = new THREE.LineSegments(geom, mat);
+                    segObj.userData.lowerHeight = lowerH;
+                    segObj.userData.upperHeight = upperH;
+                    segObj.userData.role = role;
+                    segObj.userData.isGhost = isGhost;
+                    segObj.userData.isSharedPillar = true;
+                    segObj.userData.pillarSegmentCount = pts.length / 2;
+                    this.highlight.add(segObj);
+                    this.sharedPillarSegments.push(segObj);
+                } else {
+                    for (let i = 0; i < pts.length; i += 2) {
+                        const geom = new THREE.BufferGeometry().setFromPoints([pts[i], pts[i + 1]]);
+                        const mat = new THREE.LineBasicMaterial({
+                            color: theme.hubPillar,
+                            transparent: true,
+                            opacity,
+                            depthTest: true,
+                            depthWrite: false,
+                        });
+                        const segObj = new THREE.Line(geom, mat);
+                        segObj.userData.lowerHeight = lowerH;
+                        segObj.userData.upperHeight = upperH;
+                        segObj.userData.role = role;
+                        segObj.userData.isGhost = isGhost;
+                        segObj.userData.isSharedPillar = true;
+                        segObj.userData.pillarSegmentCount = 1;
+                        this.highlight.add(segObj);
+                        this.sharedPillarSegments.push(segObj);
+                    }
+                }
+            }
+        };
+
+        const inOpacity = computeSharedPillarOpacity(inSpans.length, isSelectedContext, false, isFocusOnly);
+        emitBuckets(inSpans, inOpacity, "pillar_shared", false);
+        if (ghostSpans.length) {
+            const ghostOpacity = computeSharedPillarOpacity(ghostSpans.length, isSelectedContext, true, isFocusOnly);
+            emitBuckets(ghostSpans, ghostOpacity, "pillar_shared_ghost", true);
+        }
+    }
+
     buildZSlicePillars(state, theme, sliceBounds) {
         if (!this.data || !sliceBounds) return;
         const { low: sLow, high: sHigh } = sliceBounds;
@@ -2626,18 +2764,20 @@ class View {
         this.pillarSegments = [];
         this.haloSegments = [];
         this.subPillarSegments = [];
+        this.sharedPillarSegments = [];
+        this.sharedPillarCount = 0;
         this.socketMeshes = [];
         this.subSocketMeshes = [];
         this.pierceRingMeshes = [];
         this.nodeSphereMesh = null;
 
         if (!node) {
-            if (this.isNarrowZSliceBand(sliceBounds)) {
-                this.buildZSlicePillars(state, theme, sliceBounds);
-            } else {
+            if (state.pillars !== false) {
+                this.buildSharedVertexPillars(state, theme, sliceBounds, null, null, style);
+            } else if (state.hubPillars) {
                 this.buildTopHubPillars(state, theme);
             }
-            this.highlight.visible = this.subPillarSegments.length > 0;
+            this.highlight.visible = this.sharedPillarSegments.length > 0 || this.subPillarSegments.length > 0;
             return;
         }
         this.highlight.visible = true;
@@ -2785,6 +2925,11 @@ class View {
             }
         }
 
+        // Attenuated depth-tested background shared-vertex pillars when a vertex is selected.
+        if (state.pillars !== false) {
+            this.buildSharedVertexPillars(state, theme, sliceBounds, node, sharedVertexSet, style);
+        }
+
         // InstancedMesh + SphereGeometry for all vertices on Focus edges (3-tier degree sizing).
         const sphereItems = [];
         const seenSphereKey = new Set();
@@ -2928,6 +3073,13 @@ class View {
         const pierceZShift = (topToBottom ? 1 : -1) * (FOCUS_SLAB_DEPTH / 2 + 0.00095);
         for (const ring of this.pierceRingMeshes) {
             ring.position.z = this.heightToZ(ring.userData.height) + pierceZShift;
+        }
+
+        // Shared background pillars always remain depth-tested and interleaved between layers (never foreground birdcage).
+        for (const seg of this.sharedPillarSegments) {
+            const backSlot = this.segmentBackSlot(seg.userData.lowerHeight, seg.userData.upperHeight, topToBottom);
+            seg.renderOrder = backSlot * 20 + 10;
+            seg.material.depthTest = true;
         }
 
         if (this.state.xray) {
@@ -3138,6 +3290,7 @@ async function launch() {
     let cuesEnabled = true;
     let opaqueEnabled = false;
     let filletEnabled = true;
+    let pillarsEnabled = true;
     let hubPillarsEnabled = false;
     let pierceEnabled = true;
     let zghostEnabled = false;
@@ -3170,6 +3323,7 @@ async function launch() {
             cues: cuesEnabled,
             opaque: opaqueEnabled,
             fillet: UI.fillet ? UI.fillet.checked : filletEnabled,
+            pillars: UI.pillars ? UI.pillars.checked : pillarsEnabled,
             hubPillars: hubPillarsEnabled,
             anonymize: anonymizeLabels,
             pierce: UI.pierce ? UI.pierce.checked : pierceEnabled,
@@ -3209,6 +3363,8 @@ async function launch() {
         }
         setText("label-fillet", L.fillet);
         setAttr("chip-fillet", "title", L.filletTitle);
+        setText("label-pillars", L.pillars);
+        setAttr("chip-pillars", "title", L.pillarsTitle);
         setText("label-pierce", L.pierce);
         setAttr("chip-pierce", "title", L.pierceTitle);
         setText("label-zghost", L.zghost);
@@ -3832,6 +3988,7 @@ async function launch() {
             refresh();
         });
     }
+    if (UI.pillars) UI.pillars.addEventListener("change", () => { pillarsEnabled = UI.pillars.checked; refresh(); });
     if (UI.pierce) UI.pierce.addEventListener("change", () => { pierceEnabled = UI.pierce.checked; refresh(); });
     if (UI.zghost) UI.zghost.addEventListener("change", () => { zghostEnabled = UI.zghost.checked; refresh(); });
     if (UI.dispGhost) UI.dispGhost.addEventListener("change", () => { dispGhostEnabled = UI.dispGhost.checked; refresh(); });
@@ -3920,6 +4077,13 @@ async function launch() {
     } else if (params.get("fillet") === "1") {
         filletEnabled = true;
         if (UI.fillet) UI.fillet.checked = true;
+    }
+    if (params.get("pillars") === "0") {
+        pillarsEnabled = false;
+        if (UI.pillars) UI.pillars.checked = false;
+    } else if (params.get("pillars") === "1") {
+        pillarsEnabled = true;
+        if (UI.pillars) UI.pillars.checked = true;
     }
     if (params.get("hubpillars") === "1") hubPillarsEnabled = true;
     else if (params.get("hubpillars") === "0") hubPillarsEnabled = false;

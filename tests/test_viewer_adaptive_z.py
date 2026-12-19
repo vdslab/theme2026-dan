@@ -277,6 +277,9 @@ class TestViewerAdaptiveZ(unittest.TestCase):
         for req_id in (
             "label-color-mode",
             "color-mode",
+            "chip-pillars",
+            "pillars-toggle",
+            "label-pillars",
             "chip-fillet",
             "fillet-toggle",
             "label-fillet",
@@ -290,21 +293,25 @@ class TestViewerAdaptiveZ(unittest.TestCase):
             [("layer_multi", "true"), ("mono_blue", "false")],
             "Color mode buttons must default to layer_multi pressed and offer mono_blue toggle",
         )
+        self.assertIn("checked", self.inspector.elements_by_id["pillars-toggle"])
         self.assertIn("checked", self.inspector.elements_by_id["fillet-toggle"])
         for marker in (
             "LAYER_MULTI_STOPS",
             "FILLET_RATIO = 0.14",
+            "function computeSharedPillarOpacity(",
             "function polygonSignedArea2D(",
             "function filletPolygonRing2D(",
             "function layerColorNormalizedT(",
             "function sampleLayerMultiColor(",
             "function parseInitialXY(",
             "isNarrowZSliceBand(",
+            "buildSharedVertexPillars(",
             "buildZSlicePillars(",
             "buildDisplacementGhosts(",
             'params.get("color")',
             'params.get("dispghost")',
             'params.get("fillet")',
+            'params.get("pillars")',
         ):
             self.assertIn(marker, self.js_text, f"Missing Rev. 4 viewer symbol: {marker}")
 
@@ -642,6 +649,7 @@ class MockMaterial {
         this.opacity = opts.opacity ?? 1;
         this.transparent = opts.transparent ?? false;
         this.depthWrite = opts.depthWrite ?? true;
+        this.depthTest = opts.depthTest ?? true;
     }
     dispose() {}
 }
@@ -683,6 +691,7 @@ const MockTHREE = {
     Mesh: MockObject,
     Line: MockObject,
     LineLoop: MockObject,
+    LineSegments: MockObject,
     Points: MockObject,
     Group: MockGroup,
     DoubleSide: 2,
@@ -1607,7 +1616,7 @@ assert.ok(Math.abs(dot0.x - origX0) < 1e-12 && Math.abs(dot0.y - origY0) < 1e-12
             f"Node runtime fillet geometry test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
         )
 
-    def test_runtime_ondemand_pillars_and_layer_multi_depth_via_node(self) -> None:
+    def test_runtime_shared_pillars_and_layer_multi_depth_via_node(self) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not installed on PATH")
@@ -1625,9 +1634,20 @@ assert.ok(Math.abs(dot0.x - origX0) < 1e-12 && Math.abs(dot0.y - origY0) < 1e-12
             + stripped_js
             + """
 
-// 1. Neutral-slate hubPillar token (never crimson) & depth-attenuated layer_multi style.
+// 1. Neutral-slate hubPillar token (never crimson), density-adaptive opacity [0.24, 0.45], & layer_multi depth.
 assert.equal(THEMES.light.hubPillar.toLowerCase(), "#475569");
+assert.equal(THEMES.dark.hubPillar.toLowerCase(), "#94a3b8");
 assert.notEqual(THEMES.light.hubPillar.toLowerCase(), "#be123c");
+const opSparse = computeSharedPillarOpacity(10, false, false);
+const opMedium = computeSharedPillarOpacity(120, false, false);
+const opDense = computeSharedPillarOpacity(1000, false, false);
+assert.ok(Math.abs(opSparse - 0.45) < 1e-9, `Expected sparse opacity 0.45, got ${opSparse}`);
+assert.ok(opMedium > 0.24 && opMedium < 0.45, `Expected medium opacity in (0.24, 0.45), got ${opMedium}`);
+assert.ok(Math.abs(opDense - 0.24) < 1e-9, `Expected dense opacity 0.24, got ${opDense}`);
+assert.ok(opSparse > opMedium && opMedium > opDense);
+assert.ok(computeSharedPillarOpacity(120, true, false) < opMedium, "Selection must attenuate background shared pillars");
+assert.ok(computeSharedPillarOpacity(120, false, true) < 0.12, "Ghost shared pillars must stay subtle");
+
 const loStyle = sampleLayerMultiColor(0.0, "light");
 const hiStyle = sampleLayerMultiColor(1.0, "light");
 assert.ok(hiStyle.edgeScale > loStyle.edgeScale, "Upper layer edgeScale must exceed lower layer edgeScale");
@@ -1678,6 +1698,7 @@ class MockMaterial {
         this.opacity = opts.opacity ?? 1;
         this.transparent = opts.transparent ?? false;
         this.depthWrite = opts.depthWrite ?? true;
+        this.depthTest = opts.depthTest ?? true;
     }
     dispose() {}
 }
@@ -1688,6 +1709,7 @@ class MockObject {
         this.position = new MockVec3();
         this.scale = new MockVec3(1, 1, 1);
         this.visible = true;
+        this.renderOrder = 0;
         this.userData = {};
     }
     computeLineDistances() {}
@@ -1719,6 +1741,7 @@ const MockTHREE = {
     Mesh: MockObject,
     Line: MockObject,
     LineLoop: MockObject,
+    LineSegments: MockObject,
     Points: MockObject,
     Group: MockGroup,
     DoubleSide: 2,
@@ -1741,7 +1764,7 @@ const MockTHREE = {
     },
 };
 
-// 8-layer dataset (0..7) so narrow 5-layer Z-slice [1, 4] is distinct from full overview [0, 7].
+// 8-layer dataset (0..7) with both hub cluster (0..4) and separate non-adjacent shared cluster (5..7).
 const parsed = dataset({
     nodes: [
         { id: 0, x: 0.5, y: 0.5 },
@@ -1749,12 +1772,17 @@ const parsed = dataset({
         { id: 2, x: 1.0, y: 0.0 },
         { id: 3, x: 1.0, y: 1.0 },
         { id: 4, x: 0.0, y: 1.0 },
+        { id: 5, x: 2.0, y: 0.0 },
+        { id: 6, x: 2.8, y: 0.0 },
+        { id: 7, x: 2.4, y: 0.8 },
     ],
     hyperedges: [
         { id: 0, nodes: [0, 1, 2], layer: 0 },
         { id: 1, nodes: [0, 2, 3], layer: 2 },
         { id: 2, nodes: [0, 3, 4], layer: 4 },
         { id: 3, nodes: [0, 1, 4], layer: 7 },
+        { id: 4, nodes: [5, 6, 7], layer: 1 },
+        { id: 5, nodes: [5, 6, 7], layer: 6 },
     ],
 });
 const bnd = boundsOf([parsed]);
@@ -1767,8 +1795,10 @@ view.focusGroup = new MockGroup();
 view.highlight = new MockGroup();
 view.cues = new MockGroup();
 view.lights = {};
-view.renderer = { setClearColor() {} };
-view.camera = { zoom: 1 };
+view.stage = { clientWidth: 800, clientHeight: 600 };
+view.renderer = { setClearColor() {}, render() {} };
+view.camera = { zoom: 1, getWorldDirection(out) { return out.set(-1, -1, -1); } };
+view.drawOverview = () => {};
 view.element = { hidden: false, querySelector: () => ({ textContent: "", hidden: false }) };
 view.zSpacingModeOverride = null;
 view.data = parsed;
@@ -1787,6 +1817,7 @@ const baseState = {
     cues: false,
     opaque: false,
     fillet: true,
+    pillars: true,
     hubPillars: false,
     anonymize: false,
     pierce: true,
@@ -1796,11 +1827,29 @@ const baseState = {
     zSpacingMode: "adaptive",
 };
 
-// A. Static full overview: ZERO vertical pillars (no crimson birdcage) + depth-attenuated outlines.
+// A. Static full overview (default pillars=true): depth-tested neutral-slate shared pillars ON + depth-attenuated outlines.
 view.prepare(baseState);
 assert.equal(view.pillarSegments.length, 0);
-assert.equal(view.subPillarSegments.length, 0);
-assert.equal(view.highlight.visible, false);
+assert.equal(view.sharedPillarCount, 8, "All 8 multi-layer shared vertices should have shared pillars");
+assert.ok(view.sharedPillarSegments.length > 0, "Expected non-zero shared pillar segments in default full overview");
+assert.equal(view.highlight.visible, true);
+let idleSharedOpacity = 0;
+for (const seg of view.sharedPillarSegments) {
+    assert.equal(seg.userData.role, "pillar_shared");
+    assert.equal(seg.material.color.getHexString(), "#475569");
+    assert.notEqual(seg.material.color.getHexString(), "#be123c");
+    assert.equal(seg.material.depthTest, true);
+    assert.equal(seg.material.depthWrite, false);
+    assert.ok(seg.material.opacity >= 0.24 - 1e-9 && seg.material.opacity <= 0.45 + 1e-9);
+    idleSharedOpacity = seg.material.opacity;
+}
+// Even if xray=true, shared background pillars stay depthTest=true (never foreground birdcage).
+view.state = { ...baseState, xray: true };
+view.render();
+for (const seg of view.sharedPillarSegments) {
+    assert.equal(seg.material.depthTest, true);
+    assert.ok(seg.renderOrder < 1e5, `Shared pillar must stay layer-interleaved, got renderOrder=${seg.renderOrder}`);
+}
 const lowBoundary = view.entries[0].objects.find((o) => o.userData.facePart === "boundary");
 const topBoundary = view.entries[3].objects.find((o) => o.userData.facePart === "boundary");
 assert.ok(
@@ -1808,22 +1857,50 @@ assert.ok(
     `Expected top layer outline opacity (${topBoundary.material.opacity}) > bottom (${lowBoundary.material.opacity})`,
 );
 
-// B. Narrow 5-layer Z-slice [1, 4] without vertex selection: subtle neutral-slate pillars clipped to [1, 4].
+// B. Toggling pillars=false hides all shared pillars cleanly.
+view.prepare({ ...baseState, pillars: false });
+assert.equal(view.pillarSegments.length, 0);
+assert.equal(view.sharedPillarSegments.length, 0);
+assert.equal(view.sharedPillarCount, 0);
+assert.equal(view.highlight.visible, false);
+
+// C. Narrow 5-layer Z-slice [1, 4] with zghost=true: in-band clear slate pillars + out-of-band faint ghost pillars.
 view.prepare({ ...baseState, low: 1, high: 4, zghost: true });
 assert.equal(view.pillarSegments.length, 0);
-assert.ok(view.subPillarSegments.length > 0, "Expected subtle neutral-slate pillars inside 5-layer Z-slice");
 assert.equal(view.highlight.visible, true);
-for (const seg of view.subPillarSegments) {
-    assert.equal(seg.userData.role, "pillar_slice");
+const inBandSegs = view.sharedPillarSegments.filter((s) => s.userData.role === "pillar_shared");
+const ghostSegs = view.sharedPillarSegments.filter((s) => s.userData.role === "pillar_shared_ghost");
+assert.ok(inBandSegs.length > 0, "Expected clear in-band shared pillars inside [1, 4]");
+assert.ok(ghostSegs.length > 0, "Expected faint out-of-band ghost pillars when zghost=true");
+for (const seg of inBandSegs) {
     assert.equal(seg.material.color.getHexString(), "#475569");
+    assert.equal(seg.material.depthTest, true);
     assert.ok(seg.userData.lowerHeight >= 1 - 1e-8 && seg.userData.upperHeight <= 4 + 1e-8);
+    assert.ok(seg.material.opacity >= 0.24 - 1e-9 && seg.material.opacity <= 0.45 + 1e-9);
 }
+for (const seg of ghostSegs) {
+    assert.equal(seg.userData.isGhost, true);
+    assert.equal(seg.material.depthTest, true);
+    assert.ok(seg.material.opacity < 0.12, `Ghost pillar opacity too high: ${seg.material.opacity}`);
+}
+view.prepare({ ...baseState, low: 1, high: 4, zghost: false });
+assert.equal(view.sharedPillarSegments.filter((s) => s.userData.isGhost).length, 0, "No ghost pillars when zghost=false");
 
-// C. On-demand 1-hop vertex selection: main vertical pillar & sockets appear cleanly.
+// D. 1-hop vertex selection: primary pillar & sockets emphasized; non-selected shared pillars auto-attenuated.
 const hubKey = parsed.nodes.get(0).key;
 view.prepare({ ...baseState, selected: hubKey });
-assert.ok(view.pillarSegments.length > 0, "Selected vertex must display on-demand vertical pillar");
+assert.ok(view.pillarSegments.length > 0, "Selected vertex must display emphasized primary vertical pillar");
 assert.ok(view.socketMeshes.length > 0, "Selected vertex must display contact sockets");
+assert.equal(view.sharedPillarCount, 3, "Non-selected shared cluster (nodes 5,6,7) should render as attenuated background pillars");
+assert.ok(view.sharedPillarSegments.length > 0);
+for (const seg of view.sharedPillarSegments) {
+    assert.equal(seg.material.depthTest, true);
+    assert.equal(seg.material.color.getHexString(), "#475569");
+    assert.ok(
+        seg.material.opacity < idleSharedOpacity,
+        `Expected attenuated background pillar opacity (${seg.material.opacity}) < idle (${idleSharedOpacity})`,
+    );
+}
 assert.equal(view.highlight.visible, true);
 """
         )
@@ -1838,7 +1915,7 @@ assert.equal(view.highlight.visible, true);
         self.assertEqual(
             proc.returncode,
             0,
-            f"Node runtime on-demand pillar & layer_multi test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
+            f"Node runtime shared pillar & layer_multi test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
         )
 
     def test_real_pilot_layouts_load_via_node(self) -> None:
@@ -1891,6 +1968,10 @@ class MockColor {
     }
     clone() { return new MockColor(this); }
     copy(o) { this.r = o.r; this.g = o.g; this.b = o.b; return this; }
+    getHexString() {
+        const toByte = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0");
+        return "#" + toByte(this.r) + toByte(this.g) + toByte(this.b);
+    }
 }
 class MockVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
 class MockVec3 {
@@ -1912,7 +1993,12 @@ class MockGeometry {
     dispose() {}
 }
 class MockMaterial {
-    constructor(opts = {}) { this.color = new MockColor(opts.color ?? 0xffffff); this.opacity = opts.opacity ?? 1; }
+    constructor(opts = {}) {
+        this.color = new MockColor(opts.color ?? 0xffffff);
+        this.opacity = opts.opacity ?? 1;
+        this.depthTest = opts.depthTest ?? true;
+        this.depthWrite = opts.depthWrite ?? true;
+    }
     dispose() {}
 }
 class MockObject {
@@ -2022,6 +2108,7 @@ for (const filePath of LAYOUT_PATHS) {
         cues: false,
         opaque: false,
         fillet: true,
+        pillars: true,
         hubPillars: false,
         anonymize: false,
         pierce: true,
@@ -2032,10 +2119,21 @@ for (const filePath of LAYOUT_PATHS) {
     };
     view.prepare(idleState);
     assert.equal(view.pillarSegments.length, 0, `${filePath}: idle full view must have 0 main pillars`);
-    assert.equal(view.subPillarSegments.length, 0, `${filePath}: idle full view must have 0 hub pillars`);
-    assert.equal(view.highlight.visible, false, `${filePath}: idle full view highlight must be hidden`);
+    assert.ok(view.sharedPillarSegments.length > 0, `${filePath}: idle full view must show shared pillars by default`);
+    assert.ok(view.sharedPillarCount > 0, `${filePath}: expected sharedPillarCount > 0`);
+    assert.equal(view.highlight.visible, true, `${filePath}: idle full view highlight must be visible for shared pillars`);
+    const idlePillarOpacity = view.sharedPillarSegments[0].material.opacity;
+    for (const seg of view.sharedPillarSegments) {
+        assert.equal(seg.material.color.getHexString(), "#475569", `${filePath}: shared pillar must be neutral slate`);
+        assert.equal(seg.material.depthTest, true, `${filePath}: shared pillar must keep depthTest=true`);
+        assert.ok(seg.material.opacity >= 0.24 - 1e-9 && seg.material.opacity <= 0.45 + 1e-9);
+    }
 
-    // Pick a multi-layer shared vertex for on-demand 1-hop verification.
+    view.prepare({ ...idleState, pillars: false });
+    assert.equal(view.sharedPillarSegments.length, 0, `${filePath}: pillars=false must hide shared pillars`);
+    assert.equal(view.highlight.visible, false, `${filePath}: highlight hidden when pillars=false and idle`);
+
+    // Pick a multi-layer shared vertex for 1-hop verification.
     let sharedNode = null;
     for (const n of parsed.nodes.values()) {
         const layers = new Set(n.edges.map((e) => e.height));
@@ -2044,7 +2142,14 @@ for (const filePath of LAYOUT_PATHS) {
     assert.ok(sharedNode !== null, `${filePath}: expected at least one multi-layer shared vertex`);
     view.prepare({ ...idleState, selected: sharedNode.key });
     assert.equal(view.highlight.visible, true, `${filePath}: 1-hop selection must activate highlight`);
-    assert.ok(view.pillarSegments.length > 0, `${filePath}: 1-hop selection must display on-demand pillar`);
+    assert.ok(view.pillarSegments.length > 0, `${filePath}: 1-hop selection must display emphasized primary pillar`);
+    for (const seg of view.sharedPillarSegments) {
+        assert.equal(seg.material.depthTest, true, `${filePath}: attenuated background pillar must keep depthTest=true`);
+        assert.ok(
+            seg.material.opacity < idlePillarOpacity,
+            `${filePath}: background shared pillar opacity (${seg.material.opacity}) must attenuate below idle (${idlePillarOpacity})`,
+        );
+    }
     verifiedCount++;
 }
 assert.equal(verifiedCount, 16);

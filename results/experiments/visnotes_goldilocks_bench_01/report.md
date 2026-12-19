@@ -176,7 +176,7 @@
 
 ## 5. 全体のビジュアル比較
 
-本節の 5 枚は、保存済みの検証済みレイアウト（`layouts/<dataset>/*_seed0.json`）および多シード集計 CSV のみから [render_bench_visuals.py](../../../experiments/visnotes_goldilocks_bench_01/render_bench_visuals.py) により生成し（再最適化なし）、全 5 枚を直接目視確認した決定版ビジュアル比較である。改訂第 4 版 §4.1 のクリーン描画仕様に基づき、**(i) 静的全体 2.5D 図での垂直共有柱（赤柱鳥かご）の完全非表示**（5 層 Z スライス帯内のみニュートラルスレート淡色柱を表示）、**(ii) 凸安全 14% 内側角丸フィレット輪郭＋頂点マーカー**、**(iii) 層高と 1 対 1 連動する深度減衰ソフト多色パレット `layer_multi`**（Teal → Blue/Indigo → Amber、全面赤塗りゼロ）、**(iv) 同一単位キャンバス $[0,1]^2$ 枠・データセット固定ステップ $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$ の WYSIWYG 比較**を徹底している。
+本節の 5 枚は、保存済みの検証済みレイアウト（`layouts/<dataset>/*_seed0.json`）および多シード集計 CSV のみから [render_bench_visuals.py](../../../experiments/visnotes_goldilocks_bench_01/render_bench_visuals.py) により生成し（再最適化なし）、全 5 枚を直接目視確認した決定版ビジュアル比較である。クリーン描画仕様に基づき、**(i) 旧赤色・太線・最前面一括の鳥かご描画を廃止し、2 層以上に跨るすべての共有頂点に対してポリゴン面と層間インターリーブ（カメラ奥行きソート）した細線・半透明ニュートラルスレートの共有垂直柱（＋所属層接点微小ドット）を常時描画**、**(ii) 凸安全 14% 内側角丸フィレット輪郭＋頂点マーカー**、**(iii) 層高と 1 対 1 連動する深度減衰ソフト多色パレット `layer_multi`**（Teal → Blue/Indigo → Amber、全面赤塗りゼロ）、**(iv) 同一単位キャンバス $[0,1]^2$ 枠・データセット固定ステップ $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$ の WYSIWYG 比較**を徹底している。
 
 ### 5.1 単位キャンバス 2D 上面展開比較（主要高密 4 データセット）
 
@@ -201,8 +201,8 @@
 
 ![代表 3 レジームのクリーン固定ステップ 2.5D 立体 5 段階比較](figures/comparison_25d_clean_regimes.png)
 
-- **目視所見（同一固定ステップ $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$・赤柱鳥かごゼロの WYSIWYG 立体比較）**:
-  - 各行 5 パネル（`Legacy-4Dir / Proposed-FixedXY / Blind-Goldilocks-2D / Proposed Anchored (τ=0.25) / Proposed Free-2.5D`）は完全同一の $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$・同一軸範囲・同一カメラ角（el=35°, az=45°）で描画しており、右端の青い Z 高さレールが実スタック高をそのまま反映している。
+- **目視所見（同一固定ステップ $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$・奥行きソート細線スレート共有垂直柱による WYSIWYG 立体比較）**:
+  - 各行 5 パネル（`Legacy-4Dir / Proposed-FixedXY / Blind-Goldilocks-2D / Proposed Anchored (τ=0.25) / Proposed Free-2.5D`）は完全同一の $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$・同一軸範囲・同一カメラ角（el=35°, az=45°）で描画しており、右端の青い Z 高さレールが実スタック高をそのまま反映している。また、すべての多層共有頂点（$z_{\min} < z_{\max}$）をポリゴン面と層ごとにインターリーブした細線・半透明スレート柱＋接点ドットで常時接続しているため、ポリゴン面を潰さずに層間の頂点共有関係を一目で追跡できる。
   - **`Marseilles '13`（上段）**: `Legacy-4Dir` / `FixedXY` で右端にそびえ立つ 34 層のお団子タワーが、`Anchored (0.25)` で 11 層、`Free-2.5D` で 8 層（-26 層）の低層ワイド構造へ劇的に平坦化し、深度減衰パレットと角丸輪郭により各面の重なり関係が明瞭に判読できる。
   - **`DBLP-TVCG '15-'17`（中段）**: 2D 優先の `Blind-Goldilocks-2D` だけが 23 層（+13 層）へ突出し、層条件付き連成を行う `Anchored (0.25)`（$K=9, \mathrm{MVAR}=0.759$）と `Free-2.5D`（$K=9, \theta_{p10}=24.7^\circ$）はともに低い 9 層スタックを維持する。
   - **`DBLP-TPAMI '13-'20`（下段）**: `Legacy` 46 層（$K_{\mathrm{ref}}=46$）・`FixedXY` 45 層に対し、`Free-2.5D` は `seed-0` で 30 層（$K_{\mathrm{ref}}$ 比 -16 層）まで実物理高を圧縮しつつ、`MVAR=0.417`・`CVR80=0.202`・$X_{\mathrm{2.5D}}=15{,}997$（`FixedXY 23,662` 比 -32%）で全面的な可視性改善を達成している。
@@ -212,8 +212,8 @@
 ![大規模 Scale-1k クリーン全体図および最密 5 層 Z スライス詳細比較](figures/comparison_25d_scale1k_zslice.png)
 
 - **目視所見（97–135 層タワー爆発の回避と 5 層 Z スライス局所可読性）**:
-  - 左 3 列（`FixedXY / Blind-Goldilocks-2D / Proposed Free-2.5D`）を同一 $\delta_{\mathrm{vis}}$・同一軸範囲で並置することで、非ストローマン 2D 分離対照 `Blind-Goldilocks-2D` が **`DBLP-TVCG '13-'20 Primal` で 135 層、`Vispubdata LCC` で 97 層**という超高層タワーへ爆発する現象と、`Proposed Free-2.5D` が層条件付き連成によりそれぞれ **41 層（-94 層）・43 層（-54 層）** のコンパクトな高さへ抑え込む対比が一目で確認できる。
-  - 右 2 列の最密 5 層 Z スライス（帯外層は淡色ゴースト、帯内層のみ鮮明描画＋ニュートラルスレート淡色柱のみ表示）では、`FixedXY` が狭い領域に豆粒面（$r_{\mathrm{med}}^{\mathrm{pt}}=0.95\text{–}1.74\mathrm{pt}$）が潰れて重なっているのに対し、`Free-2.5D` では角丸フィレット輪郭と頂点マーカーを備えた可読サイズ（$2.29\text{–}2.36\mathrm{pt}, \theta_{p10}=10.2^\circ\text{–}17.3^\circ$）の面群として局所構造を追跡できる。一方で、面サイズ拡大に伴い全体スタックの `MVAR` は `FixedXY` 比でトレードオフ（`TVCG '13-'20`: `0.473→0.363`, `Vispubdata`: `0.616→0.410`）が生じることも図中注釈と併せて明示している。
+  - 左 3 列（`FixedXY / Blind-Goldilocks-2D / Proposed Free-2.5D`）を同一 $\delta_{\mathrm{vis}}$・同一軸範囲・常時奥行きソート細線スレート共有柱で並置することで、非ストローマン 2D 分離対照 `Blind-Goldilocks-2D` が **`DBLP-TVCG '13-'20 Primal` で 135 層、`Vispubdata LCC` で 97 層**という超高層タワーへ爆発する現象と、`Proposed Free-2.5D` が層条件付き連成によりそれぞれ **41 層（-94 層）・43 層（-54 層）** のコンパクトな高さへ抑え込む対比が一目で確認できる。
+  - 右 2 列の最密 5 層 Z スライス（帯外層および帯外柱区間は極薄ゴースト、帯内層および帯内共有柱区間のみ鮮明なニュートラルスレート＋接点ドットで描画）では、`FixedXY` が狭い領域に豆粒面（$r_{\mathrm{med}}^{\mathrm{pt}}=0.95\text{–}1.74\mathrm{pt}$）が潰れて重なっているのに対し、`Free-2.5D` では角丸フィレット輪郭と頂点マーカーを備えた可読サイズ（$2.29\text{–}2.36\mathrm{pt}, \theta_{p10}=10.2^\circ\text{–}17.3^\circ$）の面群として局所構造と層間共有接続を追跡できる。一方で、面サイズ拡大に伴い全体スタックの `MVAR` は `FixedXY` 比でトレードオフ（`TVCG '13-'20`: `0.473→0.363`, `Vispubdata`: `0.616→0.410`）が生じることも図中注釈と併せて明示している。
 
 ### 5.5 全 8 データ多シード横断比較・3 データ単一除去アブレーション・$\tau$ パレート曲線
 
@@ -228,7 +228,7 @@
 
 - **確かめたこと**:
   - 単一スレッド BLAS・単位キャンバス $[0,1]^2$・固定ステップ $\delta_{\mathrm{vis}}(K_{\mathrm{ref}})$・統一最終 Z 予算下で独立 `STRtree`・2 階層フェアネス・6 脱お団子知覚指標・KKT 残差の全ラン監査（263/263 `all_verified=True`, `git_dirty=False`）を完了。
-  - 保存済みレイアウトおよび集計 CSV のみから全体ビジュアル比較画像 5 枚（`figures/*.png`）を生成し、全 5 枚を `read_file` で直接目視確認（初回目視で検出した図 4 右端 Z レール余白および図 5 ラベル・注釈位置の微調整を実施し、再生成後に全 5 枚で文字被り・見切れ・欠落・赤柱混入・全面赤塗りゼロを確認済み）。
+  - 保存済みレイアウトおよび集計 CSV のみから全体ビジュアル比較画像 5 枚（`figures/*.png`）を生成し、全 5 枚を `read_file` で直接目視確認（2.5D 比較図 2 枚については全共有頂点の層間奥行きソート・細線半透明ニュートラルスレート共有垂直柱＋接点ドット常時描画仕様へ更新して再生成・再目視確認し、ポリゴン面を潰さない視認性と文字被り・見切れ・欠落・赤色鳥かご混入・全面赤塗りゼロを確認済み）。
 - **未検証項目**: 論文用ベクタ図表・`booktabs` LaTeX 表の自動生成、`document.tex` 執筆・Docker ビルド、esa 最終報告投稿。
 - **実行コード**:
   - ベンチマーク本体: `experiments/visnotes_goldilocks_bench_01/run_experiment.py`（実体: `experiments/visnotes_goldilocks_bench_01/run_benchmark.py`）

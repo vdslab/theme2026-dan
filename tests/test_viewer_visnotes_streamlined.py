@@ -48,6 +48,7 @@ class ViewerStreamlinedTests(unittest.TestCase):
             "focus-zoom",
             "lang-mode",
             "global-style",
+            "pillars-toggle",
             "fillet-toggle",
             "pierce-toggle",
             "zghost-toggle",
@@ -68,7 +69,8 @@ class ViewerStreamlinedTests(unittest.TestCase):
         for dom_id in required_ids:
             self.assertIn(f'id="{dom_id}"', html, f"Essential control missing in HTML: {dom_id}")
 
-        # Rounded fillet contours and Pierce Rings are enabled by default (Rev. 4 §4.1 & C1/C3 visibility)
+        # Shared pillars, rounded fillet contours, and Pierce Rings are enabled by default
+        self.assertRegex(html, r'<input\s+id="pillars-toggle"\s+type="checkbox"\s+checked>')
         self.assertRegex(html, r'<input\s+id="fillet-toggle"\s+type="checkbox"\s+checked>')
         self.assertRegex(html, r'<input\s+id="pierce-toggle"\s+type="checkbox"\s+checked>')
         # Only 2 elevation presets (35° 2.5D and 90° Top) and 4 C1 azimuths
@@ -206,6 +208,7 @@ function makeThreeMock() {
     class Scene extends Object3D { constructor() { super(); this.isScene = true; } }
     class Line extends Object3D { constructor(g, m) { super(); this.geometry = g; this.material = m; } computeLineDistances() {} }
     class LineLoop extends Line {}
+    class LineSegments extends Line {}
     class Mesh extends Object3D { constructor(g, m) { super(); this.geometry = g; this.material = m; } }
     class InstancedMesh extends Mesh {
         constructor(g, m, c) { super(g, m); this.count = c; this.instanceMatrix = {}; this.instanceColor = {}; }
@@ -248,7 +251,7 @@ function makeThreeMock() {
         Color, Vector2, Vector3, Quaternion, Matrix4, Float32BufferAttribute: BufferAttribute, BufferGeometry,
         Shape, ShapeGeometry, ExtrudeGeometry, RingGeometry, CylinderGeometry, SphereGeometry,
         LineBasicMaterial, LineDashedMaterial, MeshBasicMaterial, MeshStandardMaterial, PointsMaterial, SpriteMaterial,
-        Group, Scene, Line, LineLoop, Mesh, InstancedMesh, Points, Sprite,
+        Group, Scene, Line, LineLoop, LineSegments, Mesh, InstancedMesh, Points, Sprite,
         HemisphereLight, DirectionalLight, OrthographicCamera, WebGLRenderer, CanvasTexture,
         FrontSide: 0, BackSide: 1, DoubleSide: 2, SRGBColorSpace: "srgb", ShapeUtils,
     };
@@ -339,6 +342,7 @@ async function runScenario(searchQuery) {
         ["reset-view", "button"], ["focus-zoom", "button"], ["label-lang", "span"], ["lang-mode", "select"],
         ["status", "p"], ["sidebar", "aside"],
         ["style-title", "h2"], ["global-style", "div"],
+        ["chip-pillars", "label"], ["label-pillars", "span"], ["pillars-toggle", "input"],
         ["chip-pierce", "label"], ["label-pierce", "span"], ["pierce-toggle", "input"],
         ["chip-zghost", "label"], ["label-zghost", "span"], ["zghost-toggle", "input"],
         ["camera-title", "h2"], ["elevation-presets", "div"],
@@ -357,6 +361,7 @@ async function runScenario(searchQuery) {
     elements.get("expand").value = "1.0";
     elements.get("lang-mode").value = "ja";
     elements.get("lang-mode").options = [makeEl("option"), makeEl("option")];
+    elements.get("pillars-toggle").checked = true;
     elements.get("pierce-toggle").checked = true;
     elements.get("global-style")._modeBtns = ["fill", "focus"].map((m) => makeEl("button", { dataset: { style: m } }));
     elements.get("elevation-presets")._presetBtns = [35, 90].map((d) => makeEl("button", { dataset: { el: String(d) } }));
@@ -464,6 +469,9 @@ async function runScenario(searchQuery) {
 {
     const { elements, audit } = await runScenario("?a=/greedy.json&b=/prop.json&lang=en&style=focus&vertex=68&label_a=Greedy+First-Fit&label_b=Proposed+2.5D");
     assert.equal(audit.state().pierce, true);
+    assert.equal(audit.state().pillars, true);
+    assert.equal(elements.get("label-pillars").textContent, "Shared Pillars");
+    assert.ok(audit.views[0].pillarSegments.length > 0, "Selected vertex must emphasize primary pillar");
     assert.equal(elements.get("pane-a").querySelector(".dataset").textContent, "Greedy First-Fit");
     assert.equal(elements.get("pane-b").querySelector(".dataset").textContent, "Proposed 2.5D");
     assert.equal(elements.get("pane-b").hidden, false);
@@ -510,6 +518,19 @@ async function runScenario(searchQuery) {
     elements.get("clear-node").dispatchEvent(new Event("click"));
     assert.equal(elements.get("pane-a").querySelector(".degree-legend").hidden, false);
     assert.equal(elements.get("pane-a").querySelector(".swatch-row").hidden, true);
+    assert.ok(audit.views[0].sharedPillarSegments.length > 0, "Static overview must show shared pillars by default");
+    assert.equal(audit.views[0].highlight.visible, true);
+    for (const seg of audit.views[0].sharedPillarSegments) {
+        assert.equal(seg.material.depthTest, true);
+        assert.equal(seg.material.color.getHexString(), "475569");
+    }
+    elements.get("pillars-toggle").checked = false;
+    elements.get("pillars-toggle").dispatchEvent(new Event("change"));
+    assert.equal(audit.views[0].sharedPillarSegments.length, 0, "Toggling pillars off hides shared pillars");
+    assert.equal(audit.views[0].highlight.visible, false);
+    elements.get("pillars-toggle").checked = true;
+    elements.get("pillars-toggle").dispatchEvent(new Event("change"));
+    assert.ok(audit.views[0].sharedPillarSegments.length > 0, "Toggling pillars back on restores shared pillars");
 
     // Interactive mode toggle & Close B button
     elements.get("global-style")._modeBtns[0].dispatchEvent(new Event("click"));
@@ -518,12 +539,15 @@ async function runScenario(searchQuery) {
     assert.equal(elements.get("pane-b").hidden, true);
 }
 
-// 2. URL parameter overrides (?pierce=0, ?zghost=1, ?opaque=1, ?theme=dark, ?framing=core, ?chromeless=1)
+// 2. URL parameter overrides (?pierce=0, ?pillars=0, ?zghost=1, ?opaque=1, ?theme=dark, ?framing=core, ?chromeless=1)
 {
-    const { elements, audit } = await runScenario("?a=/greedy.json&pierce=0&zghost=1&opaque=1&theme=dark&framing=core&chromeless=1&el=90&az=225&expand=2.2");
+    const { elements, audit } = await runScenario("?a=/greedy.json&pierce=0&pillars=0&zghost=1&opaque=1&theme=dark&framing=core&chromeless=1&el=90&az=225&expand=2.2");
     const st = audit.state();
     assert.equal(st.pierce, false);
     assert.equal(elements.get("pierce-toggle").checked, false);
+    assert.equal(st.pillars, false);
+    assert.equal(elements.get("pillars-toggle").checked, false);
+    assert.equal(audit.views[0].sharedPillarSegments.length, 0);
     assert.equal(st.zghost, true);
     assert.equal(st.opaque, true);
     assert.equal(st.theme, "dark");
