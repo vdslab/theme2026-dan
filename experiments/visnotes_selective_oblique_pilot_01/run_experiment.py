@@ -595,7 +595,7 @@ def _evaluate_legacy_vertical_parity(
     legacy_mvar = float(legacy["mvar"])
     legacy_cvr80 = float(legacy["cvr80"])
     legacy_sop50 = int(legacy["sop50"])
-    legacy_pen = int(legacy["penetrations"])
+    legacy_pen = int(legacy["penetration_count"])
     legacy_b_phys = float(legacy["b_phys"])
     return {
         "legacy_mvar": legacy_mvar,
