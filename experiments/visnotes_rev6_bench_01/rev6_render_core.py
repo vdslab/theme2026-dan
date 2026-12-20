@@ -842,6 +842,7 @@ def render_25d_panel_v6(
     highlight_box_xy: tuple[float, float, float, float] | None = None,
     highlight_box_color: str = "#0f172a",
     highlight_box_lw: float = 0.85,
+    highlight_box_height: float | None = None,
     fillet_frac: float = DEFAULT_FILLET_FRAC,
     emphasize_true_vertices: bool = False,
     inset_scale_bar_len: float | None = None,
@@ -1379,11 +1380,11 @@ def render_25d_panel_v6(
             zorder=12.2,
         )
 
-    # Optional inset locator frame on overview panel (base-height projected square)
+    # Optional inset locator frame on overview panel (height synced to band top when supplied)
     if highlight_box_xy is not None:
         bx0, bx1, by0, by1 = highlight_box_xy
         box_u = np.array([[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]], dtype=np.float64)
-        mid_h = 0.5 * (h_base + h_top)
+        mid_h = float(highlight_box_height) if highlight_box_height is not None else 0.5 * (h_base + h_top)
         bp = project_unit_pts(box_u, mid_h, delta_vis)
         ax.add_patch(
             MplPolygon(

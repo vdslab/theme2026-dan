@@ -280,35 +280,60 @@ class ExperimentBundle:
                 vals.append(v)
         return vals
 
-    def abl_seed_values(self, dataset: str, variant_key: str, col_agg: str, col_run: str | None = None) -> list[float]:
+    def abl_seed_map(self, dataset: str, variant_key: str, col_agg: str, col_run: str | None = None) -> dict[int, float]:
+        """Return `{seed: value}` for paired same-seed ablation deltas."""
         col_r = col_run or col_agg.replace("_mean", "")
-        vals: list[float] = []
+        out: dict[int, float] = {}
+        # Note: ablation_full reuses main block proposed_selective_oblique in rev6_per_run.csv
         if (dataset, variant_key) in self.seed_runs_abl:
             for r in self.seed_runs_abl[(dataset, variant_key)]:
                 v = _row_float(r, col_r)
                 if math.isfinite(v):
-                    vals.append(v)
+                    out[int(r["seed"])] = v
+        elif variant_key == "ablation_full" and (dataset, "proposed_selective_oblique") in self.seed_runs_main:
+            for r in self.seed_runs_main[(dataset, "proposed_selective_oblique")]:
+                v = _row_float(r, col_r)
+                if math.isfinite(v):
+                    out[int(r["seed"])] = v
         elif ("ablation", dataset, variant_key) in self.run_json_index:
             for rec in self.run_json_index[("ablation", dataset, variant_key)]:
                 v = _row_float(rec.get("metrics", {}), col_r)
                 if math.isfinite(v):
-                    vals.append(v)
-        if not vals and (dataset, variant_key) in self.abl_map:
+                    out[int(rec.get("seed", 0))] = v
+        elif variant_key == "ablation_full" and ("main", dataset, "proposed_selective_oblique") in self.run_json_index:
+            for rec in self.run_json_index[("main", dataset, "proposed_selective_oblique")]:
+                v = _row_float(rec.get("metrics", {}), col_r)
+                if math.isfinite(v):
+                    out[int(rec.get("seed", 0))] = v
+        if not out and (dataset, variant_key) in self.abl_map:
             v = _row_float(self.abl_map[(dataset, variant_key)], col_agg, col_r)
             if math.isfinite(v):
-                vals.append(v)
-        return vals
+                out[0] = v
+        return out
 
-    def par_seed_values(self, dataset: str, alpha_cap: float, col_agg: str, col_run: str | None = None) -> list[float]:
+    def abl_seed_values(self, dataset: str, variant_key: str, col_agg: str, col_run: str | None = None) -> list[float]:
+        return list(self.abl_seed_map(dataset, variant_key, col_agg, col_run).values())
+
+    def par_seed_map(self, dataset: str, alpha_cap: float, col_agg: str, col_run: str | None = None) -> dict[int, float]:
+        """Return `{seed: value}` for paired same-seed Pareto sweeps."""
         col_r = col_run or col_agg.replace("_mean", "")
-        vals: list[float] = []
+        out: dict[int, float] = {}
         if (dataset, alpha_cap) in self.seed_runs_par:
             for r in self.seed_runs_par[(dataset, alpha_cap)]:
                 v = _row_float(r, col_r)
                 if math.isfinite(v):
-                    vals.append(v)
-        if not vals:
-            # Scan run_json_index by matching alpha_cap_deg
+                    out[int(r["seed"])] = v
+        elif abs(alpha_cap - 0.0) < 1e-6 and (dataset, "proposed_vertical") in self.seed_runs_main:
+            for r in self.seed_runs_main[(dataset, "proposed_vertical")]:
+                v = _row_float(r, col_r)
+                if math.isfinite(v):
+                    out[int(r["seed"])] = v
+        elif abs(alpha_cap - 35.0) < 1e-6 and (dataset, "proposed_selective_oblique") in self.seed_runs_main:
+            for r in self.seed_runs_main[(dataset, "proposed_selective_oblique")]:
+                v = _row_float(r, col_r)
+                if math.isfinite(v):
+                    out[int(r["seed"])] = v
+        if not out:
             for (blk, ds, _), recs in self.run_json_index.items():
                 if ds != dataset:
                     continue
@@ -319,12 +344,15 @@ class ExperimentBundle:
                         if abs(float(rec.get("alpha_cap_deg", -1.0)) - alpha_cap) < 1e-6:
                             v = _row_float(rec.get("metrics", {}), col_r)
                             if math.isfinite(v):
-                                vals.append(v)
-        if not vals and (dataset, alpha_cap) in self.par_map:
+                                out[int(rec.get("seed", 0))] = v
+        if not out and (dataset, alpha_cap) in self.par_map:
             v = _row_float(self.par_map[(dataset, alpha_cap)], col_agg, col_r)
             if math.isfinite(v):
-                vals.append(v)
-        return vals
+                out[0] = v
+        return out
+
+    def par_seed_values(self, dataset: str, alpha_cap: float, col_agg: str, col_run: str | None = None) -> list[float]:
+        return list(self.par_seed_map(dataset, alpha_cap, col_agg, col_run).values())
 
     def has_method(self, dataset: str, method: str) -> bool:
         return (dataset, method) in self.main_map
@@ -482,6 +510,7 @@ def plot_teaser_unfolding(
         highlight_box_xy=inset_xy,
         highlight_box_color=COL_STAGE2,
         highlight_box_lw=1.25,
+        highlight_box_height=float(hs_2[min(len(hs_2) - 1, band[1])]) if len(hs_2) else None,
         title="(c) Selective Oblique",
         title_color=COL_STAGE2,
         callout_text=f"$P_{{3D}}$={p_2:,}, VPR={vpr_2:.0f}%",
@@ -949,24 +978,27 @@ def plot_anticobweb_and_pareto(
 
     min_vpr_seen = 100.0
     for ds in par_ds:
-        p0_vals = bundle.par_seed_values(ds, 0.0, "pen_3d_inclusive_mean", "pen_3d_inclusive")
-        m0_vals = bundle.par_seed_values(ds, 0.0, "mvar_mean", "mvar")
-        if not p0_vals or not m0_vals:
+        p0_map = bundle.par_seed_map(ds, 0.0, "pen_3d_inclusive_mean", "pen_3d_inclusive")
+        m0_map = bundle.par_seed_map(ds, 0.0, "mvar_mean", "mvar")
+        if not p0_map or not m0_map:
             continue
-        p0 = max(1.0, float(statistics.median(p0_vals)))
-        m0 = float(statistics.median(m0_vals))
+        p0_med = max(1.0, float(statistics.median(p0_map.values())))
+        m0_med = float(statistics.median(m0_map.values()))
         mk = ds_markers.get(ds, "o")
 
         xs_m, ys_p, ys_dm = [], [], []
         for c in caps:
-            vprs = [100.0 * v for v in bundle.par_seed_values(ds, c, "vpr_mean", "vpr")]
-            ps = [100.0 * v / p0 for v in bundle.par_seed_values(ds, c, "pen_3d_inclusive_mean", "pen_3d_inclusive")]
-            dms = [v - m0 for v in bundle.par_seed_values(ds, c, "mvar_mean", "mvar")]
-            if not vprs or not ps or not dms:
+            vpr_map = bundle.par_seed_map(ds, c, "vpr_mean", "vpr")
+            p_map = bundle.par_seed_map(ds, c, "pen_3d_inclusive_mean", "pen_3d_inclusive")
+            m_map = bundle.par_seed_map(ds, c, "mvar_mean", "mvar")
+            if not vpr_map or not p_map or not m_map:
                 continue
+            vprs = [100.0 * v for v in vpr_map.values()]
+            ps = [100.0 * pv / max(1.0, p0_map.get(s, p0_med)) for s, pv in p_map.items()]
+            dms = [mv - m0_map.get(s, m0_med) for s, mv in m_map.items()]
             min_vpr_seen = min(min_vpr_seen, min(vprs))
-            # Individual seed faint dots when n > 1
-            if len(vprs) > 1:
+            # Paired same-seed faint dots when n > 1
+            if len(vprs) > 1 and len(ps) == len(vprs) and len(dms) == len(vprs):
                 ax_p1.scatter(vprs, ps, s=6, color=cap_colors[c], marker=mk, alpha=0.30, linewidths=0, zorder=2)
                 ax_p2.scatter(vprs, dms, s=6, color=cap_colors[c], marker=mk, alpha=0.30, linewidths=0, zorder=2)
             vx, py, my = statistics.median(vprs), statistics.median(ps), statistics.median(dms)
@@ -1065,22 +1097,23 @@ def _plot_ablation_delta_impl(bundle: ExperimentBundle, out_stem: Path, *, singl
         ax.spines["right"].set_visible(False)
 
         for di, ds in enumerate(ds_list):
-            f_vals = bundle.abl_seed_values(ds, "ablation_full", col_agg, col_run)
-            if not f_vals:
+            f_map = bundle.abl_seed_map(ds, "ablation_full", col_agg, col_run)
+            if not f_map:
                 continue
-            f_med = statistics.median(f_vals)
+            f_med = statistics.median(f_map.values())
             col = ds_colors.get(ds, COL_CONV)
             mk = ds_markers.get(ds, "o")
             off = float(offsets[di])
 
             for yi, (vk, _) in zip(y_pos, ABL_VARIANTS):
-                v_vals = bundle.abl_seed_values(ds, vk, col_agg, col_run)
-                if not v_vals:
+                v_map = bundle.abl_seed_map(ds, vk, col_agg, col_run)
+                if not v_map:
                     continue
-                deltas = [v - f_med for v in v_vals]
+                common = sorted(set(v_map) & set(f_map))
+                deltas = [v_map[s] - f_map[s] for s in common] if common else [v - f_med for v in v_map.values()]
                 d_med = statistics.median(deltas)
                 y_cur = yi + off
-                # Dumbbell stem strictly from ZERO origin
+                # Dumbbell stem strictly from ZERO origin (paired same-seed deltas!)
                 ax.plot([0.0, d_med], [y_cur, y_cur], color=col, lw=0.95, alpha=0.80, zorder=3)
                 if len(deltas) > 1:
                     q_lo, q_hi = np.quantile(deltas, [0.25, 0.75])

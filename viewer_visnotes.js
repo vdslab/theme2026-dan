@@ -121,7 +121,7 @@ const I18N = {
         legendFocusLayerMulti: "Focus 辺（層別ソフト多色・濃色輪郭）",
         legendCtx: "Context 辺（淡スレート）",
         legendPillarVert: "垂直共有柱（スレート）",
-        legendPillarObq: "斜め共有柱（予約青・白ハロ）",
+        legendPillarObq: "斜め柱（淡青／強調束は予約青＋白ハロ）",
         legendSocket: "接地ソケット",
         legendPierce: "貫通警告リング",
         legendDisp: "XY 変位線",
@@ -251,7 +251,7 @@ const I18N = {
         legendFocusLayerMulti: "Focus edges (layer soft multi)",
         legendCtx: "Context edges (pale slate)",
         legendPillarVert: "Vertical pillar (slate)",
-        legendPillarObq: "Oblique pillar (blue + halo)",
+        legendPillarObq: "Oblique pillar (pale blue; hero = blue + halo)",
         legendSocket: "Contact socket",
         legendPierce: "Pierce warning ring",
         legendDisp: "XY displacement",
@@ -319,6 +319,7 @@ const THEMES = {
         pillarSub: "#475569",
         hubPillar: "#64748b",
         obliquePillar: "#1d4ed8",
+        obliquePillarSoft: "#7896c8",
         obliquePillarAccent: "#0284c7",
         haloWhite: "#ffffff",
         socketOuter: "#ffffff",
@@ -371,6 +372,7 @@ const THEMES = {
         pillarSub: "#94a3b8",
         hubPillar: "#94a3b8",
         obliquePillar: "#38bdf8",
+        obliquePillarSoft: "#5b7fb5",
         obliquePillarAccent: "#60a5fa",
         haloWhite: "#0b1120",
         socketOuter: "#0b1120",
@@ -1318,6 +1320,22 @@ function makeStandardMaterial(THREE, opts) {
 }
 
 function makeMesh(THREE, geometry, color, opacity, vertexColors = false, role = null, extraOpts = {}) {
+    if (vertexColors) {
+        // Vertex-colored annotation glyphs (contact sockets, pierce rings) are built without normals;
+        // render them unlit so their white/blue/red bands keep exact legend colors instead of going black.
+        const basic = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            vertexColors: true,
+            transparent: true,
+            opacity,
+            side: extraOpts.side ?? THREE.DoubleSide,
+            depthWrite: extraOpts.depthWrite ?? false,
+            depthTest: extraOpts.depthTest ?? true,
+        });
+        const glyph = new THREE.Mesh(geometry, basic);
+        if (role) glyph.userData.role = role;
+        return glyph;
+    }
     const matOpts = {
         color: vertexColors ? 0xffffff : color,
         vertexColors,
@@ -3281,6 +3299,8 @@ class View {
         this.sharedPillarCount = activeSharedNodes.size;
         const isSelectedContext = Boolean(selectedNode);
         const isFocusOnly = isSelectedContext && style === "focus";
+        const ghostMul = state.ghost && this.heroNodes?.length && !isSelectedContext ? 0.40 : 1;
+        const ctxMul = ghostMul * (Number.isFinite(state.ctxPillarScale) ? Math.max(0, state.ctxPillarScale) : 1);
         const hubScale = state.framing === "core" && this.bounds.core ? Math.max(0.42, this.bounds.core.scale) : 1;
         const vertRadius = 0.00088 * hubScale;
         const obqRadius = 0.00142 * hubScale;
@@ -3387,12 +3407,16 @@ class View {
             }
         };
 
-        const inOpacity = computeSharedPillarOpacity(activeSharedNodes.size, isSelectedContext, false, isFocusOnly);
-        const obqOpacity = isSelectedContext
-            ? Math.max(0.28, Math.min(0.42, inOpacity * 2.2))
-            : Math.max(0.58, Math.min(0.80, inOpacity * 2.15));
+        const inOpacity = computeSharedPillarOpacity(activeSharedNodes.size, isSelectedContext, false, isFocusOnly)
+            * ctxMul;
+        // Subtractive aesthetics: background oblique pillars are thin, pale blue-slate, halo-free.
+        // Only hero bundles (buildHeroChains) or the selected Focus chain receive reserved royal blue + white halo.
+        const baseIn = ctxMul > 0 ? inOpacity / ctxMul : 0;
+        const obqOpacity = (isSelectedContext
+            ? Math.max(0.18, Math.min(0.30, baseIn * 1.4))
+            : Math.max(0.30, Math.min(0.42, baseIn * 1.15))) * ctxMul;
         emitBuckets(vertInSpans, theme.hubPillar, inOpacity, "pillar_shared", false, false, vertRadius, false);
-        emitBuckets(obqInSpans, theme.obliquePillar, obqOpacity, "pillar_shared_oblique", false, true, obqRadius, true);
+        emitBuckets(obqInSpans, theme.obliquePillarSoft ?? theme.obliquePillar, obqOpacity, "pillar_shared_oblique", false, true, obqRadius * 0.74, false);
         if (vertGhostSpans.length || obqGhostSpans.length) {
             const ghostOpacity = computeSharedPillarOpacity(
                 vertGhostSpans.length + obqGhostSpans.length,
@@ -3769,14 +3793,35 @@ class View {
             }
         }
 
+        // Studio Focus+Context: when hero chains are set with ?ghost=1, fade every non-hero polygon to a paper ghost.
+        const studioHeroes = !node ? this.resolveHeroNodes(state.hero, state.heroCount) : [];
+        this.heroNodes = studioHeroes;
+        const studioGhost = Boolean(state.ghost && studioHeroes.length);
+        if (studioGhost) {
+            const heroEdges = new Set();
+            for (const h of studioHeroes) for (const e of h.edges) heroEdges.add(e);
+            for (const entry of this.entries) {
+                const isHeroEdge = heroEdges.has(entry.edge);
+                for (const object of entry.baseObjects) {
+                    if (!object.visible || object.userData.isGhost) continue;
+                    const part = object.userData.facePart;
+                    if (isHeroEdge) {
+                        object.material.opacity = Math.min(0.92, object.material.opacity * (part === "fill" ? 1.9 : 1.15));
+                    } else {
+                        object.material.opacity *= part === "fill" ? 0.36 : 0.30;
+                    }
+                }
+            }
+        }
+
         for (const { height, mesh } of this.levelPoints) {
             const inR = this.visible(height);
             const ghostPt = Boolean(state.zghost && !inR);
             mesh.visible = (inR || ghostPt) && (!node || !focusMode || ghostPt);
             mesh.position.z = this.heightToZ(height);
             mesh.userData.isGhost = ghostPt;
-            mesh.material.color.set(ghostPt || node ? theme.pointDim : theme.pointIdle);
-            mesh.material.opacity = ghostPt ? 0.04 : (node ? 0.10 : (state.zghost ? 0.82 : 0.68));
+            mesh.material.color.set(ghostPt || node || studioGhost ? theme.pointDim : theme.pointIdle);
+            mesh.material.opacity = ghostPt ? 0.04 : (node ? 0.10 : (studioGhost ? 0.16 : (state.zghost ? 0.82 : 0.68)));
         }
 
         const effectiveZ = this.effectiveZSpacingMode(state);
@@ -3808,17 +3853,25 @@ class View {
         this.nodeSphereMesh = null;
 
         if (!node) {
+            const heroNodes = studioHeroes;
             if (state.pillars !== false) {
-                this.buildSharedVertexPillars(state, theme, sliceBounds, null, null, style);
+                this.buildSharedVertexPillars(
+                    state, theme, sliceBounds, null, heroNodes.length ? new Set(heroNodes) : null, style,
+                );
             }
             if (state.hubPillars) {
                 this.buildTopHubPillars(state, theme);
             }
+            if (heroNodes.length) {
+                this.buildHeroChains(state, theme, heroNodes, sliceBounds);
+            }
             this.highlight.visible = this.sharedPillarSegments.length > 0
                 || this.subPillarSegments.length > 0
-                || this.subSocketMeshes.length > 0;
+                || this.subSocketMeshes.length > 0
+                || this.pillarSegments.length > 0;
             return;
         }
+        this.heroNodes = [];
         this.highlight.visible = true;
 
         const occupied = Array.from(new Set(node.edges.map((edge) => edge.height))).sort((a, b) => a - b);
@@ -4019,7 +4072,7 @@ class View {
         }
 
         // Attenuated depth-tested background shared-vertex pillars with interval-only Focus exclusion.
-        if (state.pillars !== false) {
+        if (state.pillars !== false && state.ctxPillarScale !== 0) {
             this.buildSharedVertexPillars(state, theme, sliceBounds, node, excludeIntervalsByNode, style);
         }
         if (state.hubPillars) {
@@ -4074,6 +4127,170 @@ class View {
             this.highlight.add(inst);
             this.nodeSphereMesh = inst;
         }
+    }
+
+    resolveHeroNodes(spec, count = 6) {
+        if (!this.data || !spec) return [];
+        const raw = String(spec).trim();
+        if (!raw) return [];
+        if (raw !== "auto" && !raw.startsWith("auto:")) {
+            const wanted = raw.split(",").map((s) => s.trim()).filter(Boolean);
+            const byId = new Map();
+            for (const n of this.data.nodes.values()) byId.set(String(n.id), n);
+            return wanted.map((id) => byId.get(id)).filter(Boolean);
+        }
+        // Auto: strongest oblique chain + its nearest oblique neighbours (a coherent parallel bundle).
+        const scored = [];
+        for (const n of this.data.nodes.values()) {
+            const occ = this.nodeHeightsMap?.get(n) ?? [];
+            if (occ.length < 3) continue;
+            let disp = 0;
+            let obq = 0;
+            for (let r = 0; r < occ.length - 1; r++) {
+                const [xa, ya] = this.xyAtHeight(n, occ[r]);
+                const [xb, yb] = this.xyAtHeight(n, occ[r + 1]);
+                const d = Math.hypot(xb - xa, yb - ya);
+                disp += d;
+                if (this.segmentTiltDeg(n, occ[r], occ[r + 1], this.state) > OBLIQUE_TILT_THRESHOLD_DEG) obq++;
+            }
+            if (!obq) continue;
+            scored.push({ n, score: disp * Math.log(2 + n.edges.length) * Math.sqrt(occ.length) });
+        }
+        if (!scored.length) return [];
+        scored.sort((a, b) => b.score - a.score);
+        const leadId = raw.startsWith("auto:") ? raw.slice(5).trim() : "";
+        const leadEntry = leadId ? Array.from(this.data.nodes.values()).find((n) => String(n.id) === leadId) : null;
+        const lead = leadEntry ?? scored[0].n;
+        const [lx, ly] = this.xy(lead);
+        const pool = scored.slice(0, Math.max(40, count * 6)).map(({ n, score }) => {
+            const [x, y] = this.xy(n);
+            return { n, score, dist: Math.hypot(x - lx, y - ly) };
+        });
+        pool.sort((a, b) => a.dist - b.dist || b.score - a.score);
+        return pool.slice(0, Math.max(1, Math.min(12, count))).map((p) => p.n);
+    }
+
+    computeNodePiercingHits(node) {
+        const hits = [];
+        if (!node) return hits;
+        const own = new Set(node.edges);
+        const occ = this.nodeHeightsMap?.get(node)
+            ?? Array.from(new Set(node.edges.map((e) => e.height))).sort((a, b) => a - b);
+        const seen = new Set();
+        for (let r = 0; r < occ.length - 1; r++) {
+            const hA = occ[r];
+            const hB = occ[r + 1];
+            const [xA, yA] = this.xyAtHeight(node, hA);
+            const [xB, yB] = this.xyAtHeight(node, hB);
+            const zA = this.heightToZ(hA);
+            const dzTot = this.heightToZ(hB) - zA;
+            if (dzTot <= EPSILON) continue;
+            for (const entry of this.entries) {
+                const edge = entry.edge;
+                if (own.has(edge) || entry.kind !== "polygon" || seen.has(entry)) continue;
+                if (!(edge.height > hA + EPSILON && edge.height < hB - EPSILON)) continue;
+                const frac = (this.heightToZ(edge.height) - zA) / dzTot;
+                const ix = xA + (xB - xA) * frac;
+                const iy = yA + (yB - yA) * frac;
+                if (pointStrictlyInRing(ix, iy, entry.rawRing || entry.ring)) {
+                    seen.add(entry);
+                    hits.push({ entry, x: ix, y: iy, height: edge.height, kind: "strict" });
+                }
+            }
+        }
+        for (const hK of occ) {
+            const [bx, by] = this.xyAtHeight(node, hK);
+            for (const entry of this.entries) {
+                const edge = entry.edge;
+                if (own.has(edge) || entry.kind !== "polygon" || seen.has(entry)) continue;
+                if (Math.abs(edge.height - hK) > EPSILON) continue;
+                if (pointStrictlyInRing(bx, by, entry.rawRing || entry.ring)) {
+                    seen.add(entry);
+                    hits.push({ entry, x: bx, y: by, height: edge.height, kind: "boundary" });
+                }
+            }
+        }
+        return hits;
+    }
+
+    buildHeroChains(state, theme, heroNodes, sliceBounds) {
+        const { THREE } = this;
+        const sLow = sliceBounds.low;
+        const sHigh = sliceBounds.high;
+        const r = 0.0033;
+        const heroColor = this.heroColorOverride || state.heroColor || theme.obliquePillar;
+        for (const hero of heroNodes) {
+            const occ = this.nodeHeightsMap?.get(hero) ?? [];
+            if (occ.length < 2) continue;
+            this.buildObliqueCylinderSegments(
+                hero, occ, sLow, sHigh, r * 1.7,
+                { color: theme.haloWhite, side: THREE.BackSide ?? THREE.DoubleSide, transparent: true, opacity: 0.92, depthWrite: false },
+                "pillar_halo", this.haloSegments, true, { unlit: true, isHalo: true, radialSegments: 12 },
+            );
+            this.buildObliqueCylinderSegments(
+                hero, occ, sLow, sHigh, r,
+                (isOblique) => ({
+                    color: isOblique ? heroColor : (theme.pillarMainVert ?? theme.pillarSub),
+                    emissive: isOblique ? heroColor : (theme.pillarMainVert ?? theme.pillarSub),
+                    emissiveIntensity: isOblique ? 0.24 : 0.10,
+                    roughness: 0.34,
+                    metalness: 0.10,
+                    transparent: true,
+                    opacity: 0.98,
+                    depthWrite: false,
+                }),
+                "pillar_main", this.pillarSegments, false, { radialSegments: 14, userData: { isHero: true } },
+            );
+            for (const h of occ) {
+                if (!this.visible(h)) continue;
+                const [sx, sy] = this.xyAtHeight(hero, h);
+                const geom = makeContactSocketGeometry(THREE);
+                recolorContactSocket(THREE, geom, theme.socketOuter, heroColor, theme.socketCore);
+                const sock = makeMesh(THREE, geom, "#ffffff", 1, true, "socket");
+                sock.position.set(sx, sy, this.heightToZ(h));
+                sock.scale.set(0.62, 0.62, 1);
+                sock.userData.height = h;
+                sock.userData.isPrimarySocket = true;
+                this.highlight.add(sock);
+                this.socketMeshes.push(sock);
+            }
+            if (!state.pierce) continue;
+            for (const hit of this.computeNodePiercingHits(hero)) {
+                if (!this.visible(hit.height)) continue;
+                const ringGeom = makePierceRingGeometry(THREE);
+                recolorPierceRing(THREE, ringGeom, theme.pierceCore, theme.pierceInner, theme.pierceOuter);
+                const ringMesh = makeMesh(THREE, ringGeom, "#ffffff", 0.98, true, "pierce-ring");
+                ringMesh.position.set(hit.x, hit.y, this.heightToZ(hit.height));
+                ringMesh.scale.set(1.45, 1.45, 1);
+                ringMesh.userData.height = hit.height;
+                ringMesh.userData.edgeId = hit.entry.edge.id;
+                ringMesh.userData.pierceKind = hit.kind;
+                ringMesh.userData.isPiercePrimary = true;
+                ringMesh.userData.heroId = hero.id;
+                this.highlight.add(ringMesh);
+                this.pierceRingMeshes.push(ringMesh);
+            }
+        }
+    }
+
+    heroBounds() {
+        if (!this.heroNodes?.length) return null;
+        const frameIds = Array.isArray(this.state?.frameHero) && this.state.frameHero.length
+            ? new Set(this.state.frameHero)
+            : null;
+        const frameNodes = frameIds ? this.heroNodes.filter((n) => frameIds.has(String(n.id))) : this.heroNodes;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const hero of (frameNodes.length ? frameNodes : this.heroNodes)) {
+            for (const h of this.nodeHeightsMap?.get(hero) ?? []) {
+                if (!this.visible(h)) continue;
+                const [x, y] = this.xyAtHeight(hero, h);
+                const z = this.heightToZ(h);
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+            }
+        }
+        return Number.isFinite(minX) ? { minX, maxX, minY, maxY, minZ, maxZ } : null;
     }
 
     inUserRange(height) {
@@ -4232,8 +4449,9 @@ class View {
             }
             for (const ring of this.pierceRingMeshes) {
                 const slot = this.slotForHeight(ring.userData.height, topToBottom);
-                ring.renderOrder = slot * 20 + 10;
-                ring.material.depthTest = true;
+                const isHeroRing = ring.userData.heroId !== undefined;
+                ring.renderOrder = isHeroRing ? 1e6 + 3 : slot * 20 + 10;
+                ring.material.depthTest = !isHeroRing;
             }
         }
         if (this.nodeSphereMesh) {
@@ -4516,6 +4734,12 @@ async function launch() {
     let dispGhostEnabled = false;
     let colorMode = "layer_multi";
     let zSpacingMode = "adaptive";
+    let heroSpec = "";
+    let heroCount = 6;
+    let ghostEnabled = false;
+    let heroColorParam = "";
+    let ctxPillarScaleParam = 1;
+    let frameHeroParam = [];
     let viewAngles = { azimuth: ANGLES.azimuth, elevation: ANGLES.elevation };
 
     function visibleViews() { return views.filter((view) => !view.element.hidden); }
@@ -4544,6 +4768,12 @@ async function launch() {
             fillet: UI.fillet ? UI.fillet.checked : filletEnabled,
             pillars: UI.pillars ? UI.pillars.checked : pillarsEnabled,
             hubPillars: UI.hubPillars ? UI.hubPillars.checked : hubPillarsEnabled,
+            hero: heroSpec,
+            heroCount,
+            ghost: ghostEnabled,
+            heroColor: heroColorParam,
+            ctxPillarScale: ctxPillarScaleParam,
+            frameHero: frameHeroParam,
             anonymize: anonymizeLabels,
             pierce: UI.pierce ? UI.pierce.checked : pierceEnabled,
             zghost: UI.zghost ? UI.zghost.checked : zghostEnabled,
@@ -4987,6 +5217,42 @@ async function launch() {
         syncPresetButtons();
         refresh();
     }
+    function frameHeroSelection(zoomMul = 1) {
+        const active = activeViews();
+        let box = null;
+        for (const view of active) {
+            const b = view.heroBounds();
+            if (!b) continue;
+            box = box
+                ? {
+                    minX: Math.min(box.minX, b.minX), maxX: Math.max(box.maxX, b.maxX),
+                    minY: Math.min(box.minY, b.minY), maxY: Math.max(box.maxY, b.maxY),
+                    minZ: Math.min(box.minZ, b.minZ), maxZ: Math.max(box.maxZ, b.maxZ),
+                }
+                : b;
+        }
+        if (!box) return;
+        const { projW, projH } = projectedSpan((box.maxX - box.minX) / 2, (box.maxY - box.minY) / 2, Math.max(0.02, box.maxZ - box.minZ), 0.09);
+        const camW = active[0].camera.right - active[0].camera.left;
+        const camH = active[0].camera.top - active[0].camera.bottom;
+        const zoom = Math.min(18, Math.max(1, Math.min(camW / projW, camH / projH) * 0.86)) * zoomMul;
+        const totalZ = currentMaxZ();
+        const distance = Math.max(2, Math.hypot(1, 1, totalZ) * 2);
+        syncing = true;
+        for (const view of views) {
+            const target = view.controls.target.set((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, (box.minZ + box.maxZ) / 2);
+            view.camera.position.set(
+                target.x + distance * Math.cos(viewAngles.azimuth) * Math.cos(viewAngles.elevation),
+                target.y + distance * Math.sin(viewAngles.azimuth) * Math.cos(viewAngles.elevation),
+                target.z + distance * Math.sin(viewAngles.elevation),
+            );
+            view.camera.zoom = zoom;
+            view.camera.updateProjectionMatrix();
+            view.controls.update();
+        }
+        syncing = false;
+        refresh();
+    }
     function updateResults() {
         const loc = t().locale;
         const needle = UI.query.value.trim().toLocaleLowerCase(loc);
@@ -5308,7 +5574,21 @@ async function launch() {
     if (params.get("lang") === "en") applyLanguage("en");
     else applyLanguage("ja");
     if (params.get("anonymize") === "1") anonymizeLabels = true;
-    if (params.get("chromeless") === "1") document.body.classList.add("chromeless");
+    if (params.get("chromeless") === "1" || params.get("hud") === "0") document.body.classList.add("chromeless");
+    heroSpec = (params.get("hero") ?? "").trim();
+    ghostEnabled = params.get("ghost") === "1";
+    const hexParam = (key) => {
+        const raw = (params.get(key) ?? "").trim().replace(/^#/, "");
+        return /^[0-9a-fA-F]{6}$/.test(raw) ? "#" + raw.toLowerCase() : "";
+    };
+    heroColorParam = hexParam("herocolor");
+    views[0].heroColorOverride = hexParam("herocolor_a");
+    views[1].heroColorOverride = hexParam("herocolor_b");
+    const ctxParam = Number.parseFloat(params.get("ctxpillars") ?? "");
+    if (Number.isFinite(ctxParam) && ctxParam >= 0) ctxPillarScaleParam = Math.min(2, ctxParam);
+    frameHeroParam = (params.get("framehero") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const heroCountParam = Number.parseInt(params.get("herocount") ?? "", 10);
+    if (Number.isFinite(heroCountParam) && heroCountParam > 0) heroCount = Math.min(12, heroCountParam);
     const azDeg = Number.parseFloat(params.get("az"));
     const elDeg = Number.parseFloat(params.get("el"));
     if (Number.isFinite(azDeg)) viewAngles.azimuth = azDeg * Math.PI / 180;
@@ -5423,13 +5703,24 @@ async function launch() {
     }
 
     const vertexParam = params.get("vertex");
+    const zoomParam = Number.parseFloat(params.get("zoom") ?? "");
+    const zoomMul = Number.isFinite(zoomParam) && zoomParam > 0 ? Math.min(8, zoomParam) : 1;
     if (vertexParam !== null) {
         const match = Array.from(selectable.values()).find((node) => String(node.id) === vertexParam);
         if (match) {
             choose(match.key);
             if (params.get("focuszoom") === "1") focusZoomSelection();
         }
+    } else if (heroSpec && params.get("heroframe") === "1") {
+        frameHeroSelection(zoomMul);
+    } else if (zoomMul !== 1) {
+        for (const view of views) {
+            view.camera.zoom *= zoomMul;
+            view.camera.updateProjectionMatrix();
+        }
+        requestRender();
     }
+    globalThis.__viewerReady = true;
 }
 
 launch().catch((error) => {
