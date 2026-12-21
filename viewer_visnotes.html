@@ -148,6 +148,11 @@
             background: var(--accent-soft);
             color: var(--fg);
         }
+        .toggle-chip:has(input:disabled) {
+            opacity: .48;
+            cursor: default;
+            pointer-events: none;
+        }
 
         .status {
             margin: .3rem clamp(.85rem, 2.2vw, 1.65rem) 0;
@@ -297,9 +302,14 @@
         .degree-legend { display: grid; gap: .16rem; max-width: 10rem; }
         .gradient {
             display: block;
-            height: .4rem;
+            height: .42rem;
             border-radius: .2rem;
-            background: linear-gradient(90deg, #64748b, #2563eb, #0284c7, #0d9488, #4f46e5);
+            background: #3b82f6;
+            border: 1px solid #1d4ed8;
+        }
+        .gradient[data-color-mode="layer_multi"] {
+            background: linear-gradient(90deg, #0d9488, #0284c7, #2563eb, #6366f1, #a855f7, #d97706);
+            border-color: #334155;
         }
         .degree-legend .muted { font-size: .67rem; }
         .swatch-row {
@@ -326,17 +336,30 @@
         }
         .swatch-line {
             width: .82rem;
-            height: .18rem;
-            border-radius: .1rem;
+            height: .34rem;
+            border-radius: .12rem;
             display: inline-block;
-            background: #0072B2;
+            background: #2563eb;
+            border: 1px solid #1e3a8a;
+        }
+        .swatch-line[data-color-mode="layer_multi"] {
+            background: linear-gradient(90deg, #0d9488, #2563eb, #6366f1, #d97706);
+            border-color: #334155;
         }
         .swatch-ctx {
             width: .82rem;
-            height: .14rem;
+            height: .3rem;
+            border-radius: .12rem;
+            display: inline-block;
+            background: #bfdbfe;
+            border: 1px solid #60a5fa;
+        }
+        .swatch-disp {
+            width: .82rem;
+            height: .16rem;
             border-radius: .1rem;
             display: inline-block;
-            background: #94a3b8;
+            background: #0284c7;
         }
         .swatch-pierce {
             width: .62rem;
@@ -405,9 +428,17 @@
                     <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">2.5D 全体</button>
                     <button type="button" class="mode-btn" data-style="focus" aria-pressed="false">1-hop Focus</button>
                 </div>
+                <div class="field">
+                    <span id="label-color-mode" class="sub-label">ポリゴン色</span>
+                    <div id="color-mode" class="mode-group" role="group" aria-label="ポリゴン配色モード">
+                        <button type="button" class="mode-btn" data-color="mono_blue" aria-pressed="true">単色ブルー</button>
+                        <button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="false">層別ソフト多色</button>
+                    </div>
+                </div>
                 <div class="chip-grid">
                     <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox" checked><span id="label-pierce">貫通リング</span></label>
                     <label class="toggle-chip" id="chip-zghost" title="Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z 帯ゴースト</span></label>
+                    <label class="toggle-chip" id="chip-dispghost" title="有界 XY 緩和による初期位置から緩和後位置への変位ベクトルを底面 z=0 に表示"><input id="dispghost-toggle" type="checkbox" disabled><span id="label-dispghost">XY 変位線</span></label>
                 </div>
             </section>
             <section class="controls" aria-labelledby="camera-title">
@@ -469,12 +500,13 @@
                 <div class="pane-foot">
                     <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 A の XY マップ"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">所属頂点数（未選択時）</h3><span class="gradient"></span><span class="muted legend-degree-scale">少 → 多</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">ポリゴン面（統一青）</h3><span class="gradient"></span><span class="muted legend-degree-scale">青色一色・濃青輪郭</span></div>
                         <div class="swatch-row">
-                            <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（Okabe-Ito）</span></span>
-                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺</span></span>
+                            <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（統一青・濃青輪郭）</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡青）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
+                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>
                         </div>
                     </div>
                 </div>
@@ -490,12 +522,13 @@
                 <div class="pane-foot">
                     <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 B の XY マップ"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">所属頂点数（未選択時）</h3><span class="gradient"></span><span class="muted legend-degree-scale">少 → 多</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">ポリゴン面（統一青）</h3><span class="gradient"></span><span class="muted legend-degree-scale">青色一色・濃青輪郭</span></div>
                         <div class="swatch-row">
-                            <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（Okabe-Ito）</span></span>
-                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺</span></span>
+                            <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（統一青・濃青輪郭）</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡青）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
+                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>
                         </div>
                     </div>
                 </div>

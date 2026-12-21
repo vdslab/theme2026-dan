@@ -20,6 +20,7 @@ import time
 from typing import Any, Sequence
 
 import numpy as np
+from scipy.spatial import cKDTree
 import shapely
 from shapely import STRtree
 from shapely.affinity import affine_transform
@@ -34,6 +35,9 @@ Z_STEP_RATIO = 0.01  # z_step = cos(elevation) / 100.0, matching solve_layers_co
 AREA_TOLERANCE = 1e-9
 PROJ_AREA_EPS = 1e-12
 DEFAULT_SEVERE_THRESHOLD = 0.50
+DEFAULT_CLEAN_THRESHOLD = 0.80
+DEFAULT_SLICE_WINDOW = 5
+CLEAN_SLIVER_REL_EPS = 1e-4
 
 DEFAULT_DELTA_MIN = 0.45
 DEFAULT_DELTA_MAX = 2.25
@@ -43,6 +47,34 @@ DEFAULT_BETA_PIL = 0.25
 DEFAULT_BETA_REG = 0.0
 DEFAULT_MU = 0.5
 DEFAULT_ETA = 0.0
+
+
+def canonical_z_step(k_ref: int) -> float:
+    """Return fixed-step WYSIWYG elevation ratio delta_vis(K_ref).
+
+    Matches viewer_visnotes.js adaptiveLayerStep(K_ref - 1) identically so
+    optimization, independent union evaluation, static figures, and WebGL viewer
+    share a single physical Z scale per dataset without K-confounding.
+    """
+    k_val = int(k_ref)
+    if k_val <= 1:
+        return 0.030
+    max_height = float(k_val - 1)
+    if k_val <= 16:
+        return float(min(0.055, max(0.024, 0.48 / max_height)))
+    return float(min(0.032, max(0.016, 0.75 / max_height)))
+
+
+def _count_significant_polygon_components(geom: BaseGeometry | None, min_area: float) -> int:
+    """Count polygonal connected components whose area exceeds min_area."""
+    if geom is None or geom.is_empty:
+        return 0
+    gtype = geom.geom_type
+    if gtype == "Polygon":
+        return 1 if float(geom.area) > min_area else 0
+    if gtype in ("MultiPolygon", "GeometryCollection"):
+        return sum(_count_significant_polygon_components(sub, min_area) for sub in geom.geoms)
+    return 0
 
 
 def _clean_polygonal(geom: BaseGeometry | None) -> BaseGeometry | None:
@@ -594,6 +626,7 @@ def evaluate_visibility(
     elevation: float = PROJ_ELEVATION,
     z_step_ratio: float = Z_STEP_RATIO,
     severe_threshold: float = DEFAULT_SEVERE_THRESHOLD,
+    clean_threshold: float = DEFAULT_CLEAN_THRESHOLD,
     overlaps: Sequence[tuple[int, int]] | None = None,
     penetration_mode: str = "inclusive",
     include_per_face: bool = False,
@@ -603,7 +636,9 @@ def evaluate_visibility(
     For each valid face P_j and each azimuth theta, constructs the exact Shapely
     unary_union U_{theta, j} of all projected upper-layer faces (z_i > z_j) at
     their continuous heights h_{z_i}, and computes:
-        v_theta(j) = 1 - area(Pi_theta(P_j, h_{z_j}) cap U_{theta, j}) / (A_j^{norm} * sin(elevation)).
+        v_theta(j) = 1 - area(Pi_theta(P_j, h_{z_j}) cap U_{theta, j}) / (A_j^{norm} * sin(elevation)),
+    as well as the clean non-fragmented visibility rate CVR_80 (v_theta(j) >= clean_threshold
+    and remaining visible region consists of a single significant polygonal component).
     """
     if not azimuths:
         raise ValueError("azimuths must be non-empty.")
@@ -611,6 +646,10 @@ def evaluate_visibility(
         raise ValueError("elevation must lie strictly in (0, 90) degrees.")
     if not (0.0 <= severe_threshold <= 1.0):
         raise ValueError("severe_threshold must lie in [0, 1].")
+    if not (0.0 <= clean_threshold <= 1.0):
+        raise ValueError("clean_threshold must lie in [0, 1].")
+    if not math.isfinite(z_step_ratio) or z_step_ratio <= 0.0:
+        raise ValueError("z_step_ratio must be finite and strictly positive.")
 
     z = extract_layers(data, layers)
     heights, k_count, spacing_mode = _resolve_layer_heights(z, layer_heights)
@@ -638,8 +677,13 @@ def evaluate_visibility(
             "sop50": 0,
             "sop50_ratio": 0.0,
             "sop50_worst": 0,
+            "sop50_worst_ratio": 0.0,
             "sop50_worst_azimuth": 0,
             "sop50_by_azimuth": {float(az): 0 for az in azimuths},
+            "cvr80": 1.0,
+            "cvr80_worst": 1.0,
+            "cvr80_by_azimuth": {float(az): 1.0 for az in azimuths},
+            "clean_threshold": float(clean_threshold),
             "b_phys": b_phys,
             "b_uniform": b_uniform,
             "total_height": total_height,
@@ -654,6 +698,7 @@ def evaluate_visibility(
             "total_edge_count": int(len(z)),
             "elevation_degrees": float(elevation),
             "azimuths_degrees": [float(az) for az in azimuths],
+            "z_step_ratio": float(z_step_ratio),
             "severe_threshold": float(severe_threshold),
             "spacing_mode": spacing_mode,
         }
@@ -662,6 +707,7 @@ def evaluate_visibility(
             result["per_face_visibility_mean"] = []
             result["per_face_visibility_min"] = []
             result["per_face_visibility_by_azimuth"] = {float(az): [] for az in azimuths}
+            result["per_face_clean_mean"] = []
         return result
 
     face_eids = [eid for eid, _, _ in faces]
@@ -674,11 +720,22 @@ def evaluate_visibility(
     total_proj_area = float(face_proj_areas.sum())
 
     vis_matrix = np.ones((n_az, n_faces), dtype=np.float64)
+    clean_matrix = np.ones((n_az, n_faces), dtype=np.float64)
     mvar_by_az: dict[float, float] = {}
     mvar_aw_by_az: dict[float, float] = {}
     sop50_by_az: dict[float, int] = {}
+    cvr80_by_az: dict[float, float] = {}
+
+    base_single_comp = np.array(
+        [
+            _count_significant_polygon_components(poly, max(PROJ_AREA_EPS, CLEAN_SLIVER_REL_EPS * float(poly.area))) == 1
+            for _, poly, _ in faces
+        ],
+        dtype=bool,
+    )
 
     for az_idx, az in enumerate(azimuths):
+        clean_matrix[az_idx] = base_single_comp.astype(np.float64)
         a, b, d, e, z_step = projection_matrix(az, elevation, z_step_ratio)
         proj_polys = [
             affine_transform(poly, [a, b, d, e, 0.0, float(face_heights[pos]) * z_step])
@@ -708,9 +765,19 @@ def evaluate_visibility(
                     inter = proj_polys[v_pos].intersection(upper_union)
                     occluded_area = float(inter.area) if inter is not None and not inter.is_empty else 0.0
                     cov = min(1.0, max(0.0, occluded_area / denom))
-                    vis_matrix[az_idx, v_pos] = 1.0 - cov
+                    vis_ratio = 1.0 - cov
+                    vis_matrix[az_idx, v_pos] = vis_ratio
+                    if vis_ratio + 1e-12 < clean_threshold:
+                        clean_matrix[az_idx, v_pos] = 0.0
+                    elif occluded_area > PROJ_AREA_EPS:
+                        rem = _clean_polygonal(proj_polys[v_pos].difference(upper_union))
+                        n_comp = _count_significant_polygon_components(
+                            rem, max(PROJ_AREA_EPS, CLEAN_SLIVER_REL_EPS * denom),
+                        )
+                        clean_matrix[az_idx, v_pos] = 1.0 if n_comp == 1 else 0.0
 
         az_vis = vis_matrix[az_idx]
+        az_clean = clean_matrix[az_idx]
         az_key = float(az)
         mvar_by_az[az_key] = float(az_vis.mean())
         mvar_aw_by_az[az_key] = (
@@ -719,9 +786,11 @@ def evaluate_visibility(
             else 1.0
         )
         sop50_by_az[az_key] = int(np.count_nonzero(az_vis < severe_threshold))
+        cvr80_by_az[az_key] = float(az_clean.mean())
 
     mean_vis_per_face = vis_matrix.mean(axis=0)
     min_vis_per_face = vis_matrix.min(axis=0)
+    mean_clean_per_face = clean_matrix.mean(axis=0)
     sop50_mean = int(np.count_nonzero(mean_vis_per_face < severe_threshold))
     sop50_worst_face = int(np.count_nonzero(min_vis_per_face < severe_threshold))
     sop50_worst_az = max(sop50_by_az.values())
@@ -735,8 +804,13 @@ def evaluate_visibility(
         "sop50": sop50_mean,
         "sop50_ratio": float(sop50_mean / n_faces),
         "sop50_worst": sop50_worst_face,
+        "sop50_worst_ratio": float(sop50_worst_face / n_faces),
         "sop50_worst_azimuth": int(sop50_worst_az),
         "sop50_by_azimuth": sop50_by_az,
+        "cvr80": float(clean_matrix.mean()),
+        "cvr80_worst": float(min(cvr80_by_az.values())),
+        "cvr80_by_azimuth": cvr80_by_az,
+        "clean_threshold": float(clean_threshold),
         "b_phys": float(b_phys),
         "b_uniform": float(b_uniform),
         "total_height": float(total_height),
@@ -751,6 +825,7 @@ def evaluate_visibility(
         "total_edge_count": int(len(z)),
         "elevation_degrees": float(elevation),
         "azimuths_degrees": [float(az) for az in azimuths],
+        "z_step_ratio": float(z_step_ratio),
         "severe_threshold": float(severe_threshold),
         "spacing_mode": spacing_mode,
     }
@@ -761,7 +836,458 @@ def evaluate_visibility(
         result["per_face_visibility_by_azimuth"] = {
             float(az): vis_matrix[i].tolist() for i, az in enumerate(azimuths)
         }
+        result["per_face_clean_mean"] = mean_clean_per_face.tolist()
     return result
+
+
+def evaluate_z_slice_window_visibility(
+    data: dict[str, Any],
+    layers: Sequence[int] | np.ndarray | None = None,
+    layer_heights: Sequence[float] | np.ndarray | None = None,
+    *,
+    window_size: int = DEFAULT_SLICE_WINDOW,
+    azimuths: Sequence[float] = PROJ_AZIMUTHS,
+    elevation: float = PROJ_ELEVATION,
+    z_step_ratio: float = Z_STEP_RATIO,
+    severe_threshold: float = DEFAULT_SEVERE_THRESHOLD,
+    clean_threshold: float = DEFAULT_CLEAN_THRESHOLD,
+) -> dict[str, Any]:
+    """Evaluate exact union visibility inside sliding contiguous Z-slice windows of width w.
+
+    When K <= window_size, evaluates the single window [0, K - 1], coinciding
+    with full-stack visibility. When K > window_size, evaluates every non-empty
+    contiguous band [l, l + window_size - 1] using only faces inside that band.
+    """
+    w = int(window_size)
+    if w < 1:
+        raise ValueError("window_size must be >= 1.")
+    if not azimuths:
+        raise ValueError("azimuths must be non-empty.")
+    if not (0.0 < elevation < 90.0):
+        raise ValueError("elevation must lie strictly in (0, 90) degrees.")
+    if not math.isfinite(z_step_ratio) or z_step_ratio <= 0.0:
+        raise ValueError("z_step_ratio must be finite and strictly positive.")
+
+    z = extract_layers(data, layers)
+    heights, k_count, spacing_mode = _resolve_layer_heights(z, layer_heights)
+    faces = extract_normalized_faces(data)
+    n_faces = len(faces)
+    if n_faces == 0 or k_count == 0:
+        return {
+            "window_size": w,
+            "window_count": 0,
+            "mvar_w": 1.0,
+            "mvar_w_weighted": 1.0,
+            "mvar_w_min": 1.0,
+            "cvr80_w": 1.0,
+            "sop50_w_ratio": 0.0,
+            "densest_window_start": 0,
+            "densest_window_end": 0,
+            "densest_window_face_count": 0,
+            "densest_window_mvar": 1.0,
+            "z_step_ratio": float(z_step_ratio),
+            "spacing_mode": spacing_mode,
+            "windows": [],
+        }
+
+    face_eids = [eid for eid, _, _ in faces]
+    face_norm_areas = np.array([area for _, _, area in faces], dtype=np.float64)
+    face_layers = np.array([int(z[eid]) for eid in face_eids], dtype=np.int64)
+    face_heights = np.array([float(heights[int(z[eid])]) for eid in face_eids], dtype=np.float64)
+    jacobian = math.sin(math.radians(elevation))
+    face_proj_areas = face_norm_areas * jacobian
+    base_single_comp = np.array(
+        [
+            _count_significant_polygon_components(poly, max(PROJ_AREA_EPS, CLEAN_SLIVER_REL_EPS * float(poly.area))) == 1
+            for _, poly, _ in faces
+        ],
+        dtype=bool,
+    )
+
+    # Precompute projected polygons once per azimuth across all faces.
+    proj_by_az: list[list[BaseGeometry]] = []
+    for az in azimuths:
+        a, b, d, e, z_step = projection_matrix(az, elevation, z_step_ratio)
+        proj_by_az.append([
+            affine_transform(poly, [a, b, d, e, 0.0, float(face_heights[pos]) * z_step])
+            for pos, (_, poly, _) in enumerate(faces)
+        ])
+
+    if k_count <= w:
+        starts = [0]
+    else:
+        starts = list(range(0, k_count - w + 1))
+
+    n_az = len(azimuths)
+    window_records: list[dict[str, Any]] = []
+    for start_l in starts:
+        end_l = min(k_count - 1, start_l + w - 1)
+        idx = np.flatnonzero((face_layers >= start_l) & (face_layers <= end_l))
+        m_sub = int(len(idx))
+        if m_sub == 0:
+            continue
+        sub_layers = face_layers[idx]
+        sub_areas = face_proj_areas[idx]
+        sub_base_clean = base_single_comp[idx]
+        vis_mat = np.ones((n_az, m_sub), dtype=np.float64)
+        clean_mat = np.broadcast_to(sub_base_clean.astype(np.float64), (n_az, m_sub)).copy()
+
+        if m_sub >= 2:
+            idx_list = idx.tolist()
+            for az_idx in range(n_az):
+                sub_polys = [proj_by_az[az_idx][p] for p in idx_list]
+                left, right = STRtree(sub_polys).query(sub_polys, predicate="intersects")
+                if not len(left):
+                    continue
+                mask = sub_layers[left] > sub_layers[right]
+                up_hits = left[mask]
+                lo_hits = right[mask]
+                occluders: dict[int, list[BaseGeometry]] = {}
+                for u_pos, v_pos in zip(up_hits.tolist(), lo_hits.tolist(), strict=True):
+                    occluders.setdefault(v_pos, []).append(sub_polys[u_pos])
+                for v_pos, upper_list in occluders.items():
+                    denom = float(sub_areas[v_pos])
+                    if denom <= 0.0:
+                        continue
+                    upper_union = upper_list[0] if len(upper_list) == 1 else unary_union(upper_list)
+                    if not upper_union.is_valid:
+                        upper_union = upper_union.buffer(0)
+                    if upper_union is None or upper_union.is_empty:
+                        continue
+                    inter = sub_polys[v_pos].intersection(upper_union)
+                    occluded_area = float(inter.area) if inter is not None and not inter.is_empty else 0.0
+                    cov = min(1.0, max(0.0, occluded_area / denom))
+                    vis_ratio = 1.0 - cov
+                    vis_mat[az_idx, v_pos] = vis_ratio
+                    if vis_ratio + 1e-12 < clean_threshold:
+                        clean_mat[az_idx, v_pos] = 0.0
+                    elif occluded_area > PROJ_AREA_EPS:
+                        rem = _clean_polygonal(sub_polys[v_pos].difference(upper_union))
+                        n_comp = _count_significant_polygon_components(
+                            rem, max(PROJ_AREA_EPS, CLEAN_SLIVER_REL_EPS * denom),
+                        )
+                        clean_mat[az_idx, v_pos] = 1.0 if n_comp == 1 else 0.0
+
+        mean_vis = vis_mat.mean(axis=0)
+        sop_cnt = int(np.count_nonzero(mean_vis < severe_threshold))
+        window_records.append({
+            "start_layer": int(start_l),
+            "end_layer": int(end_l),
+            "face_count": m_sub,
+            "mvar": float(vis_mat.mean()),
+            "cvr80": float(clean_mat.mean()),
+            "sop50": sop_cnt,
+            "sop50_ratio": float(sop_cnt / m_sub),
+        })
+
+    if not window_records:
+        return {
+            "window_size": w,
+            "window_count": 0,
+            "mvar_w": 1.0,
+            "mvar_w_weighted": 1.0,
+            "mvar_w_min": 1.0,
+            "cvr80_w": 1.0,
+            "sop50_w_ratio": 0.0,
+            "densest_window_start": 0,
+            "densest_window_end": 0,
+            "densest_window_face_count": 0,
+            "densest_window_mvar": 1.0,
+            "z_step_ratio": float(z_step_ratio),
+            "spacing_mode": spacing_mode,
+            "windows": [],
+        }
+
+    total_w_faces = sum(rec["face_count"] for rec in window_records)
+    mvar_w = float(np.mean([rec["mvar"] for rec in window_records]))
+    mvar_w_weighted = float(
+        sum(rec["mvar"] * rec["face_count"] for rec in window_records) / max(1, total_w_faces)
+    )
+    mvar_w_min = float(min(rec["mvar"] for rec in window_records))
+    cvr80_w = float(np.mean([rec["cvr80"] for rec in window_records]))
+    sop50_w_ratio = float(np.mean([rec["sop50_ratio"] for rec in window_records]))
+    # Densest window: largest face_count, tie-break by lowest mvar (most crowded).
+    densest = max(window_records, key=lambda r: (r["face_count"], -r["mvar"]))
+    return {
+        "window_size": w,
+        "window_count": len(window_records),
+        "mvar_w": mvar_w,
+        "mvar_w_weighted": mvar_w_weighted,
+        "mvar_w_min": mvar_w_min,
+        "cvr80_w": cvr80_w,
+        "sop50_w_ratio": sop50_w_ratio,
+        "densest_window_start": int(densest["start_layer"]),
+        "densest_window_end": int(densest["end_layer"]),
+        "densest_window_face_count": int(densest["face_count"]),
+        "densest_window_mvar": float(densest["mvar"]),
+        "z_step_ratio": float(z_step_ratio),
+        "spacing_mode": spacing_mode,
+        "windows": window_records,
+    }
+
+
+def _signed_area_2d(pts: np.ndarray) -> float:
+    if len(pts) < 3:
+        return 0.0
+    x = pts[:, 0]
+    y = pts[:, 1]
+    return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
+
+
+def _polygon_shape_descriptors(ring_pts: np.ndarray) -> tuple[bool, float, float, float, float]:
+    """Return (is_simple_valid, signed_area, abs_area, regularity_ratio, hull_deficit)."""
+    if len(ring_pts) < 3:
+        return False, 0.0, 0.0, float("inf"), 1.0
+    s_area = _signed_area_2d(ring_pts)
+    poly = Polygon(ring_pts)
+    is_ok = bool(poly.is_valid and not poly.is_empty and poly.geom_type == "Polygon" and poly.area > 0.0)
+    if not is_ok:
+        return False, s_area, float(poly.area) if not poly.is_empty else 0.0, float("inf"), 1.0
+    area = float(poly.area)
+    perim = float(poly.length)
+    n_v = len(ring_pts)
+    reg_denom = 4.0 * n_v * math.tan(math.pi / n_v) * area
+    reg_ratio = (perim * perim / reg_denom) if reg_denom > 0.0 else float("inf")
+    hull_area = float(poly.convex_hull.area)
+    hull_deficit = max(0.0, 1.0 - (area / hull_area)) if hull_area > 0.0 else 1.0
+    return True, s_area, area, float(reg_ratio), float(hull_deficit)
+
+
+def evaluate_mental_map(
+    ref_data: dict[str, Any],
+    cur_data: dict[str, Any],
+    *,
+    k_nn: int = 10,
+    tau_limit: float | None = None,
+    area_bounds: tuple[float, float] = (0.65, 1.45),
+    max_ind_reg_increase: float = 0.15,
+    max_mean_reg_increase: float = 0.05,
+    max_hull_deficit_increase: float = 0.05,
+    min_dist_rel_floor: float = 0.35,
+    min_dist_abs_ratio: float = 1e-4,
+) -> dict[str, Any]:
+    """Evaluate bounded-displacement mental-map preservation and local shape guards."""
+    ref_nodes = ref_data.get("nodes", ())
+    cur_nodes = cur_data.get("nodes", ())
+    if len(ref_nodes) != len(cur_nodes):
+        raise ValueError(f"Node count mismatch: ref={len(ref_nodes)} vs cur={len(cur_nodes)}.")
+
+    ref_ids = [n["id"] for n in ref_nodes]
+    cur_map = {n["id"]: (float(n["x"]), float(n["y"])) for n in cur_nodes}
+    if len(cur_map) != len(ref_ids) or any(nid not in cur_map for nid in ref_ids):
+        raise ValueError("Node ID sets do not match between reference and candidate layouts.")
+
+    ref_edges = ref_data.get("hyperedges", ())
+    cur_edges = cur_data.get("hyperedges", ())
+    if len(ref_edges) != len(cur_edges):
+        raise ValueError(f"Hyperedge count mismatch: ref={len(ref_edges)} vs cur={len(cur_edges)}.")
+    incidence_preserved = True
+    boundary_order_preserved = True
+    for re, ce in zip(ref_edges, cur_edges, strict=True):
+        if re.get("id") != ce.get("id"):
+            incidence_preserved = False
+            boundary_order_preserved = False
+            break
+        if list(re.get("nodes", ())) != list(ce.get("nodes", ())):
+            boundary_order_preserved = False
+            if set(re.get("nodes", ())) != set(ce.get("nodes", ())):
+                incidence_preserved = False
+
+    n_nodes = len(ref_ids)
+    if n_nodes == 0:
+        return {
+            "s_ref": 1.0,
+            "max_disp_norm": 0.0,
+            "rms_disp_norm": 0.0,
+            "mean_disp_norm": 0.0,
+            "p95_disp_norm": 0.0,
+            "moved_node_count": 0,
+            "moved_node_ratio": 0.0,
+            "knn_k": 0,
+            "knn_preservation": 1.0,
+            "incidence_preserved": incidence_preserved,
+            "boundary_order_preserved": boundary_order_preserved,
+            "valid_ref_face_count": 0,
+            "initial_invalid_or_degenerate_face_count": 0,
+            "frozen_invalid_face_moved_count": 0,
+            "self_intersection_count": 0,
+            "orientation_flip_count": 0,
+            "area_ratio_min": 1.0,
+            "area_ratio_max": 1.0,
+            "area_bound_violation_count": 0,
+            "regularity_ratio_before_mean": 1.0,
+            "regularity_ratio_after_mean": 1.0,
+            "regularity_ind_violation_count": 0,
+            "regularity_mean_ok": True,
+            "hull_deficit_max_increase": 0.0,
+            "hull_deficit_violation_count": 0,
+            "min_node_distance_violations": 0,
+            "min_node_distance_ok": True,
+            "tau_limit": tau_limit,
+            "tau_satisfied": True,
+            "all_guards_passed": bool(incidence_preserved and boundary_order_preserved),
+        }
+
+    ref_xy = np.asarray([(float(n["x"]), float(n["y"])) for n in ref_nodes], dtype=np.float64)
+    cur_xy = np.asarray([cur_map[nid] for nid in ref_ids], dtype=np.float64)
+    if not np.all(np.isfinite(cur_xy)):
+        raise ValueError("Candidate layout contains non-finite XY coordinates.")
+
+    s_ref = float(max(np.ptp(ref_xy, axis=0))) if n_nodes >= 2 else 1.0
+    if s_ref <= 0.0:
+        s_ref = 1.0
+
+    disp = np.linalg.norm(cur_xy - ref_xy, axis=1)
+    disp_norm = disp / s_ref
+    moved_mask = disp_norm > 1e-9
+    moved_count = int(np.count_nonzero(moved_mask))
+    max_disp = float(disp_norm.max())
+    rms_disp = float(math.sqrt(float(np.mean(disp_norm * disp_norm))))
+    mean_disp = float(disp_norm.mean())
+    p95_disp = float(np.percentile(disp_norm, 95))
+
+    # k-NN neighborhood preservation.
+    eff_k = min(int(k_nn), n_nodes - 1)
+    if eff_k >= 1:
+        ref_tree = cKDTree(ref_xy)
+        cur_tree = cKDTree(cur_xy)
+        _, ref_nbrs = ref_tree.query(ref_xy, k=eff_k + 1)
+        _, cur_nbrs = cur_tree.query(cur_xy, k=eff_k + 1)
+        if ref_nbrs.ndim == 1:
+            ref_nbrs = ref_nbrs[:, None]
+            cur_nbrs = cur_nbrs[:, None]
+        overlaps_k = 0.0
+        for i in range(n_nodes):
+            # Preserve cKDTree distance order before truncating to eff_k neighbors.
+            r_set = set([int(j) for j in ref_nbrs[i] if int(j) != i][:eff_k])
+            c_set = set([int(j) for j in cur_nbrs[i] if int(j) != i][:eff_k])
+            overlaps_k += len(r_set & c_set) / float(eff_k)
+        knn_pres = float(overlaps_k / n_nodes)
+    else:
+        knn_pres = 1.0
+
+    # Minimum node distance guard on moved nodes.
+    min_dist_violations = 0
+    if n_nodes >= 2 and moved_count > 0:
+        ref_dmin = cKDTree(ref_xy).query(ref_xy, k=2)[0][:, 1]
+        cur_dmin = cKDTree(cur_xy).query(cur_xy, k=2)[0][:, 1]
+        abs_floor = float(min_dist_abs_ratio) * s_ref
+        for idx in np.flatnonzero(moved_mask).tolist():
+            floor_v = max(abs_floor, float(min_dist_rel_floor) * float(ref_dmin[idx]))
+            # If initial duplicate vertex existed (ref_dmin[idx] == 0), only require non-worsening.
+            if ref_dmin[idx] < abs_floor:
+                floor_v = float(min_dist_rel_floor) * float(ref_dmin[idx])
+            if cur_dmin[idx] + 1e-12 < floor_v:
+                min_dist_violations += 1
+
+    # Face-level local simplicity, orientation, area ratio, regularity, and hull deficit guards.
+    node_idx_map = {nid: i for i, nid in enumerate(ref_ids)}
+    min_valid_area = 1e-12 * (s_ref * s_ref)
+    area_lo, area_hi = float(area_bounds[0]), float(area_bounds[1])
+
+    valid_ref_faces = 0
+    init_invalid_faces = 0
+    frozen_invalid_nodes: set[int] = set()
+    self_inter_count = 0
+    orient_flip_count = 0
+    area_viol_count = 0
+    reg_ind_viol_count = 0
+    hull_viol_count = 0
+    area_ratios: list[float] = []
+    reg_before_list: list[float] = []
+    reg_after_list: list[float] = []
+    hull_inc_max = 0.0
+
+    for edge in ref_edges:
+        edge_nodes = edge.get("nodes", ())
+        if len(set(edge_nodes)) < 3:
+            continue
+        ring_ids = [nid for nid, _ in groupby(edge_nodes)]
+        if ring_ids and ring_ids[-1] == ring_ids[0]:
+            ring_ids.pop()
+        if len(ring_ids) < 3 or len(set(ring_ids)) < 3:
+            continue
+        idx_arr = [node_idx_map[nid] for nid in ring_ids]
+        r_pts = ref_xy[idx_arr]
+        c_pts = cur_xy[idx_arr]
+        r_ok, r_sarea, r_area, r_reg, r_hull = _polygon_shape_descriptors(r_pts)
+        if not r_ok or r_area <= min_valid_area:
+            init_invalid_faces += 1
+            frozen_invalid_nodes.update(idx_arr)
+            continue
+        valid_ref_faces += 1
+        reg_before_list.append(r_reg)
+        c_ok, c_sarea, c_area, c_reg, c_hull = _polygon_shape_descriptors(c_pts)
+        if not c_ok or c_area <= min_valid_area:
+            self_inter_count += 1
+            reg_after_list.append(r_reg * 2.0)
+            continue
+        if (r_sarea > 0.0 and c_sarea <= 0.0) or (r_sarea < 0.0 and c_sarea >= 0.0):
+            orient_flip_count += 1
+        a_ratio = c_area / r_area
+        area_ratios.append(a_ratio)
+        if a_ratio < area_lo - 1e-9 or a_ratio > area_hi + 1e-9:
+            area_viol_count += 1
+        reg_after_list.append(c_reg)
+        if c_reg > r_reg * (1.0 + float(max_ind_reg_increase)) + 1e-9:
+            reg_ind_viol_count += 1
+        h_inc = c_hull - r_hull
+        if h_inc > hull_inc_max:
+            hull_inc_max = h_inc
+        if h_inc > float(max_hull_deficit_increase) + 1e-9:
+            hull_viol_count += 1
+
+    frozen_invalid_moved = sum(1 for v in frozen_invalid_nodes if disp_norm[v] > 1e-9)
+    reg_before_mean = float(np.mean(reg_before_list)) if reg_before_list else 1.0
+    reg_after_mean = float(np.mean(reg_after_list)) if reg_after_list else 1.0
+    reg_mean_ok = reg_after_mean <= reg_before_mean * (1.0 + float(max_mean_reg_increase)) + 1e-9
+    tau_ok = True if tau_limit is None else (max_disp <= float(tau_limit) + 1e-9)
+
+    all_passed = bool(
+        incidence_preserved
+        and boundary_order_preserved
+        and tau_ok
+        and frozen_invalid_moved == 0
+        and self_inter_count == 0
+        and orient_flip_count == 0
+        and area_viol_count == 0
+        and reg_ind_viol_count == 0
+        and reg_mean_ok
+        and hull_viol_count == 0
+        and min_dist_violations == 0
+    )
+    return {
+        "s_ref": float(s_ref),
+        "max_disp_norm": max_disp,
+        "rms_disp_norm": rms_disp,
+        "mean_disp_norm": mean_disp,
+        "p95_disp_norm": p95_disp,
+        "moved_node_count": moved_count,
+        "moved_node_ratio": float(moved_count / n_nodes),
+        "knn_k": int(eff_k),
+        "knn_preservation": knn_pres,
+        "incidence_preserved": incidence_preserved,
+        "boundary_order_preserved": boundary_order_preserved,
+        "valid_ref_face_count": int(valid_ref_faces),
+        "initial_invalid_or_degenerate_face_count": int(init_invalid_faces),
+        "frozen_invalid_face_moved_count": int(frozen_invalid_moved),
+        "self_intersection_count": int(self_inter_count),
+        "orientation_flip_count": int(orient_flip_count),
+        "area_ratio_min": float(min(area_ratios)) if area_ratios else 1.0,
+        "area_ratio_max": float(max(area_ratios)) if area_ratios else 1.0,
+        "area_bound_violation_count": int(area_viol_count),
+        "regularity_ratio_before_mean": reg_before_mean,
+        "regularity_ratio_after_mean": reg_after_mean,
+        "regularity_ind_violation_count": int(reg_ind_viol_count),
+        "regularity_mean_ok": bool(reg_mean_ok),
+        "hull_deficit_max_increase": float(hull_inc_max),
+        "hull_deficit_violation_count": int(hull_viol_count),
+        "min_node_distance_violations": int(min_dist_violations),
+        "min_node_distance_ok": bool(min_dist_violations == 0),
+        "tau_limit": None if tau_limit is None else float(tau_limit),
+        "tau_satisfied": bool(tau_ok),
+        "all_guards_passed": all_passed,
+    }
 
 
 def water_filling_objective(
@@ -1167,33 +1693,40 @@ def build_z_spacing_payload(
     spacing_result: dict[str, Any],
     *,
     mode: str | None = None,
+    z_step_ratio: float | None = None,
+    k_ref: int | None = None,
 ) -> dict[str, Any]:
     """Build backward-compatible JSON fields ('layer_heights' and 'z_spacing') per plan §4.4."""
     resolved_mode = mode if mode is not None else "adaptive"
+    z_sp: dict[str, Any] = {
+        "mode": resolved_mode,
+        "delta_h": [float(d) for d in spacing_result["delta_h"]],
+        "congestion": [float(c) for c in spacing_result["congestion"]],
+        "pillars": [int(round(t)) for t in spacing_result["pillars"]],
+        "normalized_pillars": [float(t) for t in spacing_result.get("normalized_pillars", ())],
+        "occlusion_density": [float(v) for v in spacing_result.get("occlusion_density", ())],
+        "piercing_density": [float(v) for v in spacing_result.get("piercing_density", ())],
+        "layer_density": [float(v) for v in spacing_result.get("layer_density", ())],
+        "total_height": float(spacing_result["total_height"]),
+        "delta_min": float(spacing_result["delta_min"]),
+        "delta_max": float(spacing_result["delta_max"]),
+        "beta_pil": float(spacing_result["beta_pil"]),
+        "beta_reg": float(spacing_result["beta_reg"]),
+        "nu": float(spacing_result["nu"]),
+        "objective": float(spacing_result["objective"]),
+        "kkt_residual": dict(spacing_result["kkt_residual"]),
+        "b_uniform": float(spacing_result.get("b_uniform", 0.0)),
+        "b_phys": float(spacing_result.get("b_phys", 0.0)),
+        "trivial": bool(spacing_result.get("trivial", False)),
+        "solve_seconds": float(spacing_result.get("solve_seconds", 0.0)),
+    }
+    if z_step_ratio is not None:
+        z_sp["z_step_ratio"] = float(z_step_ratio)
+    if k_ref is not None:
+        z_sp["k_ref"] = int(k_ref)
     return {
         "layer_heights": [float(h) for h in spacing_result["layer_heights"]],
-        "z_spacing": {
-            "mode": resolved_mode,
-            "delta_h": [float(d) for d in spacing_result["delta_h"]],
-            "congestion": [float(c) for c in spacing_result["congestion"]],
-            "pillars": [int(round(t)) for t in spacing_result["pillars"]],
-            "normalized_pillars": [float(t) for t in spacing_result.get("normalized_pillars", ())],
-            "occlusion_density": [float(v) for v in spacing_result.get("occlusion_density", ())],
-            "piercing_density": [float(v) for v in spacing_result.get("piercing_density", ())],
-            "layer_density": [float(v) for v in spacing_result.get("layer_density", ())],
-            "total_height": float(spacing_result["total_height"]),
-            "delta_min": float(spacing_result["delta_min"]),
-            "delta_max": float(spacing_result["delta_max"]),
-            "beta_pil": float(spacing_result["beta_pil"]),
-            "beta_reg": float(spacing_result["beta_reg"]),
-            "nu": float(spacing_result["nu"]),
-            "objective": float(spacing_result["objective"]),
-            "kkt_residual": dict(spacing_result["kkt_residual"]),
-            "b_uniform": float(spacing_result.get("b_uniform", 0.0)),
-            "b_phys": float(spacing_result.get("b_phys", 0.0)),
-            "trivial": bool(spacing_result.get("trivial", False)),
-            "solve_seconds": float(spacing_result.get("solve_seconds", 0.0)),
-        },
+        "z_spacing": z_sp,
     }
 
 
@@ -1202,10 +1735,16 @@ def attach_z_spacing_to_layout(
     spacing_result: dict[str, Any],
     *,
     mode: str | None = None,
+    z_step_ratio: float | None = None,
+    k_ref: int | None = None,
 ) -> dict[str, Any]:
     """Return a shallow copy of layout JSON augmented with 'layer_heights' and 'z_spacing'."""
     out = dict(layout)
-    out.update(build_z_spacing_payload(spacing_result, mode=mode))
+    out.update(
+        build_z_spacing_payload(
+            spacing_result, mode=mode, z_step_ratio=z_step_ratio, k_ref=k_ref,
+        )
+    )
     return out
 
 

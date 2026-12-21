@@ -1,5 +1,7 @@
 # 実験報告：visnotes_scale_1k_bench_01 — $|E| \ge 1{,}000$ 大規模公開ハイパーグラフ 7 件の定量評価・2×2 アブレーション・独立監査
 
+- **esa 投稿 URL**: https://vdslab.esa.io/posts/9567（全体ビジュアル比較画像 4 枚アップロード・添付完了、警告ゼロ）
+
 ## 1. 目的と確認済みルール
 
 Phase 3A（`visnotes_canopy_bench_01`、esa #9566）で確定した 2 段最適化定式（Canopy-Free Layering ＋ 総高さ固定 Water-Filling Adaptive Z-Spacing）および 2 つの新ヒューリスティック（Clique-Core & Shell Layering ＋ Visual-Defect-Driven Guided SA）のスケーラビリティと視覚改善効果を検証するため、$|E| \ge 1{,}000$ 規模の公開ハイパーグラフ全 7 件（$|E| = 1{,}008\text{--}3{,}460$、重なり対 $|C| = 311\text{--}30{,}673$、最大 85 層）を対象とした決定版フル計測（実験 ID：`visnotes_scale_1k_bench_01`）を実施した。

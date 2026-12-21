@@ -70,6 +70,7 @@ class CliqueCoreShellConfig:
     enable_core_local_search: bool = True
     refine_free_edges: bool = True
     layer_cap: int | None = None
+    z_step_ratio: float = 0.01
 
     def __post_init__(self) -> None:
         if self.penetration_mode not in PENETRATION_MODES:
@@ -90,6 +91,8 @@ class CliqueCoreShellConfig:
             raise ValueError("core_2opt_window must be an integer >= 2.")
         if self.layer_cap is not None and (type(self.layer_cap) is not int or self.layer_cap < 1):
             raise ValueError("layer_cap must be a positive integer or None.")
+        if not math.isfinite(self.z_step_ratio) or self.z_step_ratio <= 0.0:
+            raise ValueError("z_step_ratio must be finite and strictly positive.")
 
 
 @dataclass(frozen=True)
@@ -215,6 +218,8 @@ def _oblique_area_table_for_azimuth(
     azimuth: float,
     mu: float,
     kappa_prune_eps: float,
+    *,
+    z_step_ratio: float = 0.01,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Compute exact oblique intersection area table I_theta(a, b, dz) in pure Python/Shapely."""
     n_faces = len(faces)
@@ -226,7 +231,7 @@ def _oblique_area_table_for_azimuth(
     yaw = math.radians(azimuth)
     pitch = math.radians(PROJ_ELEVATION)
     sin_p = math.sin(pitch)
-    z_step_norm = math.cos(pitch) / 100.0
+    z_step_norm = math.cos(pitch) * float(z_step_ratio)
     a_coef, b_coef = -math.sin(yaw), math.cos(yaw)
     d_coef, e_coef = -math.cos(yaw) * sin_p, -math.sin(yaw) * sin_p
 
@@ -307,6 +312,7 @@ def build_canopy_table(
     mu: float = 0.5,
     eta: float = 0.0,
     kappa_prune_eps: float = 0.05,
+    z_step_ratio: float = 0.01,
 ) -> CanopyTable:
     """Build 2-axis 180-deg folded asymmetric canopy area table in pure Python/Shapely.
 
@@ -332,11 +338,11 @@ def build_canopy_table(
 
     a45, b45, t45 = _oblique_area_table_for_azimuth(
         faces, face_norm_areas, problem.weights, cap_int,
-        PROJ_AZIMUTHS_2AXIS[0], mu, kappa_prune_eps,
+        PROJ_AZIMUTHS_2AXIS[0], mu, kappa_prune_eps, z_step_ratio=z_step_ratio,
     )
     a135, b135, t135 = _oblique_area_table_for_azimuth(
         faces, face_norm_areas, problem.weights, cap_int,
-        PROJ_AZIMUTHS_2AXIS[1], mu, kappa_prune_eps,
+        PROJ_AZIMUTHS_2AXIS[1], mu, kappa_prune_eps, z_step_ratio=z_step_ratio,
     )
 
     mid = cap_int - 1
@@ -806,6 +812,7 @@ class JVisEvaluator:
                 mu=config.mu,
                 eta=config.eta,
                 kappa_prune_eps=config.kappa_prune_eps,
+                z_step_ratio=config.z_step_ratio,
             )
         self.canopy_build_seconds = time.perf_counter() - t0
         self._component_records = self._build_component_records()
@@ -838,6 +845,7 @@ class JVisEvaluator:
             mu=self.config.mu,
             eta=self.config.eta,
             kappa_prune_eps=self.config.kappa_prune_eps,
+            z_step_ratio=self.config.z_step_ratio,
         )
         self.canopy_build_seconds += time.perf_counter() - t0
         for rec in self._component_records:
