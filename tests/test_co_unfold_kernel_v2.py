@@ -235,7 +235,7 @@ class CoUnfoldKernelV2Tests(unittest.TestCase):
         v1_kw = {k: full_kw[k] for k in v1_keys}
 
         with CoUnfoldKernel(offsets, flat, ref_xy, s_ref=1.0) as kernel:
-            self.assertEqual(kernel.abi_version, 2)
+            self.assertGreaterEqual(kernel.abi_version, 2)
             e1, g1, t1 = kernel.evaluate(xy, **v1_kw)
             e2, g2, t2 = kernel.evaluate_v2(xy, use_target_scale_norm=False, **v1_kw)
             self.assertAlmostEqual(e1, e2, places=13)

@@ -36,6 +36,7 @@ struct CoUnfoldContext {
     int n_faces = 0;
     int n_axes_2d = 32;
     int n_axes_proj = 8;
+    int n_axes_pierce = 16;
     bool has_y_axis_2d = true;
     int total_inc = 0;
     int max_face_deg = 0;
@@ -69,6 +70,7 @@ struct CoUnfoldContext {
     // Precomputed unit direction axes on [0, pi) (each axis covers +u and -u -> 2 * n_axes directions)
     std::vector<Vec2> axes_2d;
     std::vector<Vec2> axes_proj;
+    std::vector<int> pierce_axis_idx; // indices into axes_2d (16 evenly-spaced axes -> 32 dirs)
 
     // Reusable evaluation scratch buffers (zero heap allocations in hot path)
     std::vector<double> eval_t_area;
@@ -96,6 +98,12 @@ struct CoUnfoldContext {
     std::vector<double> low_w_proj, high_w_proj;
     std::vector<double> ux_eff, uy_eff, z_shift_k;
 
+    // ABI v3 Term (14) 3D piercing face-support cache buffers (zero heap allocation in hot path)
+    std::vector<std::uint8_t> active_mark_pierce;
+    std::vector<int> active_faces_pierce;
+    std::vector<double> low_pierce, high_pierce, low_grad_pierce, high_grad_pierce;
+    std::vector<double> low_w_pierce, high_w_pierce;
+
     std::vector<double> tmp_fx, tmp_fy, tmp_proj;
     std::vector<double> tmp_gaps, tmp_gap_w;
 
@@ -109,6 +117,7 @@ struct CoUnfoldContext {
           n_faces(n_faces_),
           n_axes_2d(std::max(2, (dirs_2d_ + 1) / 2)),
           n_axes_proj(std::max(2, (dirs_proj_ + 1) / 2)),
+          n_axes_pierce(std::min(16, std::max(2, (dirs_2d_ + 1) / 2))),
           has_y_axis_2d((n_axes_2d % 2) == 0),
           total_inc(offsets_[n_faces_]),
           s_ref(s_ref_),
@@ -146,7 +155,8 @@ struct CoUnfoldContext {
           f_ymin(n_faces_, 0.0),
           f_ymax(n_faces_, 0.0),
           active_mark_2d(n_faces_, 0),
-          active_mark_can(n_faces_, 0) {
+          active_mark_can(n_faces_, 0),
+          active_mark_pierce(n_faces_, 0) {
         if (frozen_) {
             for (int v = 0; v < n_nodes; ++v) {
                 frozen_mask[v] = frozen_[v] ? 1 : 0;
@@ -171,6 +181,12 @@ struct CoUnfoldContext {
         axes_proj[0] = {1.0, 0.0};
         if ((n_axes_proj % 2) == 0) {
             axes_proj[n_axes_proj / 2] = {0.0, 1.0};
+        }
+
+        // Reuse 16 evenly-spaced axes from axes_2d for Term (14) 32-direction 3D piercing.
+        pierce_axis_idx.resize(n_axes_pierce);
+        for (int m = 0; m < n_axes_pierce; ++m) {
+            pierce_axis_idx[m] = (m * n_axes_2d) / n_axes_pierce;
         }
 
         for (int f = 0; f < n_faces; ++f) {
@@ -249,10 +265,24 @@ struct CoUnfoldContext {
         uy_eff.assign(n_axes_proj, 0.0);
         z_shift_k.assign(n_axes_proj, 0.0);
 
+        const std::size_t f_prc = static_cast<std::size_t>(n_faces) * static_cast<std::size_t>(n_axes_pierce);
+        const std::size_t w_prc = static_cast<std::size_t>(total_inc) * static_cast<std::size_t>(n_axes_pierce);
+        low_pierce.assign(f_prc, 0.0);
+        high_pierce.assign(f_prc, 0.0);
+        low_grad_pierce.assign(f_prc, 0.0);
+        high_grad_pierce.assign(f_prc, 0.0);
+        low_w_pierce.assign(w_prc, 0.0);
+        high_w_pierce.assign(w_prc, 0.0);
+
+        aabb_faces_2d.reserve(n_faces);
+        active_faces_2d.reserve(n_faces);
+        active_faces_can.reserve(n_faces);
+        active_faces_pierce.reserve(n_faces);
+
         tmp_fx.assign(max_face_deg, 0.0);
         tmp_fy.assign(max_face_deg, 0.0);
         tmp_proj.assign(max_face_deg, 0.0);
-        const int max_dirs = 2 * std::max(n_axes_2d, n_axes_proj);
+        const int max_dirs = 2 * std::max(n_axes_2d, std::max(n_axes_proj, n_axes_pierce));
         tmp_gaps.assign(max_dirs, 0.0);
         tmp_gap_w.assign(max_dirs, 0.0);
     }
@@ -338,7 +368,7 @@ struct CoUnfoldContext {
         double* out_grad,
         double* out_terms
     ) {
-        return evaluate_core(in, nullptr, out_energy, out_grad, out_terms);
+        return evaluate_core(in, nullptr, nullptr, out_energy, out_grad, out_terms);
     }
 
     int evaluate_v2(
@@ -347,12 +377,22 @@ struct CoUnfoldContext {
         double* out_grad,
         double* out_terms
     ) {
-        return evaluate_core(in_v2.base, &in_v2, out_energy, out_grad, out_terms);
+        return evaluate_core(in_v2.base, &in_v2, nullptr, out_energy, out_grad, out_terms);
+    }
+
+    int evaluate_v3(
+        const CoUnfoldEvalInputV3& in_v3,
+        double* out_energy,
+        double* out_grad,
+        double* out_terms
+    ) {
+        return evaluate_core(in_v3.v2.base, &in_v3.v2, &in_v3, out_energy, out_grad, out_terms);
     }
 
     int evaluate_core(
         const CoUnfoldEvalInput& in,
         const CoUnfoldEvalInputV2* v2,
+        const CoUnfoldEvalInputV3* v3,
         double* out_energy,
         double* out_grad,
         double* out_terms
@@ -394,12 +434,42 @@ struct CoUnfoldContext {
                 return 1;
             }
         }
+        if (v3) {
+            if (v3->seg_count < 0 || v3->smooth_count < 0 ||
+                v3->coh_count < 0 || v3->pierce_count < 0) {
+                return 1;
+            }
+            const bool need_seg_input = (
+                v3->seg_count > 0 && (
+                    v3->w_vert_default > 0.0 || v3->seg_w_vert != nullptr ||
+                    v3->w_tilt_soft > 0.0 || v3->w_tilt_hard > 0.0
+                )
+            );
+            if (need_seg_input && (!v3->seg_a || !v3->seg_b || !v3->seg_dz)) {
+                return 1;
+            }
+            if (v3->smooth_count > 0 && v3->w_smooth > 0.0 &&
+                (!v3->smooth_a || !v3->smooth_b || !v3->smooth_c || !v3->smooth_lam)) {
+                return 1;
+            }
+            if (v3->coh_count > 0 && v3->w_cohere > 0.0 &&
+                (!v3->coh_a1 || !v3->coh_b1 || !v3->coh_dz1 ||
+                 !v3->coh_a2 || !v3->coh_b2 || !v3->coh_dz2)) {
+                return 1;
+            }
+            if (v3->pierce_count > 0 && v3->w_pierce > 0.0 &&
+                (!v3->pierce_a || !v3->pierce_b || !v3->pierce_t || !v3->pierce_face)) {
+                return 1;
+            }
+        }
 
         if (out_grad) {
             std::fill(out_grad, out_grad + 2 * n_nodes, 0.0);
         }
-        std::array<double, 11> terms = {
-            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        std::array<double, 15> terms = {
+            0.0, 0.0, 0.0, 0.0, 0.0,
+            0.0, 0.0, 0.0, 0.0, 0.0,
+            0.0, 0.0, 0.0, 0.0, 0.0
         };
         const double* xy = in.xy;
         const bool need_grad = (out_grad != nullptr);
@@ -1518,6 +1588,360 @@ struct CoUnfoldContext {
             }
         }
 
+        // ------------------------------------------------------------------
+        // ABI v3 Extended Terms (11, 12, 13, 14): Selective Oblique Pillars
+        // ------------------------------------------------------------------
+        if (v3) {
+            // Term (11): Charbonnier verticality sparsity + soft/hard tilt angle barrier
+            if (v3->seg_count > 0 && (
+                    v3->w_vert_default > 0.0 || v3->seg_w_vert != nullptr ||
+                    v3->w_tilt_soft > 0.0 || v3->w_tilt_hard > 0.0)) {
+                double e_tilt = 0.0;
+                const double r_base_tilt = (v2->r_base > 0.0) ? v2->r_base : s_ref;
+                const double inv_r_base_tilt = 1.0 / r_base_tilt;
+                const double eps_sp = (v3->eps_sparsity > 0.0)
+                    ? v3->eps_sparsity
+                    : (0.02 * r_base_tilt);
+                const double eps_sp_sq = eps_sp * eps_sp;
+                const double t_soft = v3->tan_alpha_soft;
+                const double t_cap = v3->tan_alpha_cap;
+                const bool has_tilt = (t_cap > 0.0) &&
+                    (v3->w_tilt_soft > 0.0 || v3->w_tilt_hard > 0.0);
+                const double inv_tcap = has_tilt ? (1.0 / t_cap) : 0.0;
+                const double inv_tcap_sq = inv_tcap * inv_tcap;
+
+                for (int s = 0; s < v3->seg_count; ++s) {
+                    const int a = v3->seg_a[s];
+                    const int b = v3->seg_b[s];
+                    if (a < 0 || a >= n_nodes || b < 0 || b >= n_nodes) return 1;
+                    const double dz = v3->seg_dz[s];
+                    if (!(dz > 0.0) || !std::isfinite(dz)) return 1;
+                    if (a == b) continue;
+
+                    const double dx = xy[2 * b] - xy[2 * a];
+                    const double dy = xy[2 * b + 1] - xy[2 * a + 1];
+                    const double d2 = dx * dx + dy * dy;
+                    double g_coef = 0.0;
+
+                    const double wv = v3->seg_w_vert ? v3->seg_w_vert[s] : v3->w_vert_default;
+                    if (wv > 0.0) {
+                        const double sp = std::sqrt(d2 + eps_sp_sq);
+                        const double wv_scaled = wv * inv_r_base_tilt;
+                        e_tilt += wv_scaled * (sp - eps_sp);
+                        if (need_grad) {
+                            g_coef += wv_scaled / sp;
+                        }
+                    }
+
+                    if (has_tilt) {
+                        const double rs = std::sqrt(d2 + kRegEpsSq);
+                        const double inv_dz = 1.0 / dz;
+                        const double ts = rs * inv_dz;
+                        if (v3->w_tilt_soft > 0.0 && ts > t_soft) {
+                            const double diff_s = ts - t_soft;
+                            const double u = diff_s * inv_tcap;
+                            e_tilt += v3->w_tilt_soft * u * u;
+                            if (need_grad) {
+                                g_coef += (2.0 * v3->w_tilt_soft * diff_s * inv_tcap_sq * inv_dz) / rs;
+                            }
+                        }
+                        if (v3->w_tilt_hard > 0.0 && ts > t_cap) {
+                            const double diff_h = ts - t_cap;
+                            const double u = diff_h * inv_tcap;
+                            e_tilt += v3->w_tilt_hard * u * u;
+                            if (need_grad) {
+                                g_coef += (2.0 * v3->w_tilt_hard * diff_h * inv_tcap_sq * inv_dz) / rs;
+                            }
+                        }
+                    }
+
+                    if (need_grad && g_coef != 0.0) {
+                        const double gx = g_coef * dx;
+                        const double gy = g_coef * dy;
+                        out_grad[2 * b] += gx;
+                        out_grad[2 * b + 1] += gy;
+                        out_grad[2 * a] -= gx;
+                        out_grad[2 * a + 1] -= gy;
+                    }
+                }
+                terms[11] = e_tilt;
+            }
+
+            // Term (12): Unequal-Z harmonic-scaled 3-point pillar smoothness
+            if (v3->smooth_count > 0 && v3->w_smooth > 0.0) {
+                double e_smooth = 0.0;
+                const double ws = v3->w_smooth;
+                for (int m = 0; m < v3->smooth_count; ++m) {
+                    const int a = v3->smooth_a[m];
+                    const int b = v3->smooth_b[m];
+                    const int c = v3->smooth_c[m];
+                    if (a < 0 || a >= n_nodes || b < 0 || b >= n_nodes || c < 0 || c >= n_nodes) {
+                        return 1;
+                    }
+                    const double coeff = ws * (v3->smooth_coeff ? v3->smooth_coeff[m] : 1.0);
+                    if (coeff <= 0.0) continue;
+                    const double lam = v3->smooth_lam[m];
+                    const double oml = 1.0 - lam;
+                    const double ex = xy[2 * b] - oml * xy[2 * a] - lam * xy[2 * c];
+                    const double ey = xy[2 * b + 1] - oml * xy[2 * a + 1] - lam * xy[2 * c + 1];
+                    e_smooth += coeff * (ex * ex + ey * ey);
+                    if (need_grad) {
+                        const double gx = 2.0 * coeff * ex;
+                        const double gy = 2.0 * coeff * ey;
+                        out_grad[2 * b] += gx;
+                        out_grad[2 * b + 1] += gy;
+                        out_grad[2 * a] -= oml * gx;
+                        out_grad[2 * a + 1] -= oml * gy;
+                        out_grad[2 * c] -= lam * gx;
+                        out_grad[2 * c + 1] -= lam * gy;
+                    }
+                }
+                terms[12] = e_smooth;
+            }
+
+            // Term (13): Degree-normalized cluster parallel oblique pillar coherence
+            if (v3->coh_count > 0 && v3->w_cohere > 0.0) {
+                double e_coh = 0.0;
+                const double wc = v3->w_cohere;
+                for (int m = 0; m < v3->coh_count; ++m) {
+                    const int a1 = v3->coh_a1[m];
+                    const int b1 = v3->coh_b1[m];
+                    const int a2 = v3->coh_a2[m];
+                    const int b2 = v3->coh_b2[m];
+                    if (a1 < 0 || a1 >= n_nodes || b1 < 0 || b1 >= n_nodes ||
+                        a2 < 0 || a2 >= n_nodes || b2 < 0 || b2 >= n_nodes) {
+                        return 1;
+                    }
+                    const double dz1 = v3->coh_dz1[m];
+                    const double dz2 = v3->coh_dz2[m];
+                    if (!(dz1 > 0.0) || !(dz2 > 0.0) || !std::isfinite(dz1) || !std::isfinite(dz2)) {
+                        return 1;
+                    }
+                    const double c12 = wc * (v3->coh_coeff ? v3->coh_coeff[m] : 1.0);
+                    if (c12 <= 0.0) continue;
+                    const double inv_dz1 = 1.0 / dz1;
+                    const double inv_dz2 = 1.0 / dz2;
+                    const double rx = (xy[2 * b1] - xy[2 * a1]) * inv_dz1
+                                    - (xy[2 * b2] - xy[2 * a2]) * inv_dz2;
+                    const double ry = (xy[2 * b1 + 1] - xy[2 * a1 + 1]) * inv_dz1
+                                    - (xy[2 * b2 + 1] - xy[2 * a2 + 1]) * inv_dz2;
+                    e_coh += c12 * (rx * rx + ry * ry);
+                    if (need_grad) {
+                        const double g1 = 2.0 * c12 * inv_dz1;
+                        const double g2 = 2.0 * c12 * inv_dz2;
+                        const double g1x = g1 * rx, g1y = g1 * ry;
+                        const double g2x = g2 * rx, g2y = g2 * ry;
+                        out_grad[2 * b1] += g1x;
+                        out_grad[2 * b1 + 1] += g1y;
+                        out_grad[2 * a1] -= g1x;
+                        out_grad[2 * a1 + 1] -= g1y;
+                        out_grad[2 * b2] -= g2x;
+                        out_grad[2 * b2 + 1] -= g2y;
+                        out_grad[2 * a2] += g2x;
+                        out_grad[2 * a2 + 1] += g2y;
+                    }
+                }
+                terms[13] = e_coh;
+            }
+
+            // Term (14): Strict (t in (0,1)) & Boundary (t in {0,1}) 3D piercing avoidance
+            //            Reuses 16 evenly-spaced axes (+/- 32 dirs) from axes_2d with per-face cache.
+            if (v3->pierce_count > 0 && v3->w_pierce > 0.0) {
+                active_faces_pierce.clear();
+                for (int m = 0; m < v3->pierce_count; ++m) {
+                    const int a = v3->pierce_a[m];
+                    const int b = v3->pierce_b[m];
+                    const int f = v3->pierce_face[m];
+                    const double t_val = v3->pierce_t[m];
+                    if (a < 0 || a >= n_nodes || b < 0 || b >= n_nodes ||
+                        f < 0 || f >= n_faces || !std::isfinite(t_val)) {
+                        for (int af : active_faces_pierce) active_mark_pierce[af] = 0;
+                        return 1;
+                    }
+                    const int k = face_offsets[f + 1] - face_offsets[f];
+                    if (k < 3) continue;
+                    if (!active_mark_pierce[f]) {
+                        active_mark_pierce[f] = 1;
+                        active_faces_pierce.push_back(f);
+                    }
+                }
+
+                if (!active_faces_pierce.empty()) {
+                    const int Kprc = n_axes_pierce;
+                    const int n_dir_prc = 2 * Kprc;
+
+                    // Precompute support intervals & vertex softmax weights once per active face.
+                    for (int f : active_faces_pierce) {
+                        const int start = face_offsets[f];
+                        const int k = face_offsets[f + 1] - start;
+                        const double tau = tau_arr[f];
+                        const double inv_tau = 1.0 / tau;
+                        for (int i = 0; i < k; ++i) {
+                            const int vid = face_nodes[start + i];
+                            tmp_fx[i] = xy[2 * vid];
+                            tmp_fy[i] = xy[2 * vid + 1];
+                        }
+                        const std::size_t f_base = static_cast<std::size_t>(f) * static_cast<std::size_t>(Kprc);
+                        const std::size_t w_base = static_cast<std::size_t>(start) * static_cast<std::size_t>(Kprc);
+                        if (need_grad) {
+                            std::fill_n(low_grad_pierce.data() + f_base, Kprc, 0.0);
+                            std::fill_n(high_grad_pierce.data() + f_base, Kprc, 0.0);
+                        }
+
+                        for (int axis = 0; axis < Kprc; ++axis) {
+                            const Vec2& u = axes_2d[pierce_axis_idx[axis]];
+                            const double ax = u.x;
+                            const double ay = u.y;
+                            double pmin = tmp_fx[0] * ax + tmp_fy[0] * ay;
+                            double pmax = pmin;
+                            tmp_proj[0] = pmin;
+                            for (int i = 1; i < k; ++i) {
+                                const double pr = tmp_fx[i] * ax + tmp_fy[i] * ay;
+                                tmp_proj[i] = pr;
+                                if (pr < pmin) pmin = pr;
+                                else if (pr > pmax) pmax = pr;
+                            }
+                            double sl = 0.0, sh = 0.0;
+                            if (need_grad) {
+                                double* lw = low_w_pierce.data() + w_base + static_cast<std::size_t>(axis) * static_cast<std::size_t>(k);
+                                double* hw = high_w_pierce.data() + w_base + static_cast<std::size_t>(axis) * static_cast<std::size_t>(k);
+                                for (int i = 0; i < k; ++i) {
+                                    const double dl = (pmin - tmp_proj[i]) * inv_tau;
+                                    const double dh = (tmp_proj[i] - pmax) * inv_tau;
+                                    const double wl = (dl == 0.0) ? 1.0 : ((dl > -36.0) ? std::exp(dl) : 0.0);
+                                    const double wh = (dh == 0.0) ? 1.0 : ((dh > -36.0) ? std::exp(dh) : 0.0);
+                                    lw[i] = wl;
+                                    hw[i] = wh;
+                                    sl += wl;
+                                    sh += wh;
+                                }
+                                const double inv_sl = 1.0 / sl;
+                                const double inv_sh = 1.0 / sh;
+                                for (int i = 0; i < k; ++i) {
+                                    lw[i] *= inv_sl;
+                                    hw[i] *= inv_sh;
+                                }
+                            } else {
+                                for (int i = 0; i < k; ++i) {
+                                    const double dl = (pmin - tmp_proj[i]) * inv_tau;
+                                    const double dh = (tmp_proj[i] - pmax) * inv_tau;
+                                    if (dl == 0.0) sl += 1.0;
+                                    else if (dl > -36.0) sl += std::exp(dl);
+                                    if (dh == 0.0) sh += 1.0;
+                                    else if (dh > -36.0) sh += std::exp(dh);
+                                }
+                            }
+                            low_pierce[f_base + axis] = pmin - tau * std::log(sl);
+                            high_pierce[f_base + axis] = pmax + tau * std::log(sh);
+                        }
+                    }
+
+                    double e_pierce = 0.0;
+                    const double wp = v3->w_pierce;
+                    for (int m = 0; m < v3->pierce_count; ++m) {
+                        const int f = v3->pierce_face[m];
+                        if (!active_mark_pierce[f]) continue;
+                        const int a = v3->pierce_a[m];
+                        const int b = v3->pierce_b[m];
+                        const double t_val = v3->pierce_t[m];
+                        const double omt = 1.0 - t_val;
+                        const double xs = omt * xy[2 * a] + t_val * xy[2 * b];
+                        const double ys = omt * xy[2 * a + 1] + t_val * xy[2 * b + 1];
+
+                        const double rf = rad_arr[f];
+                        const double margin = v3->pierce_margin
+                            ? v3->pierce_margin[m]
+                            : (0.08 * rf);
+                        const std::size_t f_base = static_cast<std::size_t>(f) * static_cast<std::size_t>(Kprc);
+
+                        double g_max = -1e100;
+                        for (int axis = 0; axis < Kprc; ++axis) {
+                            const Vec2& u = axes_2d[pierce_axis_idx[axis]];
+                            const double proj_x = u.x * xs + u.y * ys;
+                            const double g1 = proj_x - high_pierce[f_base + axis] - margin;
+                            const double g2 = low_pierce[f_base + axis] - proj_x - margin;
+                            tmp_gaps[2 * axis] = g1;
+                            tmp_gaps[2 * axis + 1] = g2;
+                            if (g1 > g_max) g_max = g1;
+                            if (g2 > g_max) g_max = g2;
+                        }
+                        if (g_max >= 0.0) continue;
+
+                        const double tau_ax = tau_arr[f];
+                        const double inv_tau_ax = 1.0 / tau_ax;
+                        double sum_w = 0.0;
+                        for (int d = 0; d < n_dir_prc; ++d) {
+                            const double diff = (tmp_gaps[d] - g_max) * inv_tau_ax;
+                            const double wd = (diff == 0.0) ? 1.0 : ((diff > -36.0) ? std::exp(diff) : 0.0);
+                            tmp_gap_w[d] = wd;
+                            sum_w += wd;
+                        }
+                        const double g_smooth = g_max + tau_ax * std::log(sum_w);
+                        const double depth = -g_smooth;
+                        if (depth > 0.0) {
+                            const double denom = std::max(rf * rf, 1e-12);
+                            e_pierce += wp * (depth * depth) / denom;
+                            if (need_grad) {
+                                const double c_over_sum = (2.0 * wp * depth / denom) / sum_w;
+                                double gx_s = 0.0;
+                                double gy_s = 0.0;
+                                for (int axis = 0; axis < Kprc; ++axis) {
+                                    const double w1 = tmp_gap_w[2 * axis];
+                                    const double w2 = tmp_gap_w[2 * axis + 1];
+                                    if (w1 == 0.0 && w2 == 0.0) continue;
+                                    const Vec2& u = axes_2d[pierce_axis_idx[axis]];
+                                    if (w1 > 0.0) {
+                                        const double f1 = c_over_sum * w1;
+                                        gx_s -= f1 * u.x;
+                                        gy_s -= f1 * u.y;
+                                        high_grad_pierce[f_base + axis] += f1;
+                                    }
+                                    if (w2 > 0.0) {
+                                        const double f2 = c_over_sum * w2;
+                                        gx_s += f2 * u.x;
+                                        gy_s += f2 * u.y;
+                                        low_grad_pierce[f_base + axis] -= f2;
+                                    }
+                                }
+                                out_grad[2 * a] += omt * gx_s;
+                                out_grad[2 * a + 1] += omt * gy_s;
+                                out_grad[2 * b] += t_val * gx_s;
+                                out_grad[2 * b + 1] += t_val * gy_s;
+                            }
+                        }
+                    }
+                    terms[14] = e_pierce;
+
+                    // Scatter accumulated face support gradients to face vertices once per active face.
+                    if (need_grad) {
+                        for (int f : active_faces_pierce) {
+                            const int start = face_offsets[f];
+                            const int k = face_offsets[f + 1] - start;
+                            const std::size_t f_base = static_cast<std::size_t>(f) * static_cast<std::size_t>(Kprc);
+                            const std::size_t w_base = static_cast<std::size_t>(start) * static_cast<std::size_t>(Kprc);
+                            for (int axis = 0; axis < Kprc; ++axis) {
+                                const double lg = low_grad_pierce[f_base + axis];
+                                const double hg = high_grad_pierce[f_base + axis];
+                                if (lg == 0.0 && hg == 0.0) continue;
+                                const Vec2& u = axes_2d[pierce_axis_idx[axis]];
+                                const double ax = u.x;
+                                const double ay = u.y;
+                                const double* lw = low_w_pierce.data() + w_base + static_cast<std::size_t>(axis) * static_cast<std::size_t>(k);
+                                const double* hw = high_w_pierce.data() + w_base + static_cast<std::size_t>(axis) * static_cast<std::size_t>(k);
+                                for (int i = 0; i < k; ++i) {
+                                    const double coef = lg * lw[i] + hg * hw[i];
+                                    const int vid = face_nodes[start + i];
+                                    out_grad[2 * vid] += coef * ax;
+                                    out_grad[2 * vid + 1] += coef * ay;
+                                }
+                            }
+                        }
+                    }
+                }
+                for (int f : active_faces_pierce) active_mark_pierce[f] = 0;
+            }
+        }
+
         // Enforce strictly zero gradient on all frozen vertices.
         if (out_grad) {
             for (int v = 0; v < n_nodes; ++v) {
@@ -1528,7 +1952,7 @@ struct CoUnfoldContext {
             }
         }
 
-        const int n_terms_out = v2 ? 11 : 8;
+        const int n_terms_out = v3 ? 15 : (v2 ? 11 : 8);
         double total = 0.0;
         for (int i = 0; i < n_terms_out; ++i) {
             total += terms[i];
@@ -1544,7 +1968,7 @@ struct CoUnfoldContext {
 extern "C" {
 
 CO_UNFOLD_EXPORT int co_unfold_abi_version() noexcept {
-    return 2;
+    return 3;
 }
 
 CO_UNFOLD_EXPORT void* co_unfold_create(
@@ -1628,6 +2052,23 @@ CO_UNFOLD_EXPORT int co_unfold_evaluate_v2(
     if (!handle || !input) return 1;
     try {
         return static_cast<CoUnfoldContext*>(handle)->evaluate_v2(
+            *input, out_energy, out_grad, out_terms
+        );
+    } catch (...) {
+        return 2;
+    }
+}
+
+CO_UNFOLD_EXPORT int co_unfold_evaluate_v3(
+    void* handle,
+    const CoUnfoldEvalInputV3* input,
+    double* out_energy,
+    double* out_grad,
+    double* out_terms
+) noexcept {
+    if (!handle || !input) return 1;
+    try {
+        return static_cast<CoUnfoldContext*>(handle)->evaluate_v3(
             *input, out_energy, out_grad, out_terms
         );
     } catch (...) {

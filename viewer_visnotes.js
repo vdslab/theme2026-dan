@@ -62,7 +62,7 @@ const I18N = {
         fillet: "角丸輪郭",
         filletTitle: "ポリゴン角を凸安全フィレット（最大 14%）で滑らかに丸め、元頂点にマーカーを表示",
         pillars: "共有柱",
-        pillarsTitle: "2 層以上に跨る共有頂点を奥行きソート細線スレート柱で常時接続表示",
+        pillarsTitle: "2 層以上に跨る共有頂点を奥行きソート共有柱（垂直スレート／傾斜スチールブルー）で常時接続表示",
         colorModeLabel: "ポリゴン色",
         colorModeGroupAria: "ポリゴン配色モード",
         colorMonoBlue: "単色ブルー",
@@ -135,6 +135,8 @@ const I18N = {
             "配置 " + slot + " · " + count + " 辺 · スパン " + span
             + (physSpan ? " (Z " + physSpan + ")" : "")
             + (rangeText ? " (" + rangeText + ")" : ""),
+        detailObliqueStats: (maxTilt, obqCount, totalSegs, pierceCount) =>
+            "傾き最大 " + maxTilt + "° · 斜め区間 " + obqCount + "/" + totalSegs + " · 3D 貫通 " + pierceCount,
         detailEdgesToggle: (slot, count) => "配置 " + slot + " の所属辺 (" + count + ")",
         memberPosInt: (h) => h + " 層",
         memberPosFloat: (h) => "高さ " + h,
@@ -172,7 +174,7 @@ const I18N = {
         fillet: "Rounded",
         filletTitle: "Apply convex-safe rounded corner fillets (up to 14% inset) while keeping markers on original vertices",
         pillars: "Shared Pillars",
-        pillarsTitle: "Show depth-tested subtle neutral-slate vertical pillars connecting shared vertices across layers",
+        pillarsTitle: "Show depth-tested shared-vertex pillars (neutral-slate vertical, deep steel-blue oblique)",
         colorModeLabel: "Polygon Color",
         colorModeGroupAria: "Polygon color mode",
         colorMonoBlue: "Mono Blue",
@@ -245,6 +247,8 @@ const I18N = {
             "Layout " + slot + " · " + count + " edges · Span " + span
             + (physSpan ? " (Z " + physSpan + ")" : "")
             + (rangeText ? " (" + rangeText + ")" : ""),
+        detailObliqueStats: (maxTilt, obqCount, totalSegs, pierceCount) =>
+            "Max tilt " + maxTilt + "° · Oblique " + obqCount + "/" + totalSegs + " · 3D pierce " + pierceCount,
         detailEdgesToggle: (slot, count) => "Layout " + slot + " edges (" + count + ")",
         memberPosInt: (h) => "Layer " + h,
         memberPosFloat: (h) => "Height " + h,
@@ -274,6 +278,7 @@ const THEMES = {
         pillar: "#be123c",
         pillarSub: "#64748b",
         hubPillar: "#475569",
+        obliquePillar: "#1d4ed8",
         socketOuter: "#ffffff",
         socketCore: "#ffffff",
         nodeFocus: "#334155",
@@ -319,6 +324,7 @@ const THEMES = {
         pillar: "#fde047",
         pillarSub: "#94a3b8",
         hubPillar: "#94a3b8",
+        obliquePillar: "#60a5fa",
         socketOuter: "#0b1120",
         socketCore: "#0b1120",
         nodeFocus: "#f1f5f9",
@@ -359,6 +365,7 @@ const LAYER_STEP = 0.01;
 const ANGLES = { azimuth: Math.PI / 4, elevation: 35 * Math.PI / 180 };
 const EPSILON = 1e-8;
 const FILLET_RATIO = 0.14;
+const OBLIQUE_TILT_THRESHOLD_DEG = 1.0;
 const FOCUS_SLAB_DEPTH = 0.0024;
 const ONE_HOP_PAD = 0.02;
 
@@ -557,6 +564,142 @@ function parseInitialXY(payload, nodesMap, nodeOrder) {
     };
 }
 
+function layerCoordKey(layer) {
+    if (typeof layer === "number" && Number.isFinite(layer)) {
+        const rounded = Math.round(layer);
+        return Math.abs(layer - rounded) <= EPSILON ? String(rounded) : String(layer);
+    }
+    if (typeof layer === "string") {
+        const trimmed = layer.trim();
+        if (!trimmed) return "";
+        const num = Number(trimmed);
+        if (Number.isFinite(num)) {
+            const rounded = Math.round(num);
+            return Math.abs(num - rounded) <= EPSILON ? String(rounded) : String(num);
+        }
+        return trimmed;
+    }
+    return "";
+}
+
+function parseLayerNodeCoords(rawCoords, nodesMap) {
+    const byLayer = new Map();
+    let hasObliqueCoords = false;
+    if (!rawCoords || typeof rawCoords !== "object" || Array.isArray(rawCoords)) {
+        return { layerNodeCoords: byLayer, hasObliqueCoords };
+    }
+    const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+    const lookupNode = (rawId) => {
+        if (nodesMap.has(rawId)) return nodesMap.get(rawId);
+        const asNum = Number(rawId);
+        if (Number.isSafeInteger(asNum) && nodesMap.has(asNum)) return nodesMap.get(asNum);
+        const asStr = String(rawId);
+        return nodesMap.has(asStr) ? nodesMap.get(asStr) : null;
+    };
+    for (const [rawLayerKey, layerEntry] of Object.entries(rawCoords)) {
+        if (!layerEntry || typeof layerEntry !== "object" || Array.isArray(layerEntry)) continue;
+        const lKey = layerCoordKey(rawLayerKey);
+        if (!lKey) continue;
+        let nodeCoords = byLayer.get(lKey);
+        for (const [rawNodeId, rawPos] of Object.entries(layerEntry)) {
+            const node = lookupNode(rawNodeId);
+            if (!node) continue;
+            let px = NaN;
+            let py = NaN;
+            if (Array.isArray(rawPos) && rawPos.length >= 2 && isNum(rawPos[0]) && isNum(rawPos[1])) {
+                px = rawPos[0];
+                py = rawPos[1];
+            } else if (rawPos && typeof rawPos === "object" && isNum(rawPos.x) && isNum(rawPos.y)) {
+                px = rawPos.x;
+                py = rawPos.y;
+            } else {
+                continue;
+            }
+            if (!nodeCoords) {
+                nodeCoords = new Map();
+                byLayer.set(lKey, nodeCoords);
+            }
+            const idKey = String(node.id);
+            nodeCoords.set(idKey, { x: px, y: py });
+            if (Math.hypot(px - node.x, py - node.y) > 1e-9) {
+                hasObliqueCoords = true;
+            }
+        }
+    }
+    return { layerNodeCoords: byLayer, hasObliqueCoords };
+}
+
+function parseObliqueMeta(rawMeta) {
+    if (!rawMeta || typeof rawMeta !== "object" || Array.isArray(rawMeta)) return null;
+    const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+    return {
+        alpha_cap_deg: isNum(rawMeta.alpha_cap_deg) ? rawMeta.alpha_cap_deg : null,
+        vpr_segments: isNum(rawMeta.vpr_segments) ? rawMeta.vpr_segments : null,
+        cluster_count: Number.isInteger(rawMeta.cluster_count) ? rawMeta.cluster_count : null,
+    };
+}
+
+function nodeXYAtLayer(data, node, layer) {
+    if (!node) return { x: 0, y: 0 };
+    if (data?.layerNodeCoords && data.layerNodeCoords.size > 0 && layer !== null && layer !== undefined) {
+        const lKey = layerCoordKey(layer);
+        const layerMap = lKey ? data.layerNodeCoords.get(lKey) : null;
+        if (layerMap) {
+            const pt = layerMap.get(String(node.id));
+            if (pt) return pt;
+        }
+    }
+    return { x: node.x, y: node.y };
+}
+
+function applyUnitZQuaternion(THREE, obj, ux, uy, uz) {
+    const len = Math.hypot(ux, uy, uz);
+    let dx = 0;
+    let dy = 0;
+    let dz = 1;
+    if (Number.isFinite(len) && len > EPSILON) {
+        dx = ux / len;
+        dy = uy / len;
+        dz = uz / len;
+    }
+    let qx = 0;
+    let qy = 0;
+    let qz = 0;
+    let qw = 1;
+    if (dz < -0.999999) {
+        qx = 1;
+        qy = 0;
+        qz = 0;
+        qw = 0;
+    } else if (Math.hypot(dx, dy) > 1e-12) {
+        const halfW = 1 + dz;
+        const norm = Math.hypot(-dy, dx, 0, halfW) || 1;
+        qx = -dy / norm;
+        qy = dx / norm;
+        qz = 0;
+        qw = halfW / norm;
+    }
+    if (obj.quaternion && typeof obj.quaternion.setFromUnitVectors === "function" && typeof THREE?.Vector3 === "function") {
+        obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dx, dy, dz));
+        if (!Number.isFinite(obj.quaternion.x) || !Number.isFinite(obj.quaternion.y)
+            || !Number.isFinite(obj.quaternion.z) || !Number.isFinite(obj.quaternion.w)) {
+            if (typeof obj.quaternion.set === "function") obj.quaternion.set(qx, qy, qz, qw);
+            else Object.assign(obj.quaternion, { x: qx, y: qy, z: qz, w: qw });
+        }
+        return;
+    }
+    if (obj.quaternion && typeof obj.quaternion.set === "function") {
+        obj.quaternion.set(qx, qy, qz, qw);
+    } else if (typeof THREE?.Quaternion === "function") {
+        const q = new THREE.Quaternion(qx, qy, qz, qw);
+        if (typeof q.set === "function") q.set(qx, qy, qz, qw);
+        else Object.assign(q, { x: qx, y: qy, z: qz, w: qw });
+        obj.quaternion = q;
+    } else {
+        obj.quaternion = { x: qx, y: qy, z: qz, w: qw };
+    }
+}
+
 function compareIncidentEdges(a, b) {
     if (b.members.length !== a.members.length) return b.members.length - a.members.length;
     return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
@@ -714,6 +857,8 @@ function dataset(payload, anonymize = false) {
         layerHeights && layerHeights.some((val, idx) => Math.abs(val - idx) > 1e-6),
     );
     const { hasInitialCoords, displacements, hasDisplacements } = parseInitialXY(payload, nodes, nodeOrder);
+    const { layerNodeCoords, hasObliqueCoords } = parseLayerNodeCoords(payload.layer_node_coords, nodes);
+    const obliqueMeta = parseObliqueMeta(payload.oblique_meta);
     return {
         nodes,
         selectable,
@@ -730,6 +875,9 @@ function dataset(payload, anonymize = false) {
         hasInitialCoords,
         displacements,
         hasDisplacements,
+        layerNodeCoords,
+        hasObliqueCoords,
+        obliqueMeta,
     };
 }
 
@@ -794,9 +942,31 @@ function boundsOf(data) {
             bounds.bottom = Math.min(bounds.bottom, disp.origY);
             bounds.top = Math.max(bounds.top, disp.origY);
         }
-        for (const point of largestComponentNodes(item)) {
+        if (item.layerNodeCoords && item.layerNodeCoords.size > 0) {
+            for (const layerMap of item.layerNodeCoords.values()) {
+                for (const pt of layerMap.values()) {
+                    bounds.left = Math.min(bounds.left, pt.x);
+                    bounds.right = Math.max(bounds.right, pt.x);
+                    bounds.bottom = Math.min(bounds.bottom, pt.y);
+                    bounds.top = Math.max(bounds.top, pt.y);
+                }
+            }
+        }
+        const coreNodes = largestComponentNodes(item);
+        const coreIdSet = new Set(coreNodes.map((p) => String(p.id)));
+        for (const point of coreNodes) {
             coreXs.push(point.x);
             coreYs.push(point.y);
+        }
+        if (item.layerNodeCoords && item.layerNodeCoords.size > 0) {
+            for (const layerMap of item.layerNodeCoords.values()) {
+                for (const [idKey, pt] of layerMap.entries()) {
+                    if (coreIdSet.has(idKey)) {
+                        coreXs.push(pt.x);
+                        coreYs.push(pt.y);
+                    }
+                }
+            }
         }
     }
     if (!Number.isFinite(bounds.left)) bounds.left = bounds.right = bounds.bottom = bounds.top = 0;
@@ -1396,7 +1566,7 @@ function makeTextSprite(THREE, text, colorHex, opts = {}) {
 function baseGlyphs(THREE, edge, xy, fillColor, outlineColor = fillColor, useFillet = true) {
     const sourcePoints = edge.renderCoords && edge.members.length > 2
         ? edge.renderCoords.map((pt) => new THREE.Vector3(...xy(pt), 0))
-        : edge.boundary.map((node) => new THREE.Vector3(...xy(node), 0));
+        : edge.boundary.map((node) => new THREE.Vector3(...xy(node, edge.level), 0));
     if (!sourcePoints.length) {
         return { objects: [], outlineOnly: false, ring: [], rawRing: [], kind: "empty" };
     }
@@ -1558,7 +1728,7 @@ function computeOneHopEdges(node, allEdges, xy) {
     for (const edge of direct) {
         for (const member of edge.members) {
             neighborVertices.add(member);
-            const [x, y] = xy(member);
+            const [x, y] = xy(member, edge.level);
             fMinX = Math.min(fMinX, x);
             fMaxX = Math.max(fMaxX, x);
             fMinY = Math.min(fMinY, y);
@@ -1579,7 +1749,7 @@ function computeOneHopEdges(node, allEdges, xy) {
         let eMinY = Infinity;
         let eMaxY = -Infinity;
         for (const member of edge.members) {
-            const [x, y] = xy(member);
+            const [x, y] = xy(member, edge.level);
             eMinX = Math.min(eMinX, x);
             eMaxX = Math.max(eMaxX, x);
             eMinY = Math.min(eMinY, y);
@@ -1658,6 +1828,7 @@ class View {
         this.subPillarSegments = [];
         this.sharedPillarSegments = [];
         this.sharedPillarCount = 0;
+        this.selectedObliqueStats = null;
         this.socketMeshes = [];
         this.subSocketMeshes = [];
         this.pierceRingMeshes = [];
@@ -1751,6 +1922,53 @@ class View {
         return (baseH + (maxH - minH) * (expand - 1)) * step;
     }
 
+    xyAtLayer(node, level = null) {
+        if (!node) return [0, 0];
+        const pt = level === null || level === undefined ? node : nodeXYAtLayer(this.data, node, level);
+        return [(pt.x - this.bounds.midX) / this.bounds.span, (pt.y - this.bounds.midY) / this.bounds.span];
+    }
+
+    xyAtHeight(node, height) {
+        const level = (this.data?.minLevel ?? 0) + height;
+        return this.xyAtLayer(node, level);
+    }
+
+    referenceDeltaZ(hA, hB, stateOverride = null) {
+        const st = stateOverride ?? this.state;
+        const deltaH = this.baseHeight(hB, st) - this.baseHeight(hA, st);
+        const refStep = this.data?.zSpacing?.z_step_ratio
+            ?? (this.data?.maxHeight > 0 ? adaptiveLayerStep(this.data.maxHeight) : (st?.step ?? LAYER_STEP));
+        return Math.max(EPSILON, deltaH * refStep);
+    }
+
+    segmentTiltDeg(node, hA, hB, stateOverride = null) {
+        const [xA, yA] = this.xyAtHeight(node, hA);
+        const [xB, yB] = this.xyAtHeight(node, hB);
+        const dXY = Math.hypot(xB - xA, yB - yA);
+        if (dXY <= 1e-9) return 0;
+        const dZ = this.referenceDeltaZ(hA, hB, stateOverride);
+        return Math.atan2(dXY, dZ) * (180 / Math.PI);
+    }
+
+    computeNodeObliqueStats(node, piercingCount = 0, stateOverride = null) {
+        if (!node) return null;
+        const occ = Array.from(new Set(node.edges.map((e) => e.height))).sort((a, b) => a - b);
+        const segmentCount = Math.max(0, occ.length - 1);
+        let obliqueSegmentCount = 0;
+        let maxTiltDeg = 0;
+        for (let r = 0; r < occ.length - 1; r++) {
+            const tilt = this.segmentTiltDeg(node, occ[r], occ[r + 1], stateOverride);
+            if (tilt > maxTiltDeg) maxTiltDeg = tilt;
+            if (tilt > OBLIQUE_TILT_THRESHOLD_DEG) obliqueSegmentCount++;
+        }
+        return {
+            segmentCount,
+            obliqueSegmentCount,
+            maxTiltDeg,
+            piercingCount,
+        };
+    }
+
     setDataset(data, name, rawPayload = null, anonymize = false) {
         this.data = data;
         this.rawPayload = rawPayload;
@@ -1782,6 +2000,7 @@ class View {
         this.subPillarSegments = [];
         this.sharedPillarSegments = [];
         this.sharedPillarCount = 0;
+        this.selectedObliqueStats = null;
         this.socketMeshes = [];
         this.subSocketMeshes = [];
         this.pierceRingMeshes = [];
@@ -1803,7 +2022,7 @@ class View {
         }
         const polygonFillColor = new this.THREE.Color(theme.polygonFill);
         const polygonOutlineColor = new this.THREE.Color(theme.polygonOutline);
-        this.xy = (node) => [(node.x - bounds.midX) / bounds.span, (node.y - bounds.midY) / bounds.span];
+        this.xy = (node, level = null) => this.xyAtLayer(node, level);
         this.sortedHeights = Array.from(this.data.levels).sort((a, b) => a - b);
         this.ranks = new Map(this.sortedHeights.map((height, index) => [height, index]));
         const { THREE } = this;
@@ -1830,10 +2049,10 @@ class View {
         }
         const pointsByHeight = new Map();
         for (const node of this.data.nodes.values()) {
-            const [x, y] = this.xy(node);
             const occupied = new Set(node.edges.map((edge) => edge.height));
             if (!occupied.size) occupied.add(0);
             for (const height of occupied) {
+                const [x, y] = this.xyAtHeight(node, height);
                 const vertex = { node, x, y, height };
                 this.points.push(vertex);
                 if (!pointsByHeight.has(height)) pointsByHeight.set(height, []);
@@ -2254,20 +2473,21 @@ class View {
             }
         }
 
-        // 5. Drop guide from z=0 to bottom contact of the selected vertex.
+        // 5. Drop guide(s) from z=0 to selected vertex contact(s) (with oblique per-layer vertical guides).
         if (node) {
-            const [nx, ny] = this.xy(node);
             const occupied = Array.from(new Set(node.edges.map((edge) => edge.height))).sort((a, b) => a - b);
-            const bottom = Math.max(occupied[0] ?? 0, state.low);
+            const visOcc = occupied.filter((h) => this.visible(h));
+            const bottom = visOcc.length ? visOcc[0] : Math.max(occupied[0] ?? 0, state.low);
+            const [bx, by] = this.xyAtHeight(node, bottom);
             const footRing = makeMesh(THREE, new THREE.RingGeometry(0.0022, 0.0048, 20), theme.cueDrop, 0.55, false, "footprint");
-            footRing.position.set(nx, ny, -0.0008);
+            footRing.position.set(bx, by, -0.0008);
             this.cues.add(footRing);
             this.footprintObjects.push(footRing);
             const bottomZ = this.heightToZ(bottom);
             if (bottomZ > EPSILON) {
                 const dropLine = makeLine(
                     THREE,
-                    [new THREE.Vector3(nx, ny, -0.0006), new THREE.Vector3(nx, ny, bottomZ)],
+                    [new THREE.Vector3(bx, by, -0.0006), new THREE.Vector3(bx, by, bottomZ)],
                     theme.cueDrop,
                     0.42,
                     false,
@@ -2276,6 +2496,45 @@ class View {
                 );
                 this.cues.add(dropLine);
                 this.footprintObjects.push(dropLine);
+            }
+            // Faint on-demand vertical drop guides for displaced layers of an oblique selected pillar.
+            const [baseX, baseY] = this.xy(node);
+            const seenDropXY = [[bx, by]];
+            for (const h of visOcc) {
+                const [hx, hy] = this.xyAtHeight(node, h);
+                if (seenDropXY.some(([sx, sy]) => Math.hypot(hx - sx, hy - sy) <= 1e-5)) continue;
+                seenDropXY.push([hx, hy]);
+                const hz = this.heightToZ(h);
+                const subFoot = makeMesh(THREE, new THREE.RingGeometry(0.0014, 0.0032, 16), theme.obliquePillar, 0.34, false, "footprint");
+                subFoot.position.set(hx, hy, -0.0008);
+                this.cues.add(subFoot);
+                this.footprintObjects.push(subFoot);
+                if (hz > EPSILON) {
+                    const subDrop = makeLine(
+                        THREE,
+                        [new THREE.Vector3(hx, hy, -0.0006), new THREE.Vector3(hx, hy, hz)],
+                        theme.obliquePillar,
+                        0.26,
+                        false,
+                        true,
+                        "footprint",
+                    );
+                    this.cues.add(subDrop);
+                    this.footprintObjects.push(subDrop);
+                }
+                if (Math.hypot(hx - baseX, hy - baseY) > 1e-5) {
+                    const floorLink = makeLine(
+                        THREE,
+                        [new THREE.Vector3(baseX, baseY, -0.0007), new THREE.Vector3(hx, hy, -0.0007)],
+                        theme.obliquePillar,
+                        0.24,
+                        false,
+                        true,
+                        "footprint",
+                    );
+                    this.cues.add(floorLink);
+                    this.footprintObjects.push(floorLink);
+                }
             }
         }
 
@@ -2308,6 +2567,59 @@ class View {
         }
     }
 
+    buildObliqueCylinderSegments(node, occHeights, sliceLow, sliceHigh, radius, matFactory, role, targetArray, openEnded = false) {
+        if (!Array.isArray(occHeights) || occHeights.length < 2) return;
+        for (let r = 0; r < occHeights.length - 1; r++) {
+            const hA = occHeights[r];
+            const hB = occHeights[r + 1];
+            if (hB - hA <= EPSILON) continue;
+            const clipLo = Math.max(hA, sliceLow);
+            const clipHi = Math.min(hB, sliceHigh);
+            if (clipHi - clipLo <= EPSILON) continue;
+
+            const [xA, yA] = this.xyAtHeight(node, hA);
+            const [xB, yB] = this.xyAtHeight(node, hB);
+            const zA = this.heightToZ(hA);
+            const zB = this.heightToZ(hB);
+            const dzTot = zB - zA;
+            if (dzTot <= EPSILON) continue;
+            const interpPt = (h) => {
+                const z = this.heightToZ(h);
+                const frac = Math.min(1, Math.max(0, (z - zA) / dzTot));
+                return { x: xA + (xB - xA) * frac, y: yA + (yB - yA) * frac, z };
+            };
+
+            const breaks = [clipLo];
+            for (const h of this.sortedHeights) {
+                if (h > clipLo + EPSILON && h < clipHi - EPSILON) breaks.push(h);
+            }
+            breaks.push(clipHi);
+
+            for (let i = 0; i < breaks.length - 1; i++) {
+                const lowerH = breaks[i];
+                const upperH = breaks[i + 1];
+                const p0 = interpPt(lowerH);
+                const p1 = interpPt(upperH);
+                const dx = p1.x - p0.x;
+                const dy = p1.y - p0.y;
+                const dz = p1.z - p0.z;
+                const segLen = Math.hypot(dx, dy, dz);
+                if (segLen <= EPSILON) continue;
+                const geom = makeZAlignedCylinderGeometry(this.THREE, radius, segLen, 16, openEnded);
+                const seg = new this.THREE.Mesh(geom, matFactory());
+                seg.position.set((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, (p0.z + p1.z) / 2);
+                applyUnitZQuaternion(this.THREE, seg, dx / segLen, dy / segLen, dz / segLen);
+                seg.userData.lowerHeight = lowerH;
+                seg.userData.upperHeight = upperH;
+                seg.userData.role = role;
+                seg.userData.p0 = p0;
+                seg.userData.p1 = p1;
+                this.highlight.add(seg);
+                targetArray.push(seg);
+            }
+        }
+    }
+
     isNarrowZSliceBand(sliceBounds) {
         if (!this.data || !sliceBounds) return false;
         if (!(this.data.maxHeight > EPSILON)) return false;
@@ -2321,45 +2633,67 @@ class View {
         if (!this.data || !sliceBounds) return;
         const { low: sLow, high: sHigh } = sliceBounds;
         const { THREE } = this;
-        const inSpans = [];
-        const ghostSpans = [];
+        const vertInSpans = [];
+        const obqInSpans = [];
+        const vertGhostSpans = [];
+        const obqGhostSpans = [];
+        const activeSharedNodes = new Set();
 
         for (const node of this.data.nodes.values()) {
             if (selectedNode && node === selectedNode) continue;
             if (excludeSet && excludeSet.has(node)) continue;
             const occ = Array.from(new Set(node.edges.map((e) => e.height))).sort((a, b) => a - b);
             if (occ.length < 2) continue;
-            const lo = occ[0];
-            const hi = occ.at(-1);
-            if (hi - lo <= EPSILON) continue;
-            const [x, y] = this.xy(node);
 
-            const inLo = Math.max(lo, sLow);
-            const inHi = Math.min(hi, sHigh);
-            if (inHi - inLo > EPSILON) {
-                inSpans.push({ x, y, lo: inLo, hi: inHi });
-            }
+            for (let r = 0; r < occ.length - 1; r++) {
+                const hA = occ[r];
+                const hB = occ[r + 1];
+                if (hB - hA <= EPSILON) continue;
+                const [xA, yA] = this.xyAtHeight(node, hA);
+                const [xB, yB] = this.xyAtHeight(node, hB);
+                const zA = this.heightToZ(hA);
+                const zB = this.heightToZ(hB);
+                if (zB - zA <= EPSILON) continue;
+                const tiltDeg = this.segmentTiltDeg(node, hA, hB, state);
+                const isOblique = tiltDeg > OBLIQUE_TILT_THRESHOLD_DEG;
+                const segRec = { xA, yA, zA, xB, yB, zB, hA, hB, isOblique };
 
-            if (state.zghost) {
-                if (lo < sLow - EPSILON) {
-                    const gHi = Math.min(hi, sLow);
-                    if (gHi - lo > EPSILON) ghostSpans.push({ x, y, lo, hi: gHi });
+                const inLo = Math.max(hA, sLow);
+                const inHi = Math.min(hB, sHigh);
+                if (inHi - inLo > EPSILON) {
+                    activeSharedNodes.add(node);
+                    const target = isOblique ? obqInSpans : vertInSpans;
+                    target.push({ ...segRec, lo: inLo, hi: inHi });
                 }
-                if (hi > sHigh + EPSILON) {
-                    const gLo = Math.max(lo, sHigh);
-                    if (hi - gLo > EPSILON) ghostSpans.push({ x, y, lo: gLo, hi });
+
+                if (state.zghost) {
+                    const gTarget = isOblique ? obqGhostSpans : vertGhostSpans;
+                    if (hA < sLow - EPSILON) {
+                        const gHi = Math.min(hB, sLow);
+                        if (gHi - hA > EPSILON) gTarget.push({ ...segRec, lo: hA, hi: gHi });
+                    }
+                    if (hB > sHigh + EPSILON) {
+                        const gLo = Math.max(hA, sHigh);
+                        if (hB - gLo > EPSILON) gTarget.push({ ...segRec, lo: gLo, hi: hB });
+                    }
                 }
             }
         }
 
-        this.sharedPillarCount = inSpans.length;
+        this.sharedPillarCount = activeSharedNodes.size;
         const isSelectedContext = Boolean(selectedNode);
         const isFocusOnly = isSelectedContext && style === "focus";
 
-        const emitBuckets = (spans, opacity, role, isGhost) => {
+        const emitBuckets = (spans, colorHex, opacity, role, isGhost, isOblique) => {
             if (!spans.length) return;
             const buckets = new Map();
-            for (const { x, y, lo, hi } of spans) {
+            for (const { xA, yA, zA, xB, yB, zB, lo, hi } of spans) {
+                const dzTot = zB - zA;
+                if (dzTot <= EPSILON) continue;
+                const interpXY = (z) => {
+                    const frac = Math.min(1, Math.max(0, (z - zA) / dzTot));
+                    return [xA + (xB - xA) * frac, yA + (yB - yA) * frac];
+                };
                 const breaks = [lo];
                 for (const h of this.sortedHeights) {
                     if (h > lo + EPSILON && h < hi - EPSILON) breaks.push(h);
@@ -2371,31 +2705,36 @@ class View {
                     const zLow = this.heightToZ(lowerH);
                     const zHigh = this.heightToZ(upperH);
                     if (zHigh - zLow <= EPSILON) continue;
+                    const [px0, py0] = interpXY(zLow);
+                    const [px1, py1] = interpXY(zHigh);
                     const key = String(lowerH) + "|" + String(upperH);
                     let bucket = buckets.get(key);
                     if (!bucket) {
                         bucket = { lowerH, upperH, pts: [] };
                         buckets.set(key, bucket);
                     }
-                    bucket.pts.push(new THREE.Vector3(x, y, zLow), new THREE.Vector3(x, y, zHigh));
+                    bucket.pts.push(new THREE.Vector3(px0, py0, zLow), new THREE.Vector3(px1, py1, zHigh));
                 }
             }
             for (const { lowerH, upperH, pts } of buckets.values()) {
                 if (!pts.length) continue;
+                const matOpts = {
+                    color: colorHex,
+                    transparent: true,
+                    opacity,
+                    depthTest: true,
+                    depthWrite: false,
+                };
+                if (isOblique && !isGhost) matOpts.linewidth = 1.5;
                 if (typeof THREE.LineSegments === "function") {
                     const geom = new THREE.BufferGeometry().setFromPoints(pts);
-                    const mat = new THREE.LineBasicMaterial({
-                        color: theme.hubPillar,
-                        transparent: true,
-                        opacity,
-                        depthTest: true,
-                        depthWrite: false,
-                    });
+                    const mat = new THREE.LineBasicMaterial(matOpts);
                     const segObj = new THREE.LineSegments(geom, mat);
                     segObj.userData.lowerHeight = lowerH;
                     segObj.userData.upperHeight = upperH;
                     segObj.userData.role = role;
                     segObj.userData.isGhost = isGhost;
+                    segObj.userData.isOblique = isOblique;
                     segObj.userData.isSharedPillar = true;
                     segObj.userData.pillarSegmentCount = pts.length / 2;
                     this.highlight.add(segObj);
@@ -2403,18 +2742,13 @@ class View {
                 } else {
                     for (let i = 0; i < pts.length; i += 2) {
                         const geom = new THREE.BufferGeometry().setFromPoints([pts[i], pts[i + 1]]);
-                        const mat = new THREE.LineBasicMaterial({
-                            color: theme.hubPillar,
-                            transparent: true,
-                            opacity,
-                            depthTest: true,
-                            depthWrite: false,
-                        });
+                        const mat = new THREE.LineBasicMaterial(matOpts);
                         const segObj = new THREE.Line(geom, mat);
                         segObj.userData.lowerHeight = lowerH;
                         segObj.userData.upperHeight = upperH;
                         segObj.userData.role = role;
                         segObj.userData.isGhost = isGhost;
+                        segObj.userData.isOblique = isOblique;
                         segObj.userData.isSharedPillar = true;
                         segObj.userData.pillarSegmentCount = 1;
                         this.highlight.add(segObj);
@@ -2424,11 +2758,21 @@ class View {
             }
         };
 
-        const inOpacity = computeSharedPillarOpacity(inSpans.length, isSelectedContext, false, isFocusOnly);
-        emitBuckets(inSpans, inOpacity, "pillar_shared", false);
-        if (ghostSpans.length) {
-            const ghostOpacity = computeSharedPillarOpacity(ghostSpans.length, isSelectedContext, true, isFocusOnly);
-            emitBuckets(ghostSpans, ghostOpacity, "pillar_shared_ghost", true);
+        const inOpacity = computeSharedPillarOpacity(activeSharedNodes.size, isSelectedContext, false, isFocusOnly);
+        const obqOpacity = isSelectedContext
+            ? Math.min(0.28, inOpacity * 1.45)
+            : Math.min(0.68, inOpacity * 1.42);
+        emitBuckets(vertInSpans, theme.hubPillar, inOpacity, "pillar_shared", false, false);
+        emitBuckets(obqInSpans, theme.obliquePillar, obqOpacity, "pillar_shared_oblique", false, true);
+        if (vertGhostSpans.length || obqGhostSpans.length) {
+            const ghostOpacity = computeSharedPillarOpacity(
+                vertGhostSpans.length + obqGhostSpans.length,
+                isSelectedContext,
+                true,
+                isFocusOnly,
+            );
+            emitBuckets(vertGhostSpans, theme.hubPillar, ghostOpacity, "pillar_shared_ghost", true, false);
+            emitBuckets(obqGhostSpans, theme.obliquePillar, ghostOpacity, "pillar_shared_ghost", true, true);
         }
     }
 
@@ -2568,25 +2912,60 @@ class View {
             this.focusBand = null;
         }
 
-        // Detect non-member polygons pierced by the selected vertex's vertical pillar (when ?pierce=1).
-        const piercedEntries = new Set();
-        if (state.pierce && node) {
-            const [px, py] = this.xy(node);
+        // Detect exact 3D line-plane piercing intersections along the selected vertex's (possibly oblique) pillar.
+        const piercedHits = new Map();
+        let allPiercingCount = 0;
+        if (node) {
             const occHeights = Array.from(new Set(node.edges.map((e) => e.height))).sort((a, b) => a - b);
-            if (occHeights.length >= 2) {
-                const pMin = occHeights[0];
-                const pMax = occHeights.at(-1);
+            const countedEntries = new Set();
+            // Strict 3D piercing: segment (hA, hB) intersecting intermediate non-member polygon plane z_f.
+            for (let r = 0; r < occHeights.length - 1; r++) {
+                const hA = occHeights[r];
+                const hB = occHeights[r + 1];
+                if (hB - hA <= EPSILON) continue;
+                const [xA, yA] = this.xyAtHeight(node, hA);
+                const [xB, yB] = this.xyAtHeight(node, hB);
+                const zA = this.heightToZ(hA);
+                const zB = this.heightToZ(hB);
+                const dzTot = zB - zA;
+                if (dzTot <= EPSILON) continue;
                 for (const entry of this.entries) {
                     const edge = entry.edge;
                     if (selectedEdges.has(edge) || entry.kind !== "polygon") continue;
-                    if (!(edge.height > pMin + EPSILON && edge.height < pMax - EPSILON)) continue;
-                    if (!this.visible(edge.height)) continue;
-                    if (pointStrictlyInRing(px, py, entry.rawRing || entry.ring)) {
-                        piercedEntries.add(entry);
+                    if (!(edge.height > hA + EPSILON && edge.height < hB - EPSILON)) continue;
+                    const zF = this.heightToZ(edge.height);
+                    const frac = (zF - zA) / dzTot;
+                    const ix = xA + (xB - xA) * frac;
+                    const iy = yA + (yB - yA) * frac;
+                    if (pointStrictlyInRing(ix, iy, entry.rawRing || entry.ring)) {
+                        countedEntries.add(entry);
+                        if (state.pierce && this.visible(edge.height) && !piercedHits.has(entry)) {
+                            piercedHits.set(entry, { entry, x: ix, y: iy, height: edge.height, kind: "strict" });
+                        }
                     }
                 }
             }
+            // Boundary 3D piercing: endpoint on layer h_k strictly inside a non-member polygon on layer h_k.
+            for (const hK of occHeights) {
+                const [bx, by] = this.xyAtHeight(node, hK);
+                for (const entry of this.entries) {
+                    const edge = entry.edge;
+                    if (selectedEdges.has(edge) || entry.kind !== "polygon") continue;
+                    if (Math.abs(edge.height - hK) > EPSILON) continue;
+                    if (pointStrictlyInRing(bx, by, entry.rawRing || entry.ring)) {
+                        countedEntries.add(entry);
+                        if (state.pierce && this.visible(edge.height) && !piercedHits.has(entry)) {
+                            piercedHits.set(entry, { entry, x: bx, y: by, height: edge.height, kind: "boundary" });
+                        }
+                    }
+                }
+            }
+            allPiercingCount = countedEntries.size;
+            this.selectedObliqueStats = this.computeNodeObliqueStats(node, allPiercingCount, state);
+        } else {
+            this.selectedObliqueStats = null;
         }
+        const piercedEntries = new Set(piercedHits.keys());
 
         // Polygon color assignment: mono_blue (single-hue blue) or layer_multi (layer-interpolated soft multi-color).
         const focusFillColor = new this.THREE.Color(theme.focusFill);
@@ -2782,20 +3161,17 @@ class View {
         }
         this.highlight.visible = true;
 
-        const [x, y] = this.xy(node);
         const occupied = Array.from(new Set(node.edges.map((edge) => edge.height))).sort((a, b) => a - b);
         if (!occupied.length) occupied.push(0);
         const { low: sliceLow, high: sliceHigh } = this.activeSliceBounds();
-        const bottom = Math.max(occupied[0], sliceLow);
-        const top = Math.min(occupied.at(-1), sliceHigh);
 
-        // Main vertical crimson cylinder pillar + BackSide white halo sheath (segmented per layer).
+        // Main 3D (vertical or oblique) crimson cylinder pillar + BackSide white halo sheath.
         const mainRadius = 0.0029;
-        this.buildVerticalCylinderSegments(
-            x,
-            y,
-            bottom,
-            top,
+        this.buildObliqueCylinderSegments(
+            node,
+            occupied,
+            sliceLow,
+            sliceHigh,
             mainRadius,
             () => makeStandardMaterial(this.THREE, {
                 color: theme.pillar,
@@ -2810,11 +3186,11 @@ class View {
             "pillar_main",
             this.pillarSegments,
         );
-        this.buildVerticalCylinderSegments(
-            x,
-            y,
-            bottom,
-            top,
+        this.buildObliqueCylinderSegments(
+            node,
+            occupied,
+            sliceLow,
+            sliceHigh,
             mainRadius * 1.58,
             () => new this.THREE.MeshBasicMaterial({
                 color: theme.socketOuter,
@@ -2837,12 +3213,13 @@ class View {
         }
         const socketScale = Math.min(1.0, Math.max(0.42, (minGapZ * 0.36) / 0.0084));
 
-        // Primary contact sockets per visible occupied layer.
+        // Primary contact sockets per visible occupied layer at exact per-layer XY.
         for (const height of visOccupied) {
+            const [sx, sy] = this.xyAtHeight(node, height);
             const socketGeom = makeContactSocketGeometry(this.THREE);
             recolorContactSocket(this.THREE, socketGeom, theme.socketOuter, theme.pillar, theme.socketCore);
             const socket = makeMesh(this.THREE, socketGeom, "#ffffff", 1, true, "socket");
-            socket.position.set(x, y, this.heightToZ(height));
+            socket.position.set(sx, sy, this.heightToZ(height));
             socket.scale.set(socketScale, socketScale, 1);
             socket.userData.height = height;
             socket.userData.isPrimarySocket = true;
@@ -2850,29 +3227,31 @@ class View {
             this.socketMeshes.push(socket);
         }
 
-        // High-contrast warning rings at non-member polygon piercing intersections (?pierce=1).
-        if (state.pierce && piercedEntries.size > 0) {
+        // High-contrast warning rings at exact 3D line-plane piercing intersections (?pierce=1).
+        if (state.pierce && piercedHits.size > 0) {
             const pierceScale = Math.min(1.18, Math.max(0.56, (minGapZ * 0.42) / 0.0114));
-            for (const entry of piercedEntries) {
-                const h = entry.edge.height;
+            for (const hit of piercedHits.values()) {
+                const { entry, x: ix, y: iy, height: h, kind: pKind } = hit;
                 const zf = this.heightToZ(h);
                 const ringGeom = makePierceRingGeometry(this.THREE);
                 recolorPierceRing(this.THREE, ringGeom, theme.pierceCore, theme.pierceInner, theme.pierceOuter);
                 const ringMesh = makeMesh(this.THREE, ringGeom, "#ffffff", 0.98, true, "pierce-ring");
-                ringMesh.position.set(x, y, zf);
+                ringMesh.position.set(ix, iy, zf);
                 ringMesh.scale.set(pierceScale, pierceScale, 1);
                 ringMesh.userData.height = h;
                 ringMesh.userData.edgeId = entry.edge.id;
+                ringMesh.userData.pierceKind = pKind;
                 ringMesh.userData.isPiercePrimary = true;
                 this.highlight.add(ringMesh);
                 this.pierceRingMeshes.push(ringMesh);
 
                 const haloPts = makeCirclePoints(this.THREE, 0.0145, 32);
                 const haloLine = makeLine(this.THREE, haloPts, theme.pierceOuter, 0.96, true, true, "pierce-ring");
-                haloLine.position.set(x, y, zf);
+                haloLine.position.set(ix, iy, zf);
                 haloLine.scale.set(pierceScale, pierceScale, 1);
                 haloLine.userData.height = h;
                 haloLine.userData.edgeId = entry.edge.id;
+                haloLine.userData.pierceKind = pKind;
                 haloLine.userData.isPierceHalo = true;
                 this.highlight.add(haloLine);
                 this.pierceRingMeshes.push(haloLine);
@@ -2894,12 +3273,11 @@ class View {
             if (hSet.size < 2) continue;
             sharedVertexSet.add(member);
             const sortedH = Array.from(hSet).sort((a, b) => a - b);
-            const [sx, sy] = this.xy(member);
-            this.buildVerticalCylinderSegments(
-                sx,
-                sy,
-                sortedH[0],
-                sortedH.at(-1),
+            this.buildObliqueCylinderSegments(
+                member,
+                sortedH,
+                sliceLow,
+                sliceHigh,
                 0.00145,
                 () => makeStandardMaterial(this.THREE, {
                     color: theme.pillarSub,
@@ -2913,6 +3291,7 @@ class View {
                 this.subPillarSegments,
             );
             for (const h of sortedH) {
+                const [sx, sy] = this.xyAtHeight(member, h);
                 const subGeom = makeContactSocketGeometry(this.THREE);
                 recolorContactSocket(this.THREE, subGeom, theme.socketOuter, theme.pillarSub, theme.socketCore);
                 const subSock = makeMesh(this.THREE, subGeom, "#ffffff", 0.92, true, "socket");
@@ -2962,7 +3341,7 @@ class View {
             const colShared = new this.THREE.Color(theme.nodeShared);
             const colRegular = new this.THREE.Color(theme.nodeFocus);
             sphereItems.forEach(({ member, height }, idx) => {
-                const [mx, my] = this.xy(member);
+                const [mx, my] = this.xyAtHeight(member, height);
                 const deg = member.edges.length;
                 const tierScale = deg >= 6 ? 1.28 : (deg >= 3 ? 1.00 : 0.76);
                 const s = member === node ? Math.min(1.18, tierScale) : tierScale;
@@ -3160,8 +3539,8 @@ class View {
         ctx.setTransform(density, 0, 0, density, 0, 0);
         ctx.clearRect(0, 0, width, height);
         const scale = Math.min(width, height) - 16;
-        const position = (node) => {
-            const [x, y] = this.xy(node);
+        const position = (node, level = null) => {
+            const [x, y] = this.xy(node, level);
             return [width / 2 + x * scale, height / 2 - y * scale];
         };
         const node = this.data.selectable.get(this.state.selected);
@@ -3169,11 +3548,14 @@ class View {
         const isLayerMulti = (this.state.colorMode ?? "layer_multi") === "layer_multi";
         const useFillet = this.state.fillet !== false;
         const sliceBounds = this.activeSliceBounds();
+        const singleLayerLevel = Math.abs(sliceBounds.high - sliceBounds.low) <= EPSILON
+            ? (this.data.minLevel + sliceBounds.low)
+            : null;
         const themeKey = this.state.theme === "dark" ? "dark" : "light";
         for (const { edge } of this.entries) {
             if (!this.visible(edge.height) || edge.members.length < 2) continue;
             const screenPts = edge.boundary.map((member) => {
-                const [px, py] = position(member);
+                const [px, py] = position(member, edge.level);
                 return { x: px, y: py };
             });
             const drawPts = (useFillet && edge.members.length > 2)
@@ -3211,13 +3593,13 @@ class View {
         this.mapPoints = [];
         for (const candidate of this.data.nodes.values()) {
             if (candidate.edges.length ? !candidate.edges.some((edge) => this.visible(edge.height)) : !this.visible(0)) continue;
-            const [x, y] = position(candidate);
+            const [x, y] = position(candidate, singleLayerLevel);
             this.mapPoints.push({ node: candidate, x, y });
             ctx.fillStyle = candidate === node ? theme.overviewFocus : theme.overviewPoint;
             ctx.fillRect(x - 0.9, y - 0.9, 1.8, 1.8);
         }
         if (node) {
-            const [sx, sy] = position(node);
+            const [sx, sy] = position(node, singleLayerLevel);
             ctx.beginPath();
             ctx.arc(sx, sy, 4.0, 0, 2 * Math.PI);
             ctx.strokeStyle = theme.overviewFocus;
@@ -3723,7 +4105,7 @@ async function launch() {
                 minZ = Math.min(minZ, z);
                 maxZ = Math.max(maxZ, z);
                 for (const member of edge.members) {
-                    const [x, y] = view.xy(member);
+                    const [x, y] = view.xy(member, edge.level);
                     minX = Math.min(minX, x);
                     maxX = Math.max(maxX, x);
                     minY = Math.min(minY, y);
@@ -3799,13 +4181,25 @@ async function launch() {
             const rangeText = heights.length
                 ? (minH === maxH ? "L" + fmt(minH) : "L" + fmt(minH) + "–L" + fmt(maxH))
                 : "";
-            return { view, edges, span, physSpan, rangeText };
+            const obliqueStats = view.selectedObliqueStats ?? view.computeNodeObliqueStats(candidate, 0);
+            return { view, edges, span, physSpan, rangeText, obliqueStats };
         });
-        for (const { view, edges, span, physSpan, rangeText } of perView) {
+        for (const { view, edges, span, physSpan, rangeText, obliqueStats } of perView) {
             const heading = document.createElement("p");
             heading.className = "detail-summary";
             heading.textContent = L.detailHeading(view.slot.toUpperCase(), edges.length, fmt(span), rangeText, physSpan);
             UI.details.append(heading);
+            if (obliqueStats && (obliqueStats.segmentCount > 0 || obliqueStats.piercingCount > 0)) {
+                const statsEl = document.createElement("p");
+                statsEl.className = "detail-oblique muted";
+                statsEl.textContent = L.detailObliqueStats(
+                    fmt(Number(obliqueStats.maxTiltDeg.toFixed(1))),
+                    fmt(obliqueStats.obliqueSegmentCount),
+                    fmt(obliqueStats.segmentCount),
+                    fmt(obliqueStats.piercingCount),
+                );
+                UI.details.append(statsEl);
+            }
         }
         for (const { view, edges } of perView) {
             if (!edges.length) continue;

@@ -1,0 +1,651 @@
+{
+  "experiment_id": "visnotes_selective_oblique_pilot_01",
+  "started_utc": "2026-12-19T08:21:55.060624+00:00",
+  "git_branch": "feat/visnotes-selective-oblique-detangle",
+  "git_commit": "d461fd06a42e2c8e6e1aa80739ce5919f4164697",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "own_output_untracked_ignored": [],
+  "stage1_root": "results/experiments/visnotes_goldilocks_bench_01",
+  "stage1_manifest_sha256": "750bfef503ce4793de066971beb93ff11522922dcf313ff198fe8ef6739e8ce1",
+  "co_unfold_kernel_library": "native/build/co_unfold_kernel.dll",
+  "co_unfold_kernel_sha256": "3e597f2db33ce3c2e3a004e3ace517293d13467a45cc6af7a88587096b74ff5a",
+  "compact_search_library": "native/build/compact_search.dll",
+  "compact_search_sha256": "7ec8c9fbd4f10cc1f5c8c38ad73f9183a442524fddfaec04f358c64ede5d513b",
+  "environment": {
+    "python": "3.11.5",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "shapely": "2.1.2",
+    "geos": "3.13.1",
+    "thread_limits": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "BLIS_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1",
+      "VECLIB_MAXIMUM_THREADS": "1"
+    }
+  },
+  "command": [
+    "experiments/visnotes_selective_oblique_pilot_01/run_experiment.py",
+    "--resume"
+  ],
+  "parameters": {
+    "datasets": [
+      "marseille_fixed",
+      "dblp_tvcg",
+      "dblp_tpami_2020",
+      "vispubdata_2010_2021_lcc",
+      "dblp_tpami"
+    ],
+    "seeds": [
+      0
+    ],
+    "include_ablations": true,
+    "include_pareto": true,
+    "include_sparse_guard": true,
+    "alpha_cap_default_deg": 35.0,
+    "alpha_soft_default_deg": 22.0,
+    "tau_layer_default": 0.22,
+    "pareto_alpha_caps_deg": [
+      0.0,
+      15.0,
+      25.0,
+      35.0,
+      45.0
+    ],
+    "w_vis": 5,
+    "projection_frame": "fixed_unit_canvas",
+    "projection_center": [
+      0.5,
+      0.5
+    ],
+    "projection_span": 1.0
+  },
+  "estimated_timing": {
+    "unique_run_count": 49,
+    "solve_run_count": 39,
+    "re_eval_run_count": 10,
+    "by_dataset_sec": {
+      "marseille_fixed": 39.7,
+      "dblp_tvcg": 135.6,
+      "dblp_tpami_2020": 427.0,
+      "vispubdata_2010_2021_lcc": 441.0,
+      "dblp_tpami": 3.0
+    },
+    "by_block_sec": {
+      "main": 306.8,
+      "sparse_guard": 3.0,
+      "ablation": 321.0,
+      "pareto": 415.5
+    },
+    "total_estimated_sec": 1046.3,
+    "total_estimated_min": 17.44
+  },
+  "datasets": {
+    "marseille_fixed": {
+      "display_name": "Marseilles '13",
+      "regime": "Regime II",
+      "ref_path": "experiments/visnotes_revision_01/data/marseille_fixed.json",
+      "ref_sha256": "cd241230e59ae91f342b1a46da0944363003e46ee78ec8a39e4860d0ff1f7aa9",
+      "k_ref": 34,
+      "delta_vis": 0.022727272727272728,
+      "vertex_count": 137,
+      "hyperedge_count": 126,
+      "face_count": 126,
+      "greedy_layout_path": "results/experiments/visnotes_goldilocks_bench_01/layouts/marseille_fixed/greedy_firstfit_seed0.json",
+      "greedy_layout_sha256": "0d9e0657dcdac054d023e227dd74a89a1967e34eb3989c2f5ad158c0c8935814",
+      "is_sparse_guard": false
+    },
+    "dblp_tvcg": {
+      "display_name": "DBLP-TVCG '15-'17",
+      "regime": "Regime I",
+      "ref_path": "experiments/visnotes_revision_01/data/dblp_tvcg.json",
+      "ref_sha256": "01ae9296276fb8bd103aaa15dde63d0a45b08d087acd9088ef2d4b1942226fcf",
+      "k_ref": 10,
+      "delta_vis": 0.05333333333333333,
+      "vertex_count": 1008,
+      "hyperedge_count": 429,
+      "face_count": 361,
+      "greedy_layout_path": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg/greedy_firstfit_seed0.json",
+      "greedy_layout_sha256": "1200dbc2c795b7f2aab1499896210d62594078083e10ec3e6b5c76f432415753",
+      "is_sparse_guard": false
+    },
+    "dblp_tpami_2020": {
+      "display_name": "DBLP-TPAMI '13-'20",
+      "regime": "Regime II",
+      "ref_path": "experiments/visnotes_revision_01/data/dblp_tpami_2020.json",
+      "ref_sha256": "9b4a28bcd600b0619ba8b0d9d8a6e536863638e4ff7010c43641fb839fd7a360",
+      "k_ref": 46,
+      "delta_vis": 0.016666666666666666,
+      "vertex_count": 2054,
+      "hyperedge_count": 947,
+      "face_count": 815,
+      "greedy_layout_path": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami_2020/greedy_firstfit_seed0.json",
+      "greedy_layout_sha256": "977cfccdcd899944fb4621b2dee5c2383918ff774e5644541c7f89720493b7ba",
+      "is_sparse_guard": false
+    },
+    "vispubdata_2010_2021_lcc": {
+      "display_name": "Vispubdata '10-'21 LCC",
+      "regime": "Regime I/II",
+      "ref_path": "experiments/visnotes_scale_1k_bench_01/data/vispubdata_2010_2021_lcc.json",
+      "ref_sha256": "7376d37182469e1ded89c74a891394cf1ac6938da70e7f67a6d938256e46fdc0",
+      "k_ref": 38,
+      "delta_vis": 0.02027027027027027,
+      "vertex_count": 2988,
+      "hyperedge_count": 1419,
+      "face_count": 1228,
+      "greedy_layout_path": "results/experiments/visnotes_goldilocks_bench_01/layouts/vispubdata_2010_2021_lcc/greedy_firstfit_seed0.json",
+      "greedy_layout_sha256": "5d27e2d0173a80192ff6e5c3bcc5c7762b3605cdf8caff4fb584208669cf7d0f",
+      "is_sparse_guard": false
+    },
+    "dblp_tpami": {
+      "display_name": "DBLP-TPAMI '13-'15",
+      "regime": "Regime III (Sparse)",
+      "ref_path": "experiments/visnotes_revision_01/data/dblp_tpami.json",
+      "ref_sha256": "54b13b28b6dd9eb6ff4e343e5d06307d8c0fda36bd0ebf86f2adf85515fd8a11",
+      "k_ref": 3,
+      "delta_vis": 0.055,
+      "vertex_count": 314,
+      "hyperedge_count": 126,
+      "face_count": 106,
+      "greedy_layout_path": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami/greedy_firstfit_seed0.json",
+      "greedy_layout_sha256": "6c6e6e77a5d5b3b9fd41e3e5e4bdec15093fb4c20c31a1e42e7c6bc28430815b",
+      "is_sparse_guard": true
+    }
+  },
+  "planned_tasks": [
+    {
+      "task_id": "marseille_fixed__conventional_25d__seed0",
+      "block": "main",
+      "dataset": "marseille_fixed",
+      "variant_key": "conventional_25d",
+      "kind": "eval_greedy",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "marseille_fixed__proposed_vertical__seed0",
+      "block": "main",
+      "dataset": "marseille_fixed",
+      "variant_key": "proposed_vertical",
+      "kind": "eval_stage1",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "marseille_fixed__proposed_selective_oblique__seed0",
+      "block": "main",
+      "dataset": "marseille_fixed",
+      "variant_key": "proposed_selective_oblique",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__unconstrained_oblique__seed0",
+      "block": "main",
+      "dataset": "marseille_fixed",
+      "variant_key": "unconstrained_oblique",
+      "kind": "solve_unconstrained",
+      "seed": 0,
+      "alpha_cap_deg": 75.0,
+      "alpha_soft_deg": 60.0
+    },
+    {
+      "task_id": "dblp_tvcg__conventional_25d__seed0",
+      "block": "main",
+      "dataset": "dblp_tvcg",
+      "variant_key": "conventional_25d",
+      "kind": "eval_greedy",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "dblp_tvcg__proposed_vertical__seed0",
+      "block": "main",
+      "dataset": "dblp_tvcg",
+      "variant_key": "proposed_vertical",
+      "kind": "eval_stage1",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "dblp_tvcg__proposed_selective_oblique__seed0",
+      "block": "main",
+      "dataset": "dblp_tvcg",
+      "variant_key": "proposed_selective_oblique",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tvcg__unconstrained_oblique__seed0",
+      "block": "main",
+      "dataset": "dblp_tvcg",
+      "variant_key": "unconstrained_oblique",
+      "kind": "solve_unconstrained",
+      "seed": 0,
+      "alpha_cap_deg": 75.0,
+      "alpha_soft_deg": 60.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__conventional_25d__seed0",
+      "block": "main",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "conventional_25d",
+      "kind": "eval_greedy",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__proposed_vertical__seed0",
+      "block": "main",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "proposed_vertical",
+      "kind": "eval_stage1",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__proposed_selective_oblique__seed0",
+      "block": "main",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "proposed_selective_oblique",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__unconstrained_oblique__seed0",
+      "block": "main",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "unconstrained_oblique",
+      "kind": "solve_unconstrained",
+      "seed": 0,
+      "alpha_cap_deg": 75.0,
+      "alpha_soft_deg": 60.0
+    },
+    {
+      "task_id": "vispubdata_2010_2021_lcc__conventional_25d__seed0",
+      "block": "main",
+      "dataset": "vispubdata_2010_2021_lcc",
+      "variant_key": "conventional_25d",
+      "kind": "eval_greedy",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "vispubdata_2010_2021_lcc__proposed_vertical__seed0",
+      "block": "main",
+      "dataset": "vispubdata_2010_2021_lcc",
+      "variant_key": "proposed_vertical",
+      "kind": "eval_stage1",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "vispubdata_2010_2021_lcc__proposed_selective_oblique__seed0",
+      "block": "main",
+      "dataset": "vispubdata_2010_2021_lcc",
+      "variant_key": "proposed_selective_oblique",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "vispubdata_2010_2021_lcc__unconstrained_oblique__seed0",
+      "block": "main",
+      "dataset": "vispubdata_2010_2021_lcc",
+      "variant_key": "unconstrained_oblique",
+      "kind": "solve_unconstrained",
+      "seed": 0,
+      "alpha_cap_deg": 75.0,
+      "alpha_soft_deg": 60.0
+    },
+    {
+      "task_id": "dblp_tpami__conventional_25d__seed0",
+      "block": "sparse_guard",
+      "dataset": "dblp_tpami",
+      "variant_key": "conventional_25d",
+      "kind": "eval_greedy",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "dblp_tpami__proposed_vertical__seed0",
+      "block": "sparse_guard",
+      "dataset": "dblp_tpami",
+      "variant_key": "proposed_vertical",
+      "kind": "eval_stage1",
+      "seed": 0,
+      "alpha_cap_deg": 0.0,
+      "alpha_soft_deg": 0.0
+    },
+    {
+      "task_id": "dblp_tpami__proposed_selective_oblique__seed0",
+      "block": "sparse_guard",
+      "dataset": "dblp_tpami",
+      "variant_key": "proposed_selective_oblique",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__ablation_wo_chimney_clustering__seed0",
+      "block": "ablation",
+      "dataset": "marseille_fixed",
+      "variant_key": "ablation_wo_chimney_clustering",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__ablation_wo_terraced_init__seed0",
+      "block": "ablation",
+      "dataset": "marseille_fixed",
+      "variant_key": "ablation_wo_terraced_init",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__ablation_wo_parallel_coherence__seed0",
+      "block": "ablation",
+      "dataset": "marseille_fixed",
+      "variant_key": "ablation_wo_parallel_coherence",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__ablation_wo_polyline_smoothness__seed0",
+      "block": "ablation",
+      "dataset": "marseille_fixed",
+      "variant_key": "ablation_wo_polyline_smoothness",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__ablation_wo_3d_piercing__seed0",
+      "block": "ablation",
+      "dataset": "marseille_fixed",
+      "variant_key": "ablation_wo_3d_piercing",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__ablation_wo_vertical_sparsity__seed0",
+      "block": "ablation",
+      "dataset": "marseille_fixed",
+      "variant_key": "ablation_wo_vertical_sparsity",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tvcg__ablation_wo_chimney_clustering__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tvcg",
+      "variant_key": "ablation_wo_chimney_clustering",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tvcg__ablation_wo_terraced_init__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tvcg",
+      "variant_key": "ablation_wo_terraced_init",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tvcg__ablation_wo_parallel_coherence__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tvcg",
+      "variant_key": "ablation_wo_parallel_coherence",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tvcg__ablation_wo_polyline_smoothness__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tvcg",
+      "variant_key": "ablation_wo_polyline_smoothness",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tvcg__ablation_wo_3d_piercing__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tvcg",
+      "variant_key": "ablation_wo_3d_piercing",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tvcg__ablation_wo_vertical_sparsity__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tvcg",
+      "variant_key": "ablation_wo_vertical_sparsity",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__ablation_wo_chimney_clustering__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "ablation_wo_chimney_clustering",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__ablation_wo_terraced_init__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "ablation_wo_terraced_init",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__ablation_wo_parallel_coherence__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "ablation_wo_parallel_coherence",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__ablation_wo_polyline_smoothness__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "ablation_wo_polyline_smoothness",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__ablation_wo_3d_piercing__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "ablation_wo_3d_piercing",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "dblp_tpami_2020__ablation_wo_vertical_sparsity__seed0",
+      "block": "ablation",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "ablation_wo_vertical_sparsity",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 35.0,
+      "alpha_soft_deg": 22.0
+    },
+    {
+      "task_id": "marseille_fixed__pareto_alpha15__seed0",
+      "block": "pareto",
+      "dataset": "marseille_fixed",
+      "variant_key": "pareto_alpha15",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 15.0,
+      "alpha_soft_deg": 9.4286
+    },
+    {
+      "task_id": "marseille_fixed__pareto_alpha25__seed0",
+      "block": "pareto",
+      "dataset": "marseille_fixed",
+      "variant_key": "pareto_alpha25",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 25.0,
+      "alpha_soft_deg": 15.7143
+    },
+    {
+      "task_id": "marseille_fixed__pareto_alpha45__seed0",
+      "block": "pareto",
+      "dataset": "marseille_fixed",
+      "variant_key": "pareto_alpha45",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 45.0,
+      "alpha_soft_deg": 28.2857
+    },
+    {
+      "task_id": "dblp_tvcg__pareto_alpha15__seed0",
+      "block": "pareto",
+      "dataset": "dblp_tvcg",
+      "variant_key": "pareto_alpha15",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 15.0,
+      "alpha_soft_deg": 9.4286
+    },
+    {
+      "task_id": "dblp_tvcg__pareto_alpha25__seed0",
+      "block": "pareto",
+      "dataset": "dblp_tvcg",
+      "variant_key": "pareto_alpha25",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 25.0,
+      "alpha_soft_deg": 15.7143
+    },
+    {
+      "task_id": "dblp_tvcg__pareto_alpha45__seed0",
+      "block": "pareto",
+      "dataset": "dblp_tvcg",
+      "variant_key": "pareto_alpha45",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 45.0,
+      "alpha_soft_deg": 28.2857
+    },
+    {
+      "task_id": "dblp_tpami_2020__pareto_alpha15__seed0",
+      "block": "pareto",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "pareto_alpha15",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 15.0,
+      "alpha_soft_deg": 9.4286
+    },
+    {
+      "task_id": "dblp_tpami_2020__pareto_alpha25__seed0",
+      "block": "pareto",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "pareto_alpha25",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 25.0,
+      "alpha_soft_deg": 15.7143
+    },
+    {
+      "task_id": "dblp_tpami_2020__pareto_alpha45__seed0",
+      "block": "pareto",
+      "dataset": "dblp_tpami_2020",
+      "variant_key": "pareto_alpha45",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 45.0,
+      "alpha_soft_deg": 28.2857
+    },
+    {
+      "task_id": "vispubdata_2010_2021_lcc__pareto_alpha15__seed0",
+      "block": "pareto",
+      "dataset": "vispubdata_2010_2021_lcc",
+      "variant_key": "pareto_alpha15",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 15.0,
+      "alpha_soft_deg": 9.4286
+    },
+    {
+      "task_id": "vispubdata_2010_2021_lcc__pareto_alpha25__seed0",
+      "block": "pareto",
+      "dataset": "vispubdata_2010_2021_lcc",
+      "variant_key": "pareto_alpha25",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 25.0,
+      "alpha_soft_deg": 15.7143
+    },
+    {
+      "task_id": "vispubdata_2010_2021_lcc__pareto_alpha45__seed0",
+      "block": "pareto",
+      "dataset": "vispubdata_2010_2021_lcc",
+      "variant_key": "pareto_alpha45",
+      "kind": "solve_selective",
+      "seed": 0,
+      "alpha_cap_deg": 45.0,
+      "alpha_soft_deg": 28.2857
+    }
+  ]
+}

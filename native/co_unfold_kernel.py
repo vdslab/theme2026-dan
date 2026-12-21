@@ -50,6 +50,14 @@ TERM_NAMES_V2: tuple[str, ...] = (
     "canopy_stagger",
 )
 
+TERM_NAMES_V3: tuple[str, ...] = (
+    *TERM_NAMES_V2,
+    "oblique_tilt_and_sparsity",
+    "pillar_smoothness",
+    "cluster_pillar_coherence",
+    "oblique_3d_piercing",
+)
+
 IntPointer = POINTER(c_int32)
 DoublePointer = POINTER(c_double)
 UInt8Pointer = POINTER(c_uint8)
@@ -158,6 +166,50 @@ class CoUnfoldEvalInputV2(Structure):
         ("stag_rmin", DoublePointer),
         ("stag_sigma", c_double),
         ("w_stag", c_double),
+    ]
+
+
+class CoUnfoldEvalInputV3(Structure):
+    _fields_ = [
+        ("v2", CoUnfoldEvalInputV2),
+        # Term (11): Oblique pillar Charbonnier verticality sparsity + soft/hard tilt barrier
+        ("seg_count", c_int32),
+        ("seg_a", IntPointer),
+        ("seg_b", IntPointer),
+        ("seg_dz", DoublePointer),
+        ("seg_w_vert", DoublePointer),
+        ("w_vert_default", c_double),
+        ("eps_sparsity", c_double),
+        ("tan_alpha_soft", c_double),
+        ("tan_alpha_cap", c_double),
+        ("w_tilt_soft", c_double),
+        ("w_tilt_hard", c_double),
+        # Term (12): Unequal-Z harmonic-scaled 3-point pillar smoothness
+        ("smooth_count", c_int32),
+        ("smooth_a", IntPointer),
+        ("smooth_b", IntPointer),
+        ("smooth_c", IntPointer),
+        ("smooth_lam", DoublePointer),
+        ("smooth_coeff", DoublePointer),
+        ("w_smooth", c_double),
+        # Term (13): Degree-normalized cluster parallel oblique pillar coherence
+        ("coh_count", c_int32),
+        ("coh_a1", IntPointer),
+        ("coh_b1", IntPointer),
+        ("coh_dz1", DoublePointer),
+        ("coh_a2", IntPointer),
+        ("coh_b2", IntPointer),
+        ("coh_dz2", DoublePointer),
+        ("coh_coeff", DoublePointer),
+        ("w_cohere", c_double),
+        # Term (14): Strict & Boundary 3D oblique pillar-face piercing avoidance
+        ("pierce_count", c_int32),
+        ("pierce_a", IntPointer),
+        ("pierce_b", IntPointer),
+        ("pierce_t", DoublePointer),
+        ("pierce_face", IntPointer),
+        ("pierce_margin", DoublePointer),
+        ("w_pierce", c_double),
     ]
 
 
@@ -307,7 +359,7 @@ class CoUnfoldKernel:
         abi_fn.argtypes = ()
         abi_fn.restype = c_int32
         abi_ver = int(abi_fn())
-        if abi_ver not in (1, 2):
+        if abi_ver not in (1, 2, 3):
             raise RuntimeError(
                 f"Unsupported co_unfold_kernel ABI version {abi_ver} in {path}."
             )
@@ -345,6 +397,16 @@ class CoUnfoldKernel:
         else:
             self._update_rings = None
             self._evaluate_v2 = None
+
+        if abi_ver >= 3:
+            self._evaluate_v3 = self._lib.co_unfold_evaluate_v3
+            self._evaluate_v3.argtypes = (
+                c_void_p, POINTER(CoUnfoldEvalInputV3),
+                DoublePointer, DoublePointer, DoublePointer,
+            )
+            self._evaluate_v3.restype = c_int32
+        else:
+            self._evaluate_v3 = None
 
         ref_arr = np.ascontiguousarray(ref_xy, dtype=np.float64)
         if ref_arr.ndim == 2:
@@ -662,6 +724,158 @@ class CoUnfoldKernel:
         terms_dict = {name: float(terms[idx]) for idx, name in enumerate(TERM_NAMES)}
         return float(energy.value), grad_out, terms_dict
 
+    def _build_v2_eval_input(
+        self,
+        xy: np.ndarray,
+        *,
+        # ABI v1 base terms (0..7)
+        pair_a: Sequence[int] | np.ndarray | None = None,
+        pair_b: Sequence[int] | np.ndarray | None = None,
+        pair_weight: Sequence[float] | np.ndarray | None = None,
+        pair_margin: Sequence[float] | np.ndarray | None = None,
+        w_sep: float = 1.0,
+        w_void: float = 0.0,
+        w_tgt: float = 1.0,
+        w_grid: float = 1.0,
+        face_pressure: Sequence[float] | np.ndarray | None = None,
+        face_target_xy: np.ndarray | None = None,
+        has_target: Sequence[int] | np.ndarray | None = None,
+        rho_grid: np.ndarray | None = None,
+        grid_bounds: tuple[float, float, float, float] | None = None,
+        w_can: float = 0.0,
+        delta_vis: float = 0.01,
+        elevation_deg: float = 35.0,
+        face_z: Sequence[float] | np.ndarray | None = None,
+        can_u: Sequence[int] | np.ndarray | None = None,
+        can_v: Sequence[int] | np.ndarray | None = None,
+        can_weight: Sequence[float] | np.ndarray | None = None,
+        w_rigid: float = 0.0,
+        reg_blend: Sequence[float] | np.ndarray | None = None,
+        face_target_area: Sequence[float] | np.ndarray | None = None,
+        w_guard: float = 0.0,
+        w_flip_mult: float = 10.0,
+        min_edge_len: float = 0.0,
+        face_area_min: Sequence[float] | np.ndarray | None = None,
+        face_area_max: Sequence[float] | np.ndarray | None = None,
+        prox_a: Sequence[int] | np.ndarray | None = None,
+        prox_b: Sequence[int] | np.ndarray | None = None,
+        min_vertex_dist: float = 0.0,
+        w_box: float = 0.0,
+        box_bounds: tuple[float, float, float, float] | None = None,
+        w_anc: float = 0.0,
+        # ABI v2 scale normalization
+        use_target_scale_norm: bool = False,
+        r_base: float | None = None,
+        # Term (8)
+        goldi_u: Sequence[int] | np.ndarray | None = None,
+        goldi_v: Sequence[int] | np.ndarray | None = None,
+        goldi_dlo: Sequence[float] | np.ndarray | None = None,
+        goldi_dhi: Sequence[float] | np.ndarray | None = None,
+        goldi_w: Sequence[float] | np.ndarray | None = None,
+        w_goldi: float = 0.0,
+        # Term (9a)
+        wedge_v: Sequence[int] | np.ndarray | None = None,
+        wedge_fa: Sequence[int] | np.ndarray | None = None,
+        wedge_fb: Sequence[int] | np.ndarray | None = None,
+        wedge_cos_thr: Sequence[float] | np.ndarray | None = None,
+        wedge_w: Sequence[float] | np.ndarray | None = None,
+        w_wedge: float = 0.0,
+        # Term (9b)
+        dih_u: Sequence[int] | np.ndarray | None = None,
+        dih_w: Sequence[int] | np.ndarray | None = None,
+        dih_fa: Sequence[int] | np.ndarray | None = None,
+        dih_fb: Sequence[int] | np.ndarray | None = None,
+        dih_sign: Sequence[float] | np.ndarray | None = None,
+        dih_eps_h: float = 0.25,
+        w_dih: float = 0.0,
+        # Term (9c)
+        fan_f: Sequence[int] | np.ndarray | None = None,
+        fan_v: Sequence[int] | np.ndarray | None = None,
+        fan_ex: Sequence[float] | np.ndarray | None = None,
+        fan_ey: Sequence[float] | np.ndarray | None = None,
+        fan_cos_tol: float = math.cos(0.175),
+        w_fan: float = 0.0,
+        # Term (10)
+        stag_u: Sequence[int] | np.ndarray | None = None,
+        stag_v: Sequence[int] | np.ndarray | None = None,
+        stag_rmin: Sequence[float] | np.ndarray | None = None,
+        stag_sigma: float = 0.45,
+        w_stag: float = 0.0,
+    ) -> tuple[CoUnfoldEvalInputV2, tuple[int, ...], tuple[Any, ...]]:
+        base_req, orig_shape, keep_base, fz_arr = self._build_base_eval_input(
+            xy,
+            pair_a=pair_a, pair_b=pair_b, pair_weight=pair_weight, pair_margin=pair_margin,
+            w_sep=w_sep, w_void=w_void, w_tgt=w_tgt, w_grid=w_grid,
+            face_pressure=face_pressure, face_target_xy=face_target_xy, has_target=has_target,
+            rho_grid=rho_grid, grid_bounds=grid_bounds,
+            w_can=w_can, delta_vis=delta_vis, elevation_deg=elevation_deg, face_z=face_z,
+            can_u=can_u, can_v=can_v, can_weight=can_weight,
+            w_rigid=w_rigid, reg_blend=reg_blend, face_target_area=face_target_area,
+            w_guard=w_guard, w_flip_mult=w_flip_mult, min_edge_len=min_edge_len,
+            face_area_min=face_area_min, face_area_max=face_area_max,
+            prox_a=prox_a, prox_b=prox_b, min_vertex_dist=min_vertex_dist,
+            w_box=w_box, box_bounds=box_bounds, w_anc=w_anc,
+        )
+
+        # Term (8)
+        gu_arr, gu_ptr = _as_optional_i32(goldi_u)
+        goldi_count = 0 if gu_arr is None else int(len(gu_arr))
+        gv_arr, gv_ptr = _as_optional_i32(goldi_v, goldi_count if goldi_count else None)
+        gdlo_arr, gdlo_ptr = _as_optional_f64(goldi_dlo, goldi_count if goldi_count else None)
+        gdhi_arr, gdhi_ptr = _as_optional_f64(goldi_dhi, goldi_count if goldi_count else None)
+        gw_arr, gw_ptr = _as_optional_f64(goldi_w, goldi_count if goldi_count else None)
+
+        # Term (9a)
+        wv_arr, wv_ptr = _as_optional_i32(wedge_v)
+        wedge_count = 0 if wv_arr is None else int(len(wv_arr))
+        wfa_arr, wfa_ptr = _as_optional_i32(wedge_fa, wedge_count if wedge_count else None)
+        wfb_arr, wfb_ptr = _as_optional_i32(wedge_fb, wedge_count if wedge_count else None)
+        wct_arr, wct_ptr = _as_optional_f64(wedge_cos_thr, wedge_count if wedge_count else None)
+        ww_arr, ww_ptr = _as_optional_f64(wedge_w, wedge_count if wedge_count else None)
+
+        # Term (9b)
+        du_arr, du_ptr = _as_optional_i32(dih_u)
+        dih_count = 0 if du_arr is None else int(len(du_arr))
+        dw_arr, dw_ptr = _as_optional_i32(dih_w, dih_count if dih_count else None)
+        dfa_arr, dfa_ptr = _as_optional_i32(dih_fa, dih_count if dih_count else None)
+        dfb_arr, dfb_ptr = _as_optional_i32(dih_fb, dih_count if dih_count else None)
+        ds_arr, ds_ptr = _as_optional_f64(dih_sign, dih_count if dih_count else None)
+
+        # Term (9c)
+        ff_arr, ff_ptr = _as_optional_i32(fan_f)
+        fan_count = 0 if ff_arr is None else int(len(ff_arr))
+        fv_arr, fv_ptr = _as_optional_i32(fan_v, fan_count if fan_count else None)
+        fex_arr, fex_ptr = _as_optional_f64(fan_ex, fan_count if fan_count else None)
+        fey_arr, fey_ptr = _as_optional_f64(fan_ey, fan_count if fan_count else None)
+
+        # Term (10)
+        su_arr, su_ptr = _as_optional_i32(stag_u)
+        stag_count = 0 if su_arr is None else int(len(su_arr))
+        sv_arr, sv_ptr = _as_optional_i32(stag_v, stag_count if stag_count else None)
+        sr_arr, sr_ptr = _as_optional_f64(stag_rmin, stag_count if stag_count else None)
+        if w_stag > 0.0 and stag_count > 0 and fz_arr is None:
+            raise ValueError("face_z is required when w_stag > 0 and stagger pairs are provided.")
+
+        req_v2 = CoUnfoldEvalInputV2(
+            base_req,
+            1 if use_target_scale_norm else 0,
+            float(r_base) if r_base is not None else 0.0,
+            goldi_count, gu_ptr, gv_ptr, gdlo_ptr, gdhi_ptr, gw_ptr, float(w_goldi),
+            wedge_count, wv_ptr, wfa_ptr, wfb_ptr, wct_ptr, ww_ptr, float(w_wedge),
+            dih_count, du_ptr, dw_ptr, dfa_ptr, dfb_ptr, ds_ptr, float(dih_eps_h), float(w_dih),
+            fan_count, ff_ptr, fv_ptr, fex_ptr, fey_ptr, float(fan_cos_tol), float(w_fan),
+            stag_count, su_ptr, sv_ptr, sr_ptr, float(stag_sigma), float(w_stag),
+        )
+        keep_v2 = (
+            keep_base,
+            gu_arr, gv_arr, gdlo_arr, gdhi_arr, gw_arr,
+            wv_arr, wfa_arr, wfb_arr, wct_arr, ww_arr,
+            du_arr, dw_arr, dfa_arr, dfb_arr, ds_arr,
+            ff_arr, fv_arr, fex_arr, fey_arr,
+            su_arr, sv_arr, sr_arr,
+        )
+        return req_v2, orig_shape, keep_v2
+
     def evaluate_v2(
         self,
         xy: np.ndarray,
@@ -747,7 +961,7 @@ class CoUnfoldKernel:
         if self._evaluate_v2 is None:
             raise RuntimeError("co_unfold_evaluate_v2 requires co_unfold_kernel ABI v2.")
 
-        base_req, orig_shape, keep_base, fz_arr = self._build_base_eval_input(
+        req_v2, orig_shape, _keep = self._build_v2_eval_input(
             xy,
             pair_a=pair_a, pair_b=pair_b, pair_weight=pair_weight, pair_margin=pair_margin,
             w_sep=w_sep, w_void=w_void, w_tgt=w_tgt, w_grid=w_grid,
@@ -760,56 +974,17 @@ class CoUnfoldKernel:
             face_area_min=face_area_min, face_area_max=face_area_max,
             prox_a=prox_a, prox_b=prox_b, min_vertex_dist=min_vertex_dist,
             w_box=w_box, box_bounds=box_bounds, w_anc=w_anc,
-        )
-
-        # Term (8)
-        gu_arr, gu_ptr = _as_optional_i32(goldi_u)
-        goldi_count = 0 if gu_arr is None else int(len(gu_arr))
-        gv_arr, gv_ptr = _as_optional_i32(goldi_v, goldi_count if goldi_count else None)
-        gdlo_arr, gdlo_ptr = _as_optional_f64(goldi_dlo, goldi_count if goldi_count else None)
-        gdhi_arr, gdhi_ptr = _as_optional_f64(goldi_dhi, goldi_count if goldi_count else None)
-        gw_arr, gw_ptr = _as_optional_f64(goldi_w, goldi_count if goldi_count else None)
-
-        # Term (9a)
-        wv_arr, wv_ptr = _as_optional_i32(wedge_v)
-        wedge_count = 0 if wv_arr is None else int(len(wv_arr))
-        wfa_arr, wfa_ptr = _as_optional_i32(wedge_fa, wedge_count if wedge_count else None)
-        wfb_arr, wfb_ptr = _as_optional_i32(wedge_fb, wedge_count if wedge_count else None)
-        wct_arr, wct_ptr = _as_optional_f64(wedge_cos_thr, wedge_count if wedge_count else None)
-        ww_arr, ww_ptr = _as_optional_f64(wedge_w, wedge_count if wedge_count else None)
-
-        # Term (9b)
-        du_arr, du_ptr = _as_optional_i32(dih_u)
-        dih_count = 0 if du_arr is None else int(len(du_arr))
-        dw_arr, dw_ptr = _as_optional_i32(dih_w, dih_count if dih_count else None)
-        dfa_arr, dfa_ptr = _as_optional_i32(dih_fa, dih_count if dih_count else None)
-        dfb_arr, dfb_ptr = _as_optional_i32(dih_fb, dih_count if dih_count else None)
-        ds_arr, ds_ptr = _as_optional_f64(dih_sign, dih_count if dih_count else None)
-
-        # Term (9c)
-        ff_arr, ff_ptr = _as_optional_i32(fan_f)
-        fan_count = 0 if ff_arr is None else int(len(ff_arr))
-        fv_arr, fv_ptr = _as_optional_i32(fan_v, fan_count if fan_count else None)
-        fex_arr, fex_ptr = _as_optional_f64(fan_ex, fan_count if fan_count else None)
-        fey_arr, fey_ptr = _as_optional_f64(fan_ey, fan_count if fan_count else None)
-
-        # Term (10)
-        su_arr, su_ptr = _as_optional_i32(stag_u)
-        stag_count = 0 if su_arr is None else int(len(su_arr))
-        sv_arr, sv_ptr = _as_optional_i32(stag_v, stag_count if stag_count else None)
-        sr_arr, sr_ptr = _as_optional_f64(stag_rmin, stag_count if stag_count else None)
-        if w_stag > 0.0 and stag_count > 0 and fz_arr is None:
-            raise ValueError("face_z is required when w_stag > 0 and stagger pairs are provided.")
-
-        req_v2 = CoUnfoldEvalInputV2(
-            base_req,
-            1 if use_target_scale_norm else 0,
-            float(r_base) if r_base is not None else 0.0,
-            goldi_count, gu_ptr, gv_ptr, gdlo_ptr, gdhi_ptr, gw_ptr, float(w_goldi),
-            wedge_count, wv_ptr, wfa_ptr, wfb_ptr, wct_ptr, ww_ptr, float(w_wedge),
-            dih_count, du_ptr, dw_ptr, dfa_ptr, dfb_ptr, ds_ptr, float(dih_eps_h), float(w_dih),
-            fan_count, ff_ptr, fv_ptr, fex_ptr, fey_ptr, float(fan_cos_tol), float(w_fan),
-            stag_count, su_ptr, sv_ptr, sr_ptr, float(stag_sigma), float(w_stag),
+            use_target_scale_norm=use_target_scale_norm, r_base=r_base,
+            goldi_u=goldi_u, goldi_v=goldi_v, goldi_dlo=goldi_dlo, goldi_dhi=goldi_dhi,
+            goldi_w=goldi_w, w_goldi=w_goldi,
+            wedge_v=wedge_v, wedge_fa=wedge_fa, wedge_fb=wedge_fb,
+            wedge_cos_thr=wedge_cos_thr, wedge_w=wedge_w, w_wedge=w_wedge,
+            dih_u=dih_u, dih_w=dih_w, dih_fa=dih_fa, dih_fb=dih_fb,
+            dih_sign=dih_sign, dih_eps_h=dih_eps_h, w_dih=w_dih,
+            fan_f=fan_f, fan_v=fan_v, fan_ex=fan_ex, fan_ey=fan_ey,
+            fan_cos_tol=fan_cos_tol, w_fan=w_fan,
+            stag_u=stag_u, stag_v=stag_v, stag_rmin=stag_rmin,
+            stag_sigma=stag_sigma, w_stag=w_stag,
         )
 
         energy = c_double(0.0)
@@ -817,14 +992,6 @@ class CoUnfoldKernel:
         grad_flat = np.empty(2 * self.n_nodes, dtype=np.float64) if return_grad else None
         grad_ptr = grad_flat.ctypes.data_as(DoublePointer) if grad_flat is not None else DoublePointer()
 
-        _keep = (
-            keep_base,
-            gu_arr, gv_arr, gdlo_arr, gdhi_arr, gw_arr,
-            wv_arr, wfa_arr, wfb_arr, wct_arr, ww_arr,
-            du_arr, dw_arr, dfa_arr, dfb_arr, ds_arr,
-            ff_arr, fv_arr, fex_arr, fey_arr,
-            su_arr, sv_arr, sr_arr,
-        )
         rc = self._evaluate_v2(
             self._handle,
             byref(req_v2),
@@ -840,6 +1007,217 @@ class CoUnfoldKernel:
         terms_dict = {name: float(terms[idx]) for idx, name in enumerate(TERM_NAMES_V2)}
         return float(energy.value), grad_out, terms_dict
 
+    def evaluate_v3(
+        self,
+        xy: np.ndarray,
+        *,
+        # ABI v1 base terms (0..7)
+        pair_a: Sequence[int] | np.ndarray | None = None,
+        pair_b: Sequence[int] | np.ndarray | None = None,
+        pair_weight: Sequence[float] | np.ndarray | None = None,
+        pair_margin: Sequence[float] | np.ndarray | None = None,
+        w_sep: float = 1.0,
+        w_void: float = 0.0,
+        w_tgt: float = 1.0,
+        w_grid: float = 1.0,
+        face_pressure: Sequence[float] | np.ndarray | None = None,
+        face_target_xy: np.ndarray | None = None,
+        has_target: Sequence[int] | np.ndarray | None = None,
+        rho_grid: np.ndarray | None = None,
+        grid_bounds: tuple[float, float, float, float] | None = None,
+        w_can: float = 0.0,
+        delta_vis: float = 0.01,
+        elevation_deg: float = 35.0,
+        face_z: Sequence[float] | np.ndarray | None = None,
+        can_u: Sequence[int] | np.ndarray | None = None,
+        can_v: Sequence[int] | np.ndarray | None = None,
+        can_weight: Sequence[float] | np.ndarray | None = None,
+        w_rigid: float = 0.0,
+        reg_blend: Sequence[float] | np.ndarray | None = None,
+        face_target_area: Sequence[float] | np.ndarray | None = None,
+        w_guard: float = 0.0,
+        w_flip_mult: float = 10.0,
+        min_edge_len: float = 0.0,
+        face_area_min: Sequence[float] | np.ndarray | None = None,
+        face_area_max: Sequence[float] | np.ndarray | None = None,
+        prox_a: Sequence[int] | np.ndarray | None = None,
+        prox_b: Sequence[int] | np.ndarray | None = None,
+        min_vertex_dist: float = 0.0,
+        w_box: float = 0.0,
+        box_bounds: tuple[float, float, float, float] | None = None,
+        w_anc: float = 0.0,
+        # ABI v2 scale normalization + terms (8..10)
+        use_target_scale_norm: bool = False,
+        r_base: float | None = None,
+        goldi_u: Sequence[int] | np.ndarray | None = None,
+        goldi_v: Sequence[int] | np.ndarray | None = None,
+        goldi_dlo: Sequence[float] | np.ndarray | None = None,
+        goldi_dhi: Sequence[float] | np.ndarray | None = None,
+        goldi_w: Sequence[float] | np.ndarray | None = None,
+        w_goldi: float = 0.0,
+        wedge_v: Sequence[int] | np.ndarray | None = None,
+        wedge_fa: Sequence[int] | np.ndarray | None = None,
+        wedge_fb: Sequence[int] | np.ndarray | None = None,
+        wedge_cos_thr: Sequence[float] | np.ndarray | None = None,
+        wedge_w: Sequence[float] | np.ndarray | None = None,
+        w_wedge: float = 0.0,
+        dih_u: Sequence[int] | np.ndarray | None = None,
+        dih_w: Sequence[int] | np.ndarray | None = None,
+        dih_fa: Sequence[int] | np.ndarray | None = None,
+        dih_fb: Sequence[int] | np.ndarray | None = None,
+        dih_sign: Sequence[float] | np.ndarray | None = None,
+        dih_eps_h: float = 0.25,
+        w_dih: float = 0.0,
+        fan_f: Sequence[int] | np.ndarray | None = None,
+        fan_v: Sequence[int] | np.ndarray | None = None,
+        fan_ex: Sequence[float] | np.ndarray | None = None,
+        fan_ey: Sequence[float] | np.ndarray | None = None,
+        fan_cos_tol: float = math.cos(0.175),
+        w_fan: float = 0.0,
+        stag_u: Sequence[int] | np.ndarray | None = None,
+        stag_v: Sequence[int] | np.ndarray | None = None,
+        stag_rmin: Sequence[float] | np.ndarray | None = None,
+        stag_sigma: float = 0.45,
+        w_stag: float = 0.0,
+        # Term (11): Oblique tilt & verticality sparsity
+        seg_a: Sequence[int] | np.ndarray | None = None,
+        seg_b: Sequence[int] | np.ndarray | None = None,
+        seg_dz: Sequence[float] | np.ndarray | None = None,
+        seg_w_vert: Sequence[float] | np.ndarray | None = None,
+        w_vert_default: float = 0.0,
+        eps_sparsity: float = 0.0,
+        tan_alpha_soft: float = math.tan(math.radians(22.0)),
+        tan_alpha_cap: float = math.tan(math.radians(35.0)),
+        w_tilt_soft: float = 0.0,
+        w_tilt_hard: float = 0.0,
+        # Term (12): Unequal-Z 3-point pillar smoothness
+        smooth_a: Sequence[int] | np.ndarray | None = None,
+        smooth_b: Sequence[int] | np.ndarray | None = None,
+        smooth_c: Sequence[int] | np.ndarray | None = None,
+        smooth_lam: Sequence[float] | np.ndarray | None = None,
+        smooth_coeff: Sequence[float] | np.ndarray | None = None,
+        w_smooth: float = 0.0,
+        # Term (13): Cluster parallel oblique pillar coherence
+        coh_a1: Sequence[int] | np.ndarray | None = None,
+        coh_b1: Sequence[int] | np.ndarray | None = None,
+        coh_dz1: Sequence[float] | np.ndarray | None = None,
+        coh_a2: Sequence[int] | np.ndarray | None = None,
+        coh_b2: Sequence[int] | np.ndarray | None = None,
+        coh_dz2: Sequence[float] | np.ndarray | None = None,
+        coh_coeff: Sequence[float] | np.ndarray | None = None,
+        w_cohere: float = 0.0,
+        # Term (14): Strict & Boundary 3D oblique pillar-face piercing avoidance
+        pierce_a: Sequence[int] | np.ndarray | None = None,
+        pierce_b: Sequence[int] | np.ndarray | None = None,
+        pierce_t: Sequence[float] | np.ndarray | None = None,
+        pierce_face: Sequence[int] | np.ndarray | None = None,
+        pierce_margin: Sequence[float] | np.ndarray | None = None,
+        w_pierce: float = 0.0,
+        return_grad: bool = True,
+    ) -> tuple[float, np.ndarray | None, dict[str, float]]:
+        """Evaluate extended 15-term Selective Oblique-Pillar energy and exact analytic gradient (ABI v3)."""
+        if not self._handle:
+            raise RuntimeError("CoUnfoldKernel handle has been closed.")
+        if self._evaluate_v3 is None:
+            raise RuntimeError("co_unfold_evaluate_v3 requires co_unfold_kernel ABI v3.")
+
+        req_v2, orig_shape, keep_v2 = self._build_v2_eval_input(
+            xy,
+            pair_a=pair_a, pair_b=pair_b, pair_weight=pair_weight, pair_margin=pair_margin,
+            w_sep=w_sep, w_void=w_void, w_tgt=w_tgt, w_grid=w_grid,
+            face_pressure=face_pressure, face_target_xy=face_target_xy, has_target=has_target,
+            rho_grid=rho_grid, grid_bounds=grid_bounds,
+            w_can=w_can, delta_vis=delta_vis, elevation_deg=elevation_deg, face_z=face_z,
+            can_u=can_u, can_v=can_v, can_weight=can_weight,
+            w_rigid=w_rigid, reg_blend=reg_blend, face_target_area=face_target_area,
+            w_guard=w_guard, w_flip_mult=w_flip_mult, min_edge_len=min_edge_len,
+            face_area_min=face_area_min, face_area_max=face_area_max,
+            prox_a=prox_a, prox_b=prox_b, min_vertex_dist=min_vertex_dist,
+            w_box=w_box, box_bounds=box_bounds, w_anc=w_anc,
+            use_target_scale_norm=use_target_scale_norm, r_base=r_base,
+            goldi_u=goldi_u, goldi_v=goldi_v, goldi_dlo=goldi_dlo, goldi_dhi=goldi_dhi,
+            goldi_w=goldi_w, w_goldi=w_goldi,
+            wedge_v=wedge_v, wedge_fa=wedge_fa, wedge_fb=wedge_fb,
+            wedge_cos_thr=wedge_cos_thr, wedge_w=wedge_w, w_wedge=w_wedge,
+            dih_u=dih_u, dih_w=dih_w, dih_fa=dih_fa, dih_fb=dih_fb,
+            dih_sign=dih_sign, dih_eps_h=dih_eps_h, w_dih=w_dih,
+            fan_f=fan_f, fan_v=fan_v, fan_ex=fan_ex, fan_ey=fan_ey,
+            fan_cos_tol=fan_cos_tol, w_fan=w_fan,
+            stag_u=stag_u, stag_v=stag_v, stag_rmin=stag_rmin,
+            stag_sigma=stag_sigma, w_stag=w_stag,
+        )
+
+        # Term (11)
+        sa_arr, sa_ptr = _as_optional_i32(seg_a)
+        seg_count = 0 if sa_arr is None else int(len(sa_arr))
+        sb_arr, sb_ptr = _as_optional_i32(seg_b, seg_count if seg_count else None)
+        sdz_arr, sdz_ptr = _as_optional_f64(seg_dz, seg_count if seg_count else None)
+        swv_arr, swv_ptr = _as_optional_f64(seg_w_vert, seg_count if seg_count else None)
+
+        # Term (12)
+        sma_arr, sma_ptr = _as_optional_i32(smooth_a)
+        smooth_count = 0 if sma_arr is None else int(len(sma_arr))
+        smb_arr, smb_ptr = _as_optional_i32(smooth_b, smooth_count if smooth_count else None)
+        smc_arr, smc_ptr = _as_optional_i32(smooth_c, smooth_count if smooth_count else None)
+        sml_arr, sml_ptr = _as_optional_f64(smooth_lam, smooth_count if smooth_count else None)
+        smk_arr, smk_ptr = _as_optional_f64(smooth_coeff, smooth_count if smooth_count else None)
+
+        # Term (13)
+        ca1_arr, ca1_ptr = _as_optional_i32(coh_a1)
+        coh_count = 0 if ca1_arr is None else int(len(ca1_arr))
+        cb1_arr, cb1_ptr = _as_optional_i32(coh_b1, coh_count if coh_count else None)
+        cdz1_arr, cdz1_ptr = _as_optional_f64(coh_dz1, coh_count if coh_count else None)
+        ca2_arr, ca2_ptr = _as_optional_i32(coh_a2, coh_count if coh_count else None)
+        cb2_arr, cb2_ptr = _as_optional_i32(coh_b2, coh_count if coh_count else None)
+        cdz2_arr, cdz2_ptr = _as_optional_f64(coh_dz2, coh_count if coh_count else None)
+        ck_arr, ck_ptr = _as_optional_f64(coh_coeff, coh_count if coh_count else None)
+
+        # Term (14)
+        pa3_arr, pa3_ptr = _as_optional_i32(pierce_a)
+        pierce_count = 0 if pa3_arr is None else int(len(pa3_arr))
+        pb3_arr, pb3_ptr = _as_optional_i32(pierce_b, pierce_count if pierce_count else None)
+        pt3_arr, pt3_ptr = _as_optional_f64(pierce_t, pierce_count if pierce_count else None)
+        pf3_arr, pf3_ptr = _as_optional_i32(pierce_face, pierce_count if pierce_count else None)
+        pm3_arr, pm3_ptr = _as_optional_f64(pierce_margin, pierce_count if pierce_count else None)
+
+        req_v3 = CoUnfoldEvalInputV3(
+            req_v2,
+            seg_count, sa_ptr, sb_ptr, sdz_ptr, swv_ptr,
+            float(w_vert_default), float(eps_sparsity),
+            float(tan_alpha_soft), float(tan_alpha_cap),
+            float(w_tilt_soft), float(w_tilt_hard),
+            smooth_count, sma_ptr, smb_ptr, smc_ptr, sml_ptr, smk_ptr, float(w_smooth),
+            coh_count, ca1_ptr, cb1_ptr, cdz1_ptr, ca2_ptr, cb2_ptr, cdz2_ptr, ck_ptr, float(w_cohere),
+            pierce_count, pa3_ptr, pb3_ptr, pt3_ptr, pf3_ptr, pm3_ptr, float(w_pierce),
+        )
+
+        energy = c_double(0.0)
+        terms = np.zeros(15, dtype=np.float64)
+        grad_flat = np.empty(2 * self.n_nodes, dtype=np.float64) if return_grad else None
+        grad_ptr = grad_flat.ctypes.data_as(DoublePointer) if grad_flat is not None else DoublePointer()
+
+        _keep = (
+            keep_v2,
+            sa_arr, sb_arr, sdz_arr, swv_arr,
+            sma_arr, smb_arr, smc_arr, sml_arr, smk_arr,
+            ca1_arr, cb1_arr, cdz1_arr, ca2_arr, cb2_arr, cdz2_arr, ck_arr,
+            pa3_arr, pb3_arr, pt3_arr, pf3_arr, pm3_arr,
+        )
+        rc = self._evaluate_v3(
+            self._handle,
+            byref(req_v3),
+            byref(energy),
+            grad_ptr,
+            terms.ctypes.data_as(DoublePointer),
+        )
+        del _keep
+        if rc != 0:
+            raise RuntimeError(f"Native co_unfold_evaluate_v3 failed with status {rc}.")
+
+        grad_out = grad_flat.reshape(orig_shape) if grad_flat is not None else None
+        terms_dict = {name: float(terms[idx]) for idx, name in enumerate(TERM_NAMES_V3)}
+        return float(energy.value), grad_out, terms_dict
+
     def make_lbfgs_objective(self, **eval_kwargs):
         """Return a SciPy L-BFGS-B callable f(x_flat) -> (energy, grad_flat) using ABI v1."""
         def _obj(x_flat: np.ndarray) -> tuple[float, np.ndarray]:
@@ -852,6 +1230,14 @@ class CoUnfoldKernel:
         """Return a SciPy L-BFGS-B callable f(x_flat) -> (energy, grad_flat) using ABI v2."""
         def _obj(x_flat: np.ndarray) -> tuple[float, np.ndarray]:
             e, g, _ = self.evaluate_v2(x_flat, return_grad=True, **eval_kwargs)
+            assert g is not None
+            return e, g
+        return _obj
+
+    def make_lbfgs_objective_v3(self, **eval_kwargs):
+        """Return a SciPy L-BFGS-B callable f(x_flat) -> (energy, grad_flat) using ABI v3."""
+        def _obj(x_flat: np.ndarray) -> tuple[float, np.ndarray]:
+            e, g, _ = self.evaluate_v3(x_flat, return_grad=True, **eval_kwargs)
             assert g is not None
             return e, g
         return _obj

@@ -298,22 +298,28 @@ class TestViewerAdaptiveZ(unittest.TestCase):
         for marker in (
             "LAYER_MULTI_STOPS",
             "FILLET_RATIO = 0.14",
+            "OBLIQUE_TILT_THRESHOLD_DEG = 1.0",
             "function computeSharedPillarOpacity(",
+            "function parseLayerNodeCoords(",
+            "function nodeXYAtLayer(",
+            "function applyUnitZQuaternion(",
             "function polygonSignedArea2D(",
             "function filletPolygonRing2D(",
             "function layerColorNormalizedT(",
             "function sampleLayerMultiColor(",
             "function parseInitialXY(",
             "isNarrowZSliceBand(",
+            "buildObliqueCylinderSegments(",
             "buildSharedVertexPillars(",
             "buildZSlicePillars(",
             "buildDisplacementGhosts(",
+            "detailObliqueStats:",
             'params.get("color")',
             'params.get("dispghost")',
             'params.get("fillet")',
             'params.get("pillars")',
         ):
-            self.assertIn(marker, self.js_text, f"Missing Rev. 4 viewer symbol: {marker}")
+            self.assertIn(marker, self.js_text, f"Missing Rev. 5 viewer symbol: {marker}")
 
     def test_adaptive_z_symbols_and_z_axis_tracking(self) -> None:
         for symbol in (
@@ -2167,6 +2173,403 @@ assert.equal(verifiedCount, 16);
             proc.returncode,
             0,
             f"Node real pilot layout load test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
+        )
+
+    def test_runtime_oblique_pillars_3d_piercing_and_backward_compat_via_node(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed on PATH")
+
+        stripped_js = re.sub(
+            r"launch\(\)\.catch\([\s\S]*?\);\s*$",
+            "",
+            self.js_text,
+        )
+        self.assertNotEqual(stripped_js, self.js_text, "Failed to strip launch() bootstrap for Node harness")
+
+        harness = (
+            'import assert from "node:assert/strict";\n'
+            + """
+globalThis.document = {
+    getElementById: () => null,
+    createElement: () => ({
+        width: 160,
+        height: 48,
+        getContext: () => ({
+            clearRect() {},
+            fillRect() {},
+            fillText() {},
+        }),
+    }),
+};
+"""
+            + stripped_js
+            + """
+
+class MockColor {
+    constructor(v = 0xffffff) { this.set(v); }
+    set(v) {
+        if (v instanceof MockColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; }
+        let n = 0xffffff;
+        if (typeof v === "string" && v.startsWith("#")) n = Number.parseInt(v.slice(1), 16);
+        else if (typeof v === "number") n = v;
+        this.r = ((n >> 16) & 255) / 255;
+        this.g = ((n >> 8) & 255) / 255;
+        this.b = (n & 255) / 255;
+        return this;
+    }
+    clone() { return new MockColor(this); }
+    copy(o) { this.r = o.r; this.g = o.g; this.b = o.b; return this; }
+    getHexString() {
+        const toByte = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0");
+        return "#" + toByte(this.r) + toByte(this.g) + toByte(this.b);
+    }
+}
+class MockVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
+class MockVec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    equals(o) { return this.x === o.x && this.y === o.y && this.z === o.z; }
+}
+class MockQuat {
+    constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; }
+    set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+}
+class MockAttr {
+    constructor(arr, s) { this.array = arr; this.itemSize = s; this.needsUpdate = false; }
+    setXYZ(i, x, y, z) { this.array[i * 3] = x; this.array[i * 3 + 1] = y; this.array[i * 3 + 2] = z; }
+}
+class MockGeometry {
+    constructor() { this.attrs = new Map(); this.userData = {}; }
+    setFromPoints(pts) { this.points = pts; return this; }
+    setAttribute(name, attr) { this.attrs.set(name, attr); return this; }
+    getAttribute(name) { return this.attrs.get(name); }
+    setIndex(idx) { this.index = idx; return this; }
+    computeVertexNormals() {}
+    rotateX() { return this; }
+    rotateZ() { return this; }
+    dispose() {}
+}
+class MockMaterial {
+    constructor(opts = {}) {
+        this.color = new MockColor(opts.color ?? 0xffffff);
+        this.opacity = opts.opacity ?? 1;
+        this.transparent = opts.transparent ?? false;
+        this.depthTest = opts.depthTest ?? true;
+        this.depthWrite = opts.depthWrite ?? true;
+        this.linewidth = opts.linewidth ?? 1;
+    }
+    dispose() {}
+}
+class MockObject {
+    constructor(geometry = null, material = null) {
+        this.geometry = geometry;
+        this.material = material;
+        this.position = new MockVec3();
+        this.quaternion = new MockQuat();
+        this.scale = new MockVec3(1, 1, 1);
+        this.visible = true;
+        this.renderOrder = 0;
+        this.userData = {};
+    }
+    computeLineDistances() {}
+}
+class MockGroup extends MockObject {
+    constructor() { super(); this.children = []; }
+    add(...objs) { this.children.push(...objs); }
+    clear() { this.children = []; }
+    traverse(fn) {
+        fn(this);
+        for (const child of this.children) {
+            if (typeof child.traverse === "function") child.traverse(fn);
+            else fn(child);
+        }
+    }
+}
+class MockTexture { dispose() {} }
+class MockSprite extends MockObject { constructor(m) { super(null, m); } }
+const MockTHREE = {
+    Color: MockColor,
+    Vector2: MockVec2,
+    Vector3: MockVec3,
+    Quaternion: MockQuat,
+    Float32BufferAttribute: MockAttr,
+    BufferGeometry: MockGeometry,
+    RingGeometry: MockGeometry,
+    CylinderGeometry: MockGeometry,
+    MeshBasicMaterial: MockMaterial,
+    MeshStandardMaterial: MockMaterial,
+    LineBasicMaterial: MockMaterial,
+    LineDashedMaterial: MockMaterial,
+    PointsMaterial: MockMaterial,
+    SpriteMaterial: MockMaterial,
+    CanvasTexture: MockTexture,
+    Mesh: MockObject,
+    Line: MockObject,
+    LineLoop: MockObject,
+    LineSegments: MockObject,
+    Points: MockObject,
+    Sprite: MockSprite,
+    Group: MockGroup,
+    DoubleSide: 2,
+    BackSide: 1,
+    ShapeUtils: {
+        area(pts) {
+            let sum = 0;
+            for (let i = 0; i < pts.length; i++) {
+                const a = pts[i];
+                const b = pts[(i + 1) % pts.length];
+                sum += a.x * b.y - b.x * a.y;
+            }
+            return sum / 2;
+        },
+        triangulateShape(pts) {
+            const tris = [];
+            for (let i = 1; i < pts.length - 1; i++) tris.push([0, i, i + 1]);
+            return tris;
+        },
+    },
+};
+
+function rotateUnitZByQuat(q) {
+    // Rotate (0, 0, 1) by unit quaternion (x, y, z, w).
+    return {
+        x: 2 * (q.x * q.z + q.w * q.y),
+        y: 2 * (q.y * q.z - q.w * q.x),
+        z: 1 - 2 * (q.x * q.x + q.y * q.y),
+    };
+}
+
+// Synthetic 3D oblique dataset:
+// - Mixed numeric IDs (10, 11, ...) and string IDs ("hub_obq", "v_vert")
+// - Adaptive heights [0, 0.5, 2.0] => plane layer 1 is at fraction t = 0.5 / 2.0 = 0.25 between layer 0 and layer 2.
+// - "hub_obq": layer 0 at (0.0, 0.5), layer 2 at (1.0, 0.5) => oblique segment intersects layer 1 at EXACTLY (0.25, 0.5)!
+// - Non-member polygon e_hit on layer 1 covers [0.15, 0.35] x [0.35, 0.65] => MUST be pierced at (0.25, 0.5).
+// - Non-member polygon e_base_only on layer 1 covers [-0.1, 0.1] x [0.35, 0.65] (contains base (0.0, 0.5), NOT 3D intersection) => MUST NOT be pierced!
+// - Numeric node 10 ("v_num_obq") displaced on layer 2 to (1.4, 0.2) outside base [0, 1]^2 => boundsOf MUST expand to >= 1.4!
+// - "v_vert" stays at (0.85, 0.85) on layers 0 & 2 => strictly vertical slate pillar.
+const obliquePayload = {
+    nodes: [
+        { id: "hub_obq", x: 0.0, y: 0.5, label: "ObliqueHub" },
+        { id: "v_vert", x: 0.85, y: 0.85, label: "VerticalAnchor" },
+        { id: 10, x: 0.2, y: 0.1, label: "NumNode10" },
+        { id: 11, x: 0.4, y: 0.2, label: "NumNode11" },
+        { id: 12, x: 0.9, y: 0.9, label: "NumNode12" },
+        { id: 20, x: 0.15, y: 0.35 },
+        { id: 21, x: 0.35, y: 0.35 },
+        { id: 22, x: 0.35, y: 0.65 },
+        { id: 23, x: 0.15, y: 0.65 },
+        { id: 30, x: -0.1, y: 0.35 },
+        { id: 31, x: 0.1, y: 0.35 },
+        { id: 32, x: 0.1, y: 0.65 },
+        { id: 33, x: -0.1, y: 0.65 },
+    ],
+    hyperedges: [
+        { id: "e_l0", nodes: ["hub_obq", "v_vert", 10], layer: 0 },
+        { id: "e_hit", nodes: [20, 21, 22, 23], layer: 1 },
+        { id: "e_base_only", nodes: [30, 31, 32, 33], layer: 1 },
+        { id: "e_l2", nodes: ["v_vert", 11, 10, "hub_obq"], layer: 2 },
+    ],
+    layer_heights: [0.0, 0.5, 2.0],
+    z_spacing: { mode: "adaptive", delta_h: [0.5, 1.5], z_step_ratio: 0.25, k_ref: 3 },
+    layer_node_coords: {
+        "2": {
+            "hub_obq": [1.0, 0.5],
+            "10": [1.4, 0.2],
+        },
+    },
+    oblique_meta: {
+        alpha_cap_deg: 35.0,
+        vpr_segments: 0.33,
+        cluster_count: 1,
+    },
+};
+
+// 1. Parsing, mixed string/numeric ID lookup, fallback, and boundsOf expansion.
+const parsed = dataset(obliquePayload);
+assert.equal(parsed.hasObliqueCoords, true);
+assert.equal(parsed.obliqueMeta.alpha_cap_deg, 35.0);
+assert.deepEqual(nodeXYAtLayer(parsed, parsed.nodes.get("hub_obq"), 0), { x: 0.0, y: 0.5 });
+assert.deepEqual(nodeXYAtLayer(parsed, parsed.nodes.get("hub_obq"), 2), { x: 1.0, y: 0.5 });
+assert.deepEqual(nodeXYAtLayer(parsed, parsed.nodes.get(10), 2), { x: 1.4, y: 0.2 });
+assert.deepEqual(nodeXYAtLayer(parsed, parsed.nodes.get("v_vert"), 2), { x: 0.85, y: 0.85 });
+
+const bnd = boundsOf([parsed]);
+assert.ok(bnd.right >= 1.4 - 1e-12, `boundsOf must include layer_node_coords max X (1.4), got ${bnd.right}`);
+assert.ok(bnd.left <= -0.1 + 1e-12, `boundsOf must include min X (-0.1), got ${bnd.left}`);
+
+// 2. Legacy JSON without layer_node_coords -> full backward compatibility.
+const legacyPayload = {
+    nodes: obliquePayload.nodes,
+    hyperedges: obliquePayload.hyperedges,
+    layer_heights: obliquePayload.layer_heights,
+    z_spacing: obliquePayload.z_spacing,
+};
+const legacyParsed = dataset(legacyPayload);
+assert.equal(legacyParsed.hasObliqueCoords, false);
+assert.equal(legacyParsed.obliqueMeta, null);
+assert.deepEqual(nodeXYAtLayer(legacyParsed, legacyParsed.nodes.get("hub_obq"), 2), { x: 0.0, y: 0.5 });
+// Malformed layer_node_coords -> safe fallback without throwing.
+const badCoordsParsed = dataset({ ...legacyPayload, layer_node_coords: { "2": { "hub_obq": [Number.NaN, 1], "missing": [2, 3] } } });
+assert.equal(badCoordsParsed.hasObliqueCoords, false);
+
+// 3. Build View & verify per-layer polygon/vertex placement and 2-bucket shared pillars (vertical slate vs oblique deep steel-blue).
+const view = Object.create(View.prototype);
+view.THREE = MockTHREE;
+view.slot = "a";
+view.styleMode = "fill";
+view.objects = new MockGroup();
+view.focusGroup = new MockGroup();
+view.highlight = new MockGroup();
+view.cues = new MockGroup();
+view.lights = {};
+view.stage = { clientWidth: 800, clientHeight: 600 };
+view.renderer = { setClearColor() {}, render() {} };
+view.camera = { zoom: 1, getWorldDirection(out) { return out.set(-1, -1, -1); } };
+view.drawOverview = () => {};
+view.element = { hidden: false, querySelector: () => ({ textContent: "", hidden: false }) };
+view.zSpacingModeOverride = null;
+view.data = parsed;
+view.rebuild(bnd, "light", true);
+
+// Check vertex markers on layer 0 vs layer 2 reflect displaced layer_node_coords.
+const ptHubL0 = view.points.find((p) => p.node.id === "hub_obq" && p.height === 0);
+const ptHubL2 = view.points.find((p) => p.node.id === "hub_obq" && p.height === 2);
+assert.ok(ptHubL0 && ptHubL2);
+assert.ok(Math.abs(ptHubL2.x - ptHubL0.x - (1.0 / bnd.span)) < 1e-12, "Layer 2 vertex marker must shift to layer_node_coords");
+
+const baseState = {
+    selected: null,
+    low: 0,
+    high: 2,
+    step: 0.25,
+    expand: 1.0,
+    theme: "light",
+    lang: "ja",
+    framing: "full",
+    xray: false,
+    cues: true,
+    opaque: false,
+    fillet: true,
+    pillars: true,
+    hubPillars: false,
+    anonymize: false,
+    pierce: true,
+    zghost: false,
+    dispGhost: false,
+    colorMode: "layer_multi",
+    zSpacingMode: "adaptive",
+};
+
+view.prepare(baseState);
+assert.equal(view.highlight.visible, true);
+assert.equal(view.sharedPillarCount, 3, "Three multi-layer shared vertices: hub_obq, v_vert, 10");
+const vertSegs = view.sharedPillarSegments.filter((s) => s.userData.role === "pillar_shared");
+const obqSegs = view.sharedPillarSegments.filter((s) => s.userData.role === "pillar_shared_oblique");
+assert.ok(vertSegs.length > 0, "Expected neutral-slate vertical shared pillar bucket");
+assert.ok(obqSegs.length > 0, "Expected deep steel-blue oblique shared pillar bucket");
+for (const seg of vertSegs) {
+    assert.equal(seg.material.color.getHexString(), "#475569");
+    assert.equal(seg.material.depthTest, true);
+    assert.equal(seg.userData.isOblique, false);
+}
+for (const seg of obqSegs) {
+    assert.equal(seg.material.color.getHexString(), "#1d4ed8");
+    assert.notEqual(seg.material.color.getHexString(), "#be123c");
+    assert.equal(seg.material.depthTest, true);
+    assert.equal(seg.userData.isOblique, true);
+    assert.ok(seg.material.opacity > vertSegs[0].material.opacity, "Oblique pillars should have slightly higher visibility than vertical");
+}
+// Verify intermediate layer-1 linear interpolation split on oblique bucket (0 -> 1 and 1 -> 2).
+const obq01 = obqSegs.find((s) => Math.abs(s.userData.lowerHeight - 0) < 1e-8 && Math.abs(s.userData.upperHeight - 1) < 1e-8);
+const obq12 = obqSegs.find((s) => Math.abs(s.userData.lowerHeight - 1) < 1e-8 && Math.abs(s.userData.upperHeight - 2) < 1e-8);
+assert.ok(obq01 && obq12, "Oblique shared pillar spanning 0->2 must split at intermediate sortedHeight 1");
+// Check hub_obq midpoint at layer 1 matches exact 3D interpolation x = 0.25 (normalized).
+const [expX1, expY1] = view.xy({ x: 0.25, y: 0.5 });
+const hasExpectedSplitPt = obq01.geometry.points.some(
+    (p) => Math.abs(p.x - expX1) < 1e-9 && Math.abs(p.y - expY1) < 1e-9 && Math.abs(p.z - view.heightToZ(1)) < 1e-9,
+);
+assert.ok(hasExpectedSplitPt, "Oblique split point at layer 1 must match exact adaptive-Z linear interpolation (0.25, 0.5)");
+
+// Even under xray=true, both vertical and oblique shared pillar buckets keep depthTest=true and layer-interleaved renderOrder.
+view.state = { ...baseState, xray: true };
+view.render();
+for (const seg of view.sharedPillarSegments) {
+    assert.equal(seg.material.depthTest, true);
+    assert.ok(seg.renderOrder < 1e5);
+}
+
+// 4. 1-hop selection of oblique hub ("hub_obq"): Quaternion cylinders (zero NaN, exact direction), exact 3D piercing ring, on-demand drops, & stats.
+const hubKey = parsed.nodes.get("hub_obq").key;
+view.prepare({ ...baseState, selected: hubKey });
+assert.equal(view.highlight.visible, true);
+assert.equal(view.pillarSegments.length, 2, "0->2 pillar splits into 0->1 and 1->2 cylinder segments");
+for (const seg of view.pillarSegments) {
+    const q = seg.quaternion;
+    assert.ok(
+        Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z) && Number.isFinite(q.w),
+        "Cylinder quaternion must have zero NaN",
+    );
+    const qNorm = Math.hypot(q.x, q.y, q.z, q.w);
+    assert.ok(Math.abs(qNorm - 1.0) < 1e-9, `Quaternion must be unit length, got ${qNorm}`);
+    const p0 = seg.userData.p0;
+    const p1 = seg.userData.p1;
+    const len = Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z);
+    const rot = rotateUnitZByQuat(q);
+    assert.ok(Math.abs(rot.x - (p1.x - p0.x) / len) < 1e-9);
+    assert.ok(Math.abs(rot.y - (p1.y - p0.y) / len) < 1e-9);
+    assert.ok(Math.abs(rot.z - (p1.z - p0.z) / len) < 1e-9);
+    // Must be genuinely tilted (non-identity rotation).
+    assert.ok(Math.hypot(q.x, q.y) > 0.1, "Oblique selected pillar must rotate away from vertical Z axis");
+}
+
+// Exact 3D line-plane piercing: MUST hit e_hit at (0.25, 0.5) and MUST NOT falsely hit e_base_only at (0.0, 0.5).
+const primaryRings = view.pierceRingMeshes.filter((m) => m.userData.isPiercePrimary);
+assert.equal(primaryRings.length, 1, "Exact 3D piercing must detect e_hit only (no false positive on e_base_only)");
+assert.equal(primaryRings[0].userData.edgeId, "e_hit");
+assert.equal(primaryRings[0].userData.pierceKind, "strict");
+assert.ok(Math.abs(primaryRings[0].position.x - expX1) < 1e-9, "Pierce ring X must lie on exact 3D intersection (0.25)");
+assert.ok(Math.abs(primaryRings[0].position.y - expY1) < 1e-9, "Pierce ring Y must lie on exact 3D intersection (0.5)");
+
+// Selected oblique stats & JA/EN I18N formatting.
+assert.ok(view.selectedObliqueStats !== null);
+assert.equal(view.selectedObliqueStats.segmentCount, 1);
+assert.equal(view.selectedObliqueStats.obliqueSegmentCount, 1);
+assert.equal(view.selectedObliqueStats.piercingCount, 1);
+assert.ok(view.selectedObliqueStats.maxTiltDeg > 40 && view.selectedObliqueStats.maxTiltDeg < 70);
+const jaStatsText = I18N.ja.detailObliqueStats(view.selectedObliqueStats.maxTiltDeg.toFixed(1), 1, 1, 1);
+const enStatsText = I18N.en.detailObliqueStats(view.selectedObliqueStats.maxTiltDeg.toFixed(1), 1, 1, 1);
+assert.ok(jaStatsText.includes("傾き最大") && jaStatsText.includes("3D 貫通 1"));
+assert.ok(enStatsText.includes("Max tilt") && enStatsText.includes("3D pierce 1"));
+assert.ok(!/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(enStatsText), "EN oblique stats must not leak Japanese");
+
+// On-demand vertical drop guides for displaced layer 2 of oblique selection.
+assert.ok(view.footprintObjects.length >= 4, "Oblique selection cues must include vertical drop guide(s) to z=0");
+
+// 5. 1-hop selection of vertical anchor ("v_vert"): identity quaternion, 0 oblique segments, 0 piercings.
+const vertKey = parsed.nodes.get("v_vert").key;
+view.prepare({ ...baseState, selected: vertKey });
+assert.equal(view.pillarSegments.length, 2);
+for (const seg of view.pillarSegments) {
+    assert.ok(Math.abs(seg.quaternion.x) < 1e-12 && Math.abs(seg.quaternion.y) < 1e-12 && Math.abs(seg.quaternion.w - 1) < 1e-12);
+}
+assert.equal(view.selectedObliqueStats.obliqueSegmentCount, 0);
+assert.equal(view.selectedObliqueStats.maxTiltDeg, 0);
+assert.equal(view.selectedObliqueStats.piercingCount, 0);
+"""
+        )
+
+        proc = subprocess.run(
+            [node, "--input-type=module"],
+            input=harness,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Node runtime oblique pillar & 3D piercing test failed (rc={proc.returncode}): {proc.stderr or proc.stdout}",
         )
 
 
