@@ -1,0 +1,171 @@
+{
+  "experiment_id": "visnotes_co_unfolding_pilot_01",
+  "provenance": {
+    "experiment_id": "visnotes_co_unfolding_pilot_01",
+    "started_utc": "2026-12-18T02:49:40.288000+00:00",
+    "git_branch": "feat/visnotes-global-xy-z-unfolding",
+    "git_commit": "197093235414d5ef9fcb2d7e4e8fd1fa7af2d95a",
+    "git_dirty": false,
+    "git_dirty_files": [],
+    "compact_search_library": "native/build/compact_search.dll",
+    "compact_search_sha256": "7ec8c9fbd4f10cc1f5c8c38ad73f9183a442524fddfaec04f358c64ede5d513b",
+    "co_unfold_kernel_library": "native/build/co_unfold_kernel.dll",
+    "co_unfold_kernel_sha256": "485983cced1385151f14b358b2126acfbf92ec6b196ed25b4846b44ba7b369fc",
+    "environment": {
+      "python": "3.11.5",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "shapely": "2.1.2",
+      "geos": "3.13.1",
+      "thread_limits": {
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1"
+      }
+    },
+    "command": [
+      "experiments/visnotes_co_unfolding_pilot_01/run_pilot.py",
+      "--z-budget-mid",
+      "3000",
+      "--z-budget-final",
+      "8000",
+      "--t-alt",
+      "2",
+      "--seed",
+      "0"
+    ]
+  },
+  "budget_policy": {
+    "seed": 0,
+    "t_alt": 2,
+    "z_budget_mid": 3000,
+    "z_budget_final": 8000,
+    "pareto_taus": [
+      "0.00",
+      "0.06",
+      "0.15",
+      "0.25",
+      "0.40",
+      "inf"
+    ],
+    "blind_taus": [
+      "0.06",
+      "0.15",
+      "0.25",
+      "0.40",
+      "inf"
+    ],
+    "ablation_targets": [
+      {
+        "dataset": "marseille_fixed",
+        "mode": "free",
+        "tau": "inf"
+      },
+      {
+        "dataset": "dblp_tvcg",
+        "mode": "bounded",
+        "tau": "0.25"
+      },
+      {
+        "dataset": "vispubdata_2010_2021_lcc",
+        "mode": "free",
+        "tau": "inf"
+      }
+    ],
+    "ablation_variants": [
+      "full",
+      "wo_cluster_detangler",
+      "wo_layer_pressure",
+      "wo_void_potential",
+      "wo_elastic_to_rigid",
+      "wo_canopy_sep",
+      "wo_local_polish"
+    ],
+    "fairness_policy": "All methods share dataset-fixed WYSIWYG canonical_z_step(K_ref), unified z_budget_final, and single-threaded BLAS. Blind-XY-Unfold uses the exact same sparse C++17 CoUnfoldKernel, same soft barriers, same frozen_mask, same Elastic-to-Rigid schedule, same t_alt, and same tau/canvas as Proposed. Qu2022-Style-Reg is recorded transparently as the XY-Z paradox contrast."
+  },
+  "datasets": {
+    "dblp_tvcg": {
+      "display_name": "DBLP-TVCG '15-'17",
+      "short_name": "TVCG '15-'17",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/dblp_tvcg.json",
+      "input_sha256": "01ae9296276fb8bd103aaa15dde63d0a45b08d087acd9088ef2d4b1942226fcf",
+      "problem_signature": "67a7bc74ba2108ed78dae559d3482ffbce276aea5f099f38a9f6e9669bcb511a",
+      "vertex_count": 1008,
+      "hyperedge_count": 429,
+      "face_count": 361,
+      "overlap_count": 973,
+      "nonsharing_overlap_count": 634,
+      "w0_ratio": 0.6515930113052415,
+      "init_omega": 10,
+      "k_ref": 10,
+      "delta_vis": 0.05333333333333333,
+      "k_pack_before": 1,
+      "canvas_area": 589.9227892517204,
+      "s_ref": 24.406816675223975
+    },
+    "marseille_fixed": {
+      "display_name": "Marseilles '13",
+      "short_name": "Marseilles '13",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/marseille_fixed.json",
+      "input_sha256": "cd241230e59ae91f342b1a46da0944363003e46ee78ec8a39e4860d0ff1f7aa9",
+      "problem_signature": "784b156313c446ebf9bc027edabff95703529e431872b564d157018a28a8918c",
+      "vertex_count": 137,
+      "hyperedge_count": 126,
+      "face_count": 126,
+      "overlap_count": 2243,
+      "nonsharing_overlap_count": 1881,
+      "w0_ratio": 0.8386090057958092,
+      "init_omega": 34,
+      "k_ref": 34,
+      "delta_vis": 0.022727272727272728,
+      "k_pack_before": 1,
+      "canvas_area": 98.83964662523951,
+      "s_ref": 10.4
+    },
+    "dblp_tpami_2020": {
+      "display_name": "DBLP-TPAMI '13-'20",
+      "short_name": "TPAMI '13-'20",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami_2020.json",
+      "input_sha256": "9b4a28bcd600b0619ba8b0d9d8a6e536863638e4ff7010c43641fb839fd7a360",
+      "problem_signature": "c28aa45e56de48ba20689c2879950cf7c06b3669e3383dfcf8bfec9515f5d5fe",
+      "vertex_count": 2054,
+      "hyperedge_count": 947,
+      "face_count": 815,
+      "overlap_count": 21127,
+      "nonsharing_overlap_count": 19859,
+      "w0_ratio": 0.9399820135371799,
+      "init_omega": 45,
+      "k_ref": 46,
+      "delta_vis": 0.016666666666666666,
+      "k_pack_before": 2,
+      "canvas_area": 565.7852604549005,
+      "s_ref": 21.842172522738387
+    },
+    "vispubdata_2010_2021_lcc": {
+      "display_name": "Vispubdata '10-'21 LCC",
+      "short_name": "Vispubdata LCC",
+      "tier": "scale1k",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/vispubdata_2010_2021_lcc.json",
+      "input_sha256": "7376d37182469e1ded89c74a891394cf1ac6938da70e7f67a6d938256e46fdc0",
+      "problem_signature": "94e1b16350608ff09b8fbf73da86b76c46a12269490dd2fbdd4cbfa07035e3a8",
+      "vertex_count": 2988,
+      "hyperedge_count": 1419,
+      "face_count": 1228,
+      "overlap_count": 20881,
+      "nonsharing_overlap_count": 15607,
+      "w0_ratio": 0.747425889564676,
+      "init_omega": 38,
+      "k_ref": 38,
+      "delta_vis": 0.02027027027027027,
+      "k_pack_before": 1,
+      "canvas_area": 5973.501609291464,
+      "s_ref": 70.882727740082
+    }
+  }
+}
