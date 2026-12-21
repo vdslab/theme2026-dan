@@ -44,12 +44,14 @@ from native.compact_search import (
 METHODS = ("greedy-input", "greedy-size", "greedy-degree", "dsatur", "anneal")
 OBJECTIVES = ("pillar", "squared", "hybrid", "degree-span")
 MOVES = ("move", "kempe", "swap", "shift")
+GUIDED_MOVES = ("canopy_flip", "hub_squeeze", "piercing_escape")
 BACKENDS = ("auto", "native", "python")
 WARM_START_BUDGET_MODES = ("even", "frontloaded", "per-stage")
 PENETRATION_MODES = ("inclusive", "strict")
 PROJ_MODES = ("4dir", "single")
 BUDGET_MODES = ("total", "search")
 DEFAULT_MOVE_WEIGHTS = {"move": 40, "kempe": 40, "swap": 10, "shift": 10}
+DEFAULT_CANOPY_KAPPA_MIN = 0.05
 IMPROVEMENT_TOLERANCE = 1e-9
 SHIFT_CACHE_AFTER = 6
 AREA_TOLERANCE = 1e-9
@@ -113,11 +115,63 @@ class SearchInputV2(Structure):
     ]
 
 
+class SearchInputV4(Structure):
+    _fields_ = [
+        ("n", c_int32), ("cap", c_int32), ("budget", c_int32), ("flags", c_int32),
+        ("quadratic_factor", c_double), ("reg", c_double), ("degree_factor", c_double),
+        ("gamma", c_double), ("remaining_seconds", c_double),
+        ("target_acceptance", c_double), ("initial_temperature", c_double),
+        ("warm_start_reheat_ratio", c_double),
+        ("temperature_samples", c_int32), ("free_update_interval", c_int32),
+        ("is_warm_start", c_int32),
+        ("initial", IntPointer), ("adj_offsets", IntPointer), ("adj", IntPointer),
+        ("group_offsets", IntPointer), ("incidence", IntPointer),
+        ("group_count", c_int32), ("pair_count", c_int32),
+        ("left", IntPointer), ("right", IntPointer), ("weights", DoublePointer),
+        ("move_count", c_int32), ("moves", IntPointer), ("move_weights", IntPointer),
+        ("component_count", c_int32), ("component_offsets", IntPointer),
+        ("free_edges", IntPointer),
+        ("pen_vertex_count", c_int32),
+        ("pen_inc_offsets", IntPointer), ("pen_inc_edges", IntPointer),
+        ("pen_nm_offsets", IntPointer), ("pen_nm_edges", IntPointer),
+        ("penetration_mode", c_int32),
+        ("proj_weight", c_double),
+        ("proj_mode", c_int32), ("proj_stride", c_int32),
+        ("proj_offset", c_int32), ("proj_pair_count", c_int32),
+        ("proj_adj_offsets", IntPointer), ("proj_adj_neighbors", IntPointer),
+        ("proj_adj_row", IntPointer), ("proj_adj_is_left", IntPointer),
+        ("proj_table", IntPointer),
+        ("canopy_weight", c_double),
+        ("canopy_eta", c_double),
+        ("canopy_stride", c_int32), ("canopy_pair_count", c_int32),
+        ("canopy_adj_offsets", IntPointer), ("canopy_adj_neighbors", IntPointer),
+        ("canopy_adj_row", IntPointer), ("canopy_adj_is_left", IntPointer),
+        ("canopy_w_pos", DoublePointer), ("canopy_w_neg", DoublePointer),
+        ("edge_inv_proj_area", DoublePointer),
+        ("canopy_table", DoublePointer),
+        ("guided_prob", c_double),
+        ("guided_ops_mask", c_int32),
+        ("guided_refresh_accepts", c_int32), ("guided_refresh_iters", c_int32),
+        ("guided_top_m", c_int32),
+        ("randbelow", RandBelow), ("random", Random), ("record", Record),
+    ]
+
+
 class SearchOutputV2(Structure):
     _fields_ = [
         ("layers", IntPointer), ("iterations", c_int32), ("updates", c_int32),
         ("timed_out", c_int32), ("value", c_double), ("start_temperature", c_double),
         ("attempted", IntPointer), ("evaluated", IntPointer), ("accepted", IntPointer),
+    ]
+
+
+class SearchOutputV4(Structure):
+    _fields_ = [
+        ("layers", IntPointer), ("iterations", c_int32), ("updates", c_int32),
+        ("timed_out", c_int32), ("value", c_double), ("start_temperature", c_double),
+        ("attempted", IntPointer), ("evaluated", IntPointer), ("accepted", IntPointer),
+        ("guided_attempted", IntPointer), ("guided_evaluated", IntPointer),
+        ("guided_accepted", IntPointer),
     ]
 
 
@@ -149,6 +203,17 @@ class Config:
     proj_weight: float = 0.0
     proj_mode: str = "4dir"
     budget_mode: str = "total"
+    canopy_weight: float = 0.0
+    canopy_mu: float = 0.5
+    canopy_eta: float = 0.0
+    canopy_kappa_min: float = DEFAULT_CANOPY_KAPPA_MIN
+    guided_prob: float = 0.0
+    guided_canopy_flip: bool = True
+    guided_hub_squeeze: bool = True
+    guided_piercing_escape: bool = True
+    guided_refresh_accepts: int = 256
+    guided_refresh_iters: int = 500
+    guided_top_m: int = 64
 
     def __post_init__(self):
         if self.method not in METHODS or self.objective not in OBJECTIVES:
@@ -160,8 +225,22 @@ class Config:
         if self.budget_mode not in BUDGET_MODES:
             raise ValueError("Unknown budget mode.")
         if any(not math.isfinite(value) or value < 0
-               for value in (self.alpha, self.beta, self.gamma, self.proj_weight, self.reg, self.time_budget)):
+               for value in (
+                   self.alpha, self.beta, self.gamma, self.proj_weight,
+                   self.canopy_weight, self.canopy_mu, self.canopy_eta,
+                   self.reg, self.time_budget,
+               )):
             raise ValueError("Coefficients and the time budget must be finite and nonnegative.")
+        if not math.isfinite(self.canopy_kappa_min) or not 0.0 <= self.canopy_kappa_min <= 1.0:
+            raise ValueError("canopy_kappa_min must be in [0, 1].")
+        if not math.isfinite(self.guided_prob) or not 0.0 <= self.guided_prob <= 1.0:
+            raise ValueError("guided_prob must be in [0, 1].")
+        if (
+            type(self.guided_refresh_accepts) is not int or self.guided_refresh_accepts < 1
+            or type(self.guided_refresh_iters) is not int or self.guided_refresh_iters < 1
+            or type(self.guided_top_m) is not int or self.guided_top_m < 1
+        ):
+            raise ValueError("Guided SA refresh intervals and top-M must be positive integers.")
         if type(self.max_iterations) is not int or self.max_iterations < 0:
             raise ValueError("The iteration budget must be a nonnegative integer.")
         if self.layer_cap is not None and (type(self.layer_cap) is not int or self.layer_cap < 1):
@@ -214,10 +293,22 @@ class Config:
         scaled = tuple(max(1, int(round(w / total * 10_000))) for w in self.move_weights)
         return scaled
 
+    @property
+    def guided_ops_mask(self) -> int:
+        return (
+            (1 if self.guided_canopy_flip else 0)
+            | (2 if self.guided_hub_squeeze else 0)
+            | (4 if self.guided_piercing_escape else 0)
+        )
+
+    @property
+    def is_asymmetric(self) -> bool:
+        return self.canopy_weight > 0.0 or (self.proj_weight > 0.0 and self.proj_mode == "single")
+
     def should_z_align(self, iterations):
         if self.z_align is not None:
             return self.z_align
-        if self.proj_weight > 0 and self.proj_mode == "single":
+        if self.is_asymmetric:
             return False
         return self.method == "anneal" and iterations > 0
 
@@ -547,8 +638,278 @@ def build_projection_tables(problem: Problem, cap: int, proj_mode: str, native_l
     raise ValueError(f"Unknown projection mode: {proj_mode!r}")
 
 
+def _load_compute_oblique_area_table(library_path: Path | None = None):
+    path = Path(library_path) if library_path is not None else DEFAULT_LIBRARY
+    if not path.is_file():
+        return None
+    try:
+        lib = CDLL(str(path.resolve(strict=True)))
+        fn = lib.compute_oblique_area_table
+    except (OSError, AttributeError):
+        return None
+    fn.argtypes = (
+        c_int32,
+        IntPointer, DoublePointer, DoublePointer, DoublePointer,
+        IntPointer, DoublePointer, DoublePointer, DoublePointer,
+        c_int32, IntPointer, IntPointer, c_int32, c_double, c_double, DoublePointer,
+    )
+    fn.restype = c_int32
+    return fn
+
+
+def _pack_simple_polygons(base_polys):
+    """Pack CCW simple polygons for native overlap routines; non-simple faces get length 0."""
+    px_list, py_list, offsets = [], [], [0]
+    for poly in base_polys:
+        if poly.geom_type == "Polygon" and len(poly.interiors) == 0:
+            coords = np.asarray(poly.exterior.coords[:-1], dtype=np.float64)
+            if len(coords) >= 3:
+                area2 = float(
+                    np.dot(coords[:, 0], np.roll(coords[:, 1], -1))
+                    - np.dot(np.roll(coords[:, 0], -1), coords[:, 1])
+                )
+                if area2 < 0.0:
+                    coords = coords[::-1]
+                px_list.append(coords[:, 0])
+                py_list.append(coords[:, 1])
+                offsets.append(offsets[-1] + len(coords))
+                continue
+        offsets.append(offsets[-1])
+    poly_offsets = np.ascontiguousarray(offsets, dtype=np.int32)
+    poly_x = np.ascontiguousarray(np.concatenate(px_list) if px_list else np.empty(0, dtype=np.float64))
+    poly_y = np.ascontiguousarray(np.concatenate(py_list) if py_list else np.empty(0, dtype=np.float64))
+    return poly_offsets, poly_x, poly_y
+
+
+def _project_faces_for_azimuth(faces, azimuth: float):
+    yaw, pitch = math.radians(azimuth), math.radians(PROJ_ELEVATION)
+    a, b = -math.sin(yaw), math.cos(yaw)
+    d, e = -math.cos(yaw) * math.sin(pitch), -math.sin(yaw) * math.sin(pitch)
+    base_polys = [affine_transform(poly, [a, b, d, e, 0.0, 0.0]) for _, poly in faces]
+    bounds = np.array([p.bounds for p in base_polys], dtype=np.float64)
+    return base_polys, bounds
+
+
+def _shapely_shift_inter_area(shapes, idx_l, idx_r, bounds, shift_y: float) -> np.ndarray:
+    """Compute vectorized Shapely intersection areas for shifted left vs right polygons."""
+    out = np.zeros(len(idx_l), dtype=np.float64)
+    if not len(idx_l):
+        return out
+    x_ok = (bounds[idx_l, 2] >= bounds[idx_r, 0]) & (bounds[idx_r, 2] >= bounds[idx_l, 0])
+    y_ok = (bounds[idx_l, 1] + shift_y <= bounds[idx_r, 3]) & (bounds[idx_r, 1] <= bounds[idx_l, 3] + shift_y)
+    rows = np.flatnonzero(x_ok & y_ok)
+    if not len(rows):
+        return out
+    shifted = (
+        shapes[idx_l[rows]]
+        if shift_y == 0.0
+        else shapely.transform(shapes[idx_l[rows]], lambda c, s=shift_y: c + np.array([0.0, s]))
+    )
+    hits = shapely.intersects(shifted, shapes[idx_r[rows]])
+    if np.any(hits):
+        hit_rows = rows[hits]
+        inter = shapely.intersection(shifted[hits], shapes[idx_r[hit_rows]])
+        areas = shapely.area(inter)
+        out[hit_rows] = np.where(areas > PROJ_AREA_EPS, areas, 0.0)
+    return out
+
+
+def build_canopy_tables(
+    problem: Problem,
+    cap: int,
+    *,
+    mu: float = 0.5,
+    kappa_min: float = DEFAULT_CANOPY_KAPPA_MIN,
+    native_library: Path | None = None,
+):
+    """Build 2-axis 180-deg folded asymmetric canopy coverage table bar_I_ij[d].
+
+    Returns (canopy_a, canopy_b, canopy_w_pos, canopy_w_neg, canopy_table,
+    proj_areas, edge_inv_proj_area).
+    """
+    faces = _extract_normalized_faces(problem.data)
+    pitch = math.radians(PROJ_ELEVATION)
+    sin_pitch = math.sin(pitch)
+    z_step_norm = math.cos(pitch) / 100.0
+    norm_areas = np.zeros(problem.n, dtype=np.float64)
+    for eid, poly in faces:
+        norm_areas[eid] = float(poly.area)
+    proj_areas = norm_areas * sin_pitch
+    edge_inv_proj_area = np.where(
+        proj_areas > 0.0,
+        1.0 / np.where(proj_areas > 0.0, proj_areas, 1.0),
+        0.0,
+    ).astype(np.float64, copy=False)
+
+    cap_int = max(1, int(cap))
+    n_faces = len(faces)
+    if n_faces < 2 or cap_int < 2:
+        empty_i = np.empty(0, dtype=np.int64)
+        empty_f = np.empty(0, dtype=np.float64)
+        return (
+            empty_i, empty_i, empty_f, empty_f,
+            np.zeros((0, cap_int), dtype=np.float64),
+            proj_areas, edge_inv_proj_area,
+        )
+
+    base0, bounds0 = _project_faces_for_azimuth(faces, PROJ_AZIMUTHS_2AXIS[0])
+    base1, bounds1 = _project_faces_for_azimuth(faces, PROJ_AZIMUTHS_2AXIS[1])
+    max_shift = (cap_int - 1) * z_step_norm
+    cand_key_parts = []
+    for base_polys, bounds in ((base0, bounds0), (base1, bounds1)):
+        boxes = shapely.box(
+            bounds[:, 0], bounds[:, 1] - max_shift,
+            bounds[:, 2], bounds[:, 3] + max_shift,
+        )
+        ql, qr = STRtree(base_polys).query(boxes)
+        mask = ql < qr
+        if np.any(mask):
+            cand_key_parts.append(ql[mask].astype(np.int64) * n_faces + qr[mask].astype(np.int64))
+    if not cand_key_parts:
+        empty_i = np.empty(0, dtype=np.int64)
+        empty_f = np.empty(0, dtype=np.float64)
+        return (
+            empty_i, empty_i, empty_f, empty_f,
+            np.zeros((0, cap_int), dtype=np.float64),
+            proj_areas, edge_inv_proj_area,
+        )
+
+    keys = np.unique(np.concatenate(cand_key_parts))
+    cand_l = (keys // n_faces).astype(np.int32)
+    cand_r = (keys % n_faces).astype(np.int32)
+
+    face_eids = np.array([eid for eid, _ in faces], dtype=np.int64)
+    face_norm_areas = np.array([float(poly.area) for _, poly in faces], dtype=np.float64)
+    ea_all = face_eids[cand_l]
+    eb_all = face_eids[cand_r]
+    nonshare = problem.weights[ea_all, eb_all] == 0.0
+    area_a = face_norm_areas[cand_l]
+    area_b = face_norm_areas[cand_r]
+    kappa_ab = np.maximum(0.0, 1.0 - area_b / area_a)
+    kappa_ba = np.maximum(0.0, 1.0 - area_a / area_b)
+    if mu > 0.0:
+        keep = nonshare | ((~nonshare) & (np.maximum(kappa_ab, kappa_ba) >= kappa_min))
+    else:
+        keep = nonshare
+
+    cand_l = np.ascontiguousarray(cand_l[keep], dtype=np.int32)
+    cand_r = np.ascontiguousarray(cand_r[keep], dtype=np.int32)
+    if not len(cand_l):
+        empty_i = np.empty(0, dtype=np.int64)
+        empty_f = np.empty(0, dtype=np.float64)
+        return (
+            empty_i, empty_i, empty_f, empty_f,
+            np.zeros((0, cap_int), dtype=np.float64),
+            proj_areas, edge_inv_proj_area,
+        )
+
+    nonshare_k = nonshare[keep]
+    c_ab = np.where(nonshare_k, 1.0, mu * kappa_ab[keep])
+    c_ba = np.where(nonshare_k, 1.0, mu * kappa_ba[keep])
+    shapes0 = np.asarray(base0, dtype=object)
+    shapes1 = np.asarray(base1, dtype=object)
+
+    area_fn = _load_compute_oblique_area_table(native_library)
+    if area_fn is not None:
+        off0, px0, py0 = _pack_simple_polygons(base0)
+        off1, px1, py1 = _pack_simple_polygons(base1)
+        b0_flat = np.ascontiguousarray(bounds0.ravel(), dtype=np.float64)
+        b1_flat = np.ascontiguousarray(bounds1.ravel(), dtype=np.float64)
+        bar_i = np.empty((len(cand_l), cap_int), dtype=np.float64)
+        rc = area_fn(
+            n_faces,
+            off0.ctypes.data_as(IntPointer),
+            px0.ctypes.data_as(DoublePointer),
+            py0.ctypes.data_as(DoublePointer),
+            b0_flat.ctypes.data_as(DoublePointer),
+            off1.ctypes.data_as(IntPointer),
+            px1.ctypes.data_as(DoublePointer),
+            py1.ctypes.data_as(DoublePointer),
+            b1_flat.ctypes.data_as(DoublePointer),
+            len(cand_l),
+            cand_l.ctypes.data_as(IntPointer),
+            cand_r.ctypes.data_as(IntPointer),
+            cap_int,
+            z_step_norm,
+            PROJ_AREA_EPS,
+            bar_i.ctypes.data_as(DoublePointer),
+        )
+        if rc != 0:
+            raise RuntimeError(f"Native compute_oblique_area_table failed with status {rc}.")
+        unc = np.argwhere(bar_i < 0.0)
+        if len(unc):
+            for d_val in np.unique(unc[:, 1]):
+                rows = unc[unc[:, 1] == d_val, 0]
+                il, ir = cand_l[rows], cand_r[rows]
+                if int(d_val) == 0:
+                    a0 = _shapely_shift_inter_area(shapes0, il, ir, bounds0, 0.0)
+                    a1 = _shapely_shift_inter_area(shapes1, il, ir, bounds1, 0.0)
+                    bar_i[rows, 0] = 0.5 * (a0 + a1)
+                else:
+                    sh = int(d_val) * z_step_norm
+                    a0p = _shapely_shift_inter_area(shapes0, il, ir, bounds0, sh)
+                    a0n = _shapely_shift_inter_area(shapes0, il, ir, bounds0, -sh)
+                    a1p = _shapely_shift_inter_area(shapes1, il, ir, bounds1, sh)
+                    a1n = _shapely_shift_inter_area(shapes1, il, ir, bounds1, -sh)
+                    bar_i[rows, int(d_val)] = 0.25 * (a0p + a0n + a1p + a1n)
+    else:
+        bar_i = np.zeros((len(cand_l), cap_int), dtype=np.float64)
+        a0 = _shapely_shift_inter_area(shapes0, cand_l, cand_r, bounds0, 0.0)
+        a1 = _shapely_shift_inter_area(shapes1, cand_l, cand_r, bounds1, 0.0)
+        bar_i[:, 0] = 0.5 * (a0 + a1)
+        for d_val in range(1, cap_int):
+            sh = d_val * z_step_norm
+            a0p = _shapely_shift_inter_area(shapes0, cand_l, cand_r, bounds0, sh)
+            a0n = _shapely_shift_inter_area(shapes0, cand_l, cand_r, bounds0, -sh)
+            a1p = _shapely_shift_inter_area(shapes1, cand_l, cand_r, bounds1, sh)
+            a1n = _shapely_shift_inter_area(shapes1, cand_l, cand_r, bounds1, -sh)
+            bar_i[:, d_val] = 0.25 * (a0p + a0n + a1p + a1n)
+
+    # Keep only pairs with positive coverage at some separation d >= 1.
+    nonzero_rows = bar_i[:, 1:].max(axis=1) > 0.0
+    if not np.any(nonzero_rows):
+        empty_i = np.empty(0, dtype=np.int64)
+        empty_f = np.empty(0, dtype=np.float64)
+        return (
+            empty_i, empty_i, empty_f, empty_f,
+            np.zeros((0, cap_int), dtype=np.float64),
+            proj_areas, edge_inv_proj_area,
+        )
+
+    canopy_a = np.ascontiguousarray(face_eids[cand_l[nonzero_rows]], dtype=np.int64)
+    canopy_b = np.ascontiguousarray(face_eids[cand_r[nonzero_rows]], dtype=np.int64)
+    bar_i = np.ascontiguousarray(bar_i[nonzero_rows], dtype=np.float64)
+    c_ab = c_ab[nonzero_rows]
+    c_ba = c_ba[nonzero_rows]
+    # Canonical order canopy_a < canopy_b (guaranteed since faces are sorted by edge_index).
+    w_pos = np.ascontiguousarray(c_ab * edge_inv_proj_area[canopy_b], dtype=np.float64)
+    w_neg = np.ascontiguousarray(c_ba * edge_inv_proj_area[canopy_a], dtype=np.float64)
+    return canopy_a, canopy_b, w_pos, w_neg, bar_i, proj_areas, edge_inv_proj_area
+
+
 class Objective:
-    """Sparse pair, incidence, pillar-penetration, and projection arrays for fast evaluation."""
+    """Sparse pair, incidence, pillar-penetration, projection, and canopy arrays."""
+
+    # Class-level defaults preserve compatibility with legacy callers that
+    # construct Objective via Objective.__new__(Objective) without __init__.
+    canopy_weight: float = 0.0
+    canopy_mu: float = 0.5
+    canopy_eta: float = 0.0
+    canopy_kappa_min: float = DEFAULT_CANOPY_KAPPA_MIN
+    canopy_cap: int = 0
+    canopy_a = np.empty(0, dtype=np.int64)
+    canopy_b = np.empty(0, dtype=np.int64)
+    canopy_w_pos = np.empty(0, dtype=np.float64)
+    canopy_w_neg = np.empty(0, dtype=np.float64)
+    canopy_table = np.zeros((0, 1), dtype=np.float64)
+    canopy_rows = np.empty(0, dtype=np.int64)
+    canopy_proj_areas = np.empty(0, dtype=np.float64)
+    edge_inv_proj_area = np.empty(0, dtype=np.float64)
+    canopy_adj_offsets = np.zeros(1, dtype=np.int32)
+    canopy_adj_neighbors = np.empty(0, dtype=np.int32)
+    canopy_adj_row = np.empty(0, dtype=np.int32)
+    canopy_adj_is_left = np.empty(0, dtype=np.int32)
+    _canopy_adj_slices: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], ...] = ()
 
     def __init__(
         self,
@@ -556,6 +917,7 @@ class Objective:
         config: Config,
         *,
         proj_cap: int | None = None,
+        canopy_cap: int | None = None,
         native_library: Path | None = None,
     ):
         self.problem = problem
@@ -564,6 +926,10 @@ class Objective:
         self.proj_weight = float(config.proj_weight)
         self.proj_mode = config.proj_mode
         self.proj_scale = (0.25 * self.proj_weight) if self.proj_mode == "4dir" else self.proj_weight
+        self.canopy_weight = float(config.canopy_weight)
+        self.canopy_mu = float(config.canopy_mu)
+        self.canopy_eta = float(config.canopy_eta)
+        self.canopy_kappa_min = float(config.canopy_kappa_min)
         self._native_library = native_library
         node_indices = {node["id"]: i for i, node in enumerate(problem.data["nodes"])}
         incident = [[] for _ in node_indices]
@@ -672,6 +1038,33 @@ class Objective:
                 proj_cap = min(base + config.warm_start_extra_layers, problem.n)
             self._init_projection_tables(max(1, int(proj_cap)))
 
+        # Precompute asymmetric canopy coverage tables and CSR adjacency when canopy_weight > 0.
+        self.canopy_cap = 0
+        self.canopy_a = np.empty(0, dtype=np.int64)
+        self.canopy_b = np.empty(0, dtype=np.int64)
+        self.canopy_w_pos = np.empty(0, dtype=np.float64)
+        self.canopy_w_neg = np.empty(0, dtype=np.float64)
+        self.canopy_table = np.zeros((0, 1), dtype=np.float64)
+        self.canopy_rows = np.empty(0, dtype=np.int64)
+        self.canopy_proj_areas = np.zeros(problem.n, dtype=np.float64)
+        self.edge_inv_proj_area = np.zeros(problem.n, dtype=np.float64)
+        self.canopy_adj_offsets = np.zeros(problem.n + 1, dtype=np.int32)
+        self.canopy_adj_neighbors = np.empty(0, dtype=np.int32)
+        self.canopy_adj_row = np.empty(0, dtype=np.int32)
+        self.canopy_adj_is_left = np.empty(0, dtype=np.int32)
+        self._canopy_adj_slices: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+        if self.canopy_weight > 0.0:
+            if canopy_cap is None:
+                if proj_cap is not None:
+                    canopy_cap = proj_cap
+                elif config.layer_cap is not None:
+                    base = min(config.layer_cap, problem.n)
+                    canopy_cap = min(base + config.warm_start_extra_layers, problem.n)
+                else:
+                    base = int(initial_coloring(problem, config.method).max()) + 1
+                    canopy_cap = min(base + config.warm_start_extra_layers, problem.n)
+            self._init_canopy_tables(max(1, int(canopy_cap)))
+
         # Precompute structures for fast multi-edge free-component alignment.
         self._component_records = self._build_component_records(groups)
 
@@ -765,6 +1158,103 @@ class Objective:
             np.array(ext_l, dtype=np.int64),
         )
 
+    def _init_canopy_tables(self, cap: int) -> None:
+        self.canopy_cap = cap
+        (
+            self.canopy_a, self.canopy_b,
+            self.canopy_w_pos, self.canopy_w_neg,
+            self.canopy_table, self.canopy_proj_areas, self.edge_inv_proj_area,
+        ) = build_canopy_tables(
+            self.problem, cap,
+            mu=self.canopy_mu, kappa_min=self.canopy_kappa_min,
+            native_library=self._native_library,
+        )
+        self.canopy_rows = np.arange(len(self.canopy_a), dtype=np.int64)
+        n = self.problem.n
+        if not len(self.canopy_a):
+            self.canopy_adj_offsets = np.zeros(n + 1, dtype=np.int32)
+            self.canopy_adj_neighbors = np.empty(0, dtype=np.int32)
+            self.canopy_adj_row = np.empty(0, dtype=np.int32)
+            self.canopy_adj_is_left = np.empty(0, dtype=np.int32)
+            self._canopy_adj_slices = [
+                (np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32))
+                for _ in range(n)
+            ]
+            return
+        deg = np.bincount(self.canopy_a, minlength=n) + np.bincount(self.canopy_b, minlength=n)
+        offsets = np.zeros(n + 1, dtype=np.int32)
+        np.cumsum(deg, out=offsets[1:])
+        total = int(offsets[-1])
+        neighbors = np.empty(total, dtype=np.int32)
+        rows = np.empty(total, dtype=np.int32)
+        is_left = np.empty(total, dtype=np.int32)
+        cursor = offsets[:-1].copy()
+        for r, (ea, eb) in enumerate(zip(self.canopy_a.tolist(), self.canopy_b.tolist(), strict=True)):
+            pa = int(cursor[ea])
+            neighbors[pa] = eb
+            rows[pa] = r
+            is_left[pa] = 1
+            cursor[ea] = pa + 1
+            pb = int(cursor[eb])
+            neighbors[pb] = ea
+            rows[pb] = r
+            is_left[pb] = 0
+            cursor[eb] = pb + 1
+        self.canopy_adj_offsets = offsets
+        self.canopy_adj_neighbors = neighbors
+        self.canopy_adj_row = rows
+        self.canopy_adj_is_left = is_left
+        self._canopy_adj_slices = [
+            (
+                neighbors[offsets[i]:offsets[i + 1]],
+                rows[offsets[i]:offsets[i + 1]],
+                is_left[offsets[i]:offsets[i + 1]],
+            )
+            for i in range(n)
+        ]
+
+    def _ensure_canopy_cap(self, required_cap: int) -> None:
+        if self.canopy_weight > 0.0 and required_cap > self.canopy_cap:
+            self._init_canopy_tables(required_cap)
+            for rec in self._component_records:
+                self._populate_comp_canopy_records(rec)
+
+    def _populate_comp_canopy_records(self, rec: dict) -> None:
+        if self.canopy_weight <= 0.0 or not len(self.canopy_a):
+            empty = np.empty(0, dtype=np.int64)
+            rec["canopy_int"] = (empty, empty, empty, empty)
+            rec["canopy_ext"] = (empty, empty, empty, empty)
+            return
+        comp_set = set(rec["comp"].tolist())
+        int_u, int_v, int_r, int_l = [], [], [], []
+        ext_u, ext_v, ext_r, ext_l = [], [], [], []
+        for u in rec["comp"].tolist():
+            nbrs, rows, is_l = self._canopy_adj_slices[u]
+            for nb, r, isl in zip(nbrs.tolist(), rows.tolist(), is_l.tolist(), strict=True):
+                if nb in comp_set:
+                    if u < nb:
+                        int_u.append(u)
+                        int_v.append(nb)
+                        int_r.append(r)
+                        int_l.append(isl)
+                else:
+                    ext_u.append(u)
+                    ext_v.append(nb)
+                    ext_r.append(r)
+                    ext_l.append(isl)
+        rec["canopy_int"] = (
+            np.array(int_u, dtype=np.int64),
+            np.array(int_v, dtype=np.int64),
+            np.array(int_r, dtype=np.int64),
+            np.array(int_l, dtype=np.int64),
+        )
+        rec["canopy_ext"] = (
+            np.array(ext_u, dtype=np.int64),
+            np.array(ext_v, dtype=np.int64),
+            np.array(ext_r, dtype=np.int64),
+            np.array(ext_l, dtype=np.int64),
+        )
+
     def _free_components(self):
         remaining = set(range(self.problem.n)).difference(self.constrained)
         components = []
@@ -845,6 +1335,7 @@ class Objective:
                 "pen_records": tuple(pen_records),
             }
             self._populate_comp_proj_records(rec)
+            self._populate_comp_canopy_records(rec)
             records.append(rec)
         return tuple(records)
 
@@ -904,6 +1395,58 @@ class Objective:
             return 0.0
         return self.proj_scale * float(self.proj_raw_sum(layers))
 
+    def _canopy_pair_costs_vec(self, u_arr, zu_arr, nb_arr, znb_arr, row_arr, is_left_arr):
+        """Vectorized asymmetric canopy pair cost matching C++ canopy_pair_cost."""
+        diff = zu_arr - znb_arr
+        nonzero = diff != 0
+        if not np.any(nonzero):
+            return np.zeros(np.broadcast_shapes(zu_arr.shape, znb_arr.shape), dtype=np.float64)
+        out = np.zeros(diff.shape, dtype=np.float64)
+        d = np.abs(diff)
+        areas = self.canopy_table[row_arr, d]
+        u_above = diff > 0
+        use_pos = u_above == (is_left_arr != 0)
+        w = np.where(use_pos, self.canopy_w_pos[row_arr], self.canopy_w_neg[row_arr])
+        lin = np.where(nonzero & (areas > 0.0), w * areas, 0.0)
+        if self.canopy_eta > 0.0:
+            low_edges = np.where(u_above, nb_arr, u_arr)
+            rho = areas * self.edge_inv_proj_area[low_edges]
+            out = lin * (1.0 + self.canopy_eta * rho)
+        else:
+            out = lin
+        return out
+
+    def canopy_raw_energy(self, layers):
+        if self.canopy_weight <= 0.0 or not len(self.canopy_a):
+            return 0.0
+        req_cap = int(layers.max()) + 1
+        if req_cap > self.canopy_cap:
+            self._ensure_canopy_cap(req_cap)
+        if not len(self.canopy_a):
+            return 0.0
+        za = layers[self.canopy_a]
+        zb = layers[self.canopy_b]
+        diff = za - zb
+        nonzero = diff != 0
+        if not np.any(nonzero):
+            return 0.0
+        rows = self.canopy_rows[nonzero]
+        d = np.abs(diff[nonzero])
+        areas = self.canopy_table[rows, d]
+        a_above = diff[nonzero] > 0
+        w = np.where(a_above, self.canopy_w_pos[nonzero], self.canopy_w_neg[nonzero])
+        lin = w * areas
+        if self.canopy_eta > 0.0:
+            low_edges = np.where(a_above, self.canopy_b[nonzero], self.canopy_a[nonzero])
+            rho = areas * self.edge_inv_proj_area[low_edges]
+            return float(np.sum(lin * (1.0 + self.canopy_eta * rho)))
+        return float(np.sum(lin))
+
+    def canopy_penalty(self, layers):
+        if self.canopy_weight <= 0.0 or not len(self.canopy_a):
+            return 0.0
+        return self.canopy_weight * self.canopy_raw_energy(layers)
+
     def value(self, layers):
         value = 0.0
         bounds = None
@@ -926,6 +1469,8 @@ class Objective:
             value += self.config.gamma * self.active_penetration_count(layers, bounds)
         if self.proj_weight > 0.0 and len(self.proj_a):
             value += self.proj_penalty(layers)
+        if self.canopy_weight > 0.0:
+            value += self.canopy_penalty(layers)
         return value
 
     def coordinate_deltas(self, layers, edge, targets):
@@ -999,6 +1544,24 @@ class Objective:
                 old_sum = int(self.proj_table[rows, old_dz].sum())
                 new_sums = self.proj_table[rows[None, :], new_dz].sum(axis=1)
                 values += self.proj_scale * (new_sums - old_sum)
+        if self.canopy_weight > 0.0:
+            req_cap = max(int(layers.max()), int(targets.max())) + 1
+            if req_cap > self.canopy_cap:
+                self._ensure_canopy_cap(req_cap)
+            if len(self.canopy_a):
+                nbrs, rows, is_l = self._canopy_adj_slices[edge]
+                if len(nbrs):
+                    nb_layers = layers[nbrs]
+                    u_old = np.full(len(nbrs), edge, dtype=np.int64)
+                    old_costs = self._canopy_pair_costs_vec(
+                        u_old, np.full(len(nbrs), old, dtype=np.int64),
+                        nbrs, nb_layers, rows, is_l,
+                    )
+                    new_costs = self._canopy_pair_costs_vec(
+                        u_old[None, :], targets[:, None],
+                        nbrs[None, :], nb_layers[None, :], rows[None, :], is_l[None, :],
+                    )
+                    values += self.canopy_weight * (new_costs.sum(axis=1) - float(old_costs.sum()))
         return values
 
     def component_shift_deltas(self, layers, record, targets, total_layer_sum):
@@ -1122,6 +1685,32 @@ class Objective:
                 ext_deltas = new_ext - old_ext
             if int_delta or len(ext_r):
                 deltas += self.proj_scale * (int_delta + ext_deltas)
+        if self.canopy_weight > 0.0:
+            req_cap = max(int(layers.max()), int(targets.max())) + 1
+            if req_cap > self.canopy_cap:
+                self._ensure_canopy_cap(req_cap)
+            if len(self.canopy_a):
+                int_u, int_v, int_r, int_l = record["canopy_int"]
+                ext_u, ext_v, ext_r, ext_l = record["canopy_ext"]
+                int_delta = 0.0
+                if len(int_r):
+                    old_int = self._canopy_pair_costs_vec(
+                        int_u, layers[int_u], int_v, layers[int_v], int_r, int_l,
+                    )
+                    int_delta = -float(old_int.sum())
+                ext_deltas = np.zeros(len(targets), dtype=np.float64)
+                if len(ext_r):
+                    ext_z = layers[ext_v]
+                    old_ext = self._canopy_pair_costs_vec(
+                        ext_u, layers[ext_u], ext_v, ext_z, ext_r, ext_l,
+                    )
+                    new_ext = self._canopy_pair_costs_vec(
+                        ext_u[None, :], targets[:, None],
+                        ext_v[None, :], ext_z[None, :], ext_r[None, :], ext_l[None, :],
+                    )
+                    ext_deltas = new_ext.sum(axis=1) - float(old_ext.sum())
+                if int_delta != 0.0 or len(ext_r):
+                    deltas += self.canopy_weight * (int_delta + ext_deltas)
         return deltas
 
     def metrics(self, layers):
@@ -1148,6 +1737,7 @@ class Objective:
             strict_interior_penetration_count=strict_pen,
             boundary_layer_coincidence_count=boundary_pen,
             proj35_penalty=self.proj_penalty(layers),
+            canopy_penalty=self.canopy_penalty(layers),
             top5_constrained_hub_mean_span=(sum(hub["span"] for hub in hubs) / len(hubs) if hubs else None),
             constrained_hubs=hubs,
         )
@@ -1157,6 +1747,8 @@ class Objective:
                 result["proj35_4dir_mean_fp"] = 0.25 * float(raw_sum)
             else:
                 result["proj35_az45_fp"] = raw_sum
+        if self.canopy_weight > 0.0:
+            result["canopy_occlusion_energy"] = self.canopy_raw_energy(layers)
         if result["pillar_length"] != int(spans.sum()):
             raise RuntimeError("Pillar lengths differ between proposal and report evaluation.")
         return result
@@ -1175,7 +1767,12 @@ class Objective:
             if self.penetration_mode == "strict"
             else metrics["pillar_penetration_count"]
         )
-        return values[self.config.objective] + self.config.gamma * pen_count + metrics.get("proj35_penalty", 0.0)
+        return (
+            values[self.config.objective]
+            + self.config.gamma * pen_count
+            + metrics.get("proj35_penalty", 0.0)
+            + metrics.get("canopy_penalty", 0.0)
+        )
 
 
 def insertion_permutation(layer_count, source, target):
@@ -1203,6 +1800,7 @@ class ShiftCosts:
         if (
             objective.config.gamma > 0
             or objective.config.proj_weight > 0
+            or getattr(objective.config, "canopy_weight", 0.0) > 0
             or objective.config.penetration_mode != "inclusive"
         ):
             return False
@@ -1438,7 +2036,259 @@ def pick_weighted_move(moves, weights, total_weight, rng):
     return moves[-1]
 
 
-def calibrate_temperature(objective, layers, current_value, cap, config, is_warm_start, rng, deadline):
+def _build_kempe_candidate(adjacency, layers, seed_edge, source, target):
+    candidate = layers.copy()
+    chain_set = {seed_edge}
+    queue = deque([seed_edge])
+    while queue:
+        index = queue.popleft()
+        for neighbor in adjacency[index]:
+            if neighbor not in chain_set and layers[neighbor] in (source, target):
+                chain_set.add(neighbor)
+                queue.append(neighbor)
+    indices = list(chain_set)
+    candidate[indices] = source + target - layers[indices]
+    return candidate
+
+
+def _in_pen_py(z: int, lo: int, hi: int, strict: bool) -> bool:
+    return (lo < hi) and ((lo < z < hi) if strict else (lo <= z <= hi))
+
+
+def _refresh_python_hotspots(objective: Objective, layers, config: Config):
+    """Build top-M canopy/hub hotspots and active piercing events for Python Guided SA."""
+    top_m = config.guided_top_m
+    mask = config.guided_ops_mask
+
+    canopy_hotspots = []
+    canopy_prefix = []
+    if (mask & 1) and objective.canopy_weight > 0.0 and len(objective.canopy_a):
+        za = layers[objective.canopy_a]
+        zb = layers[objective.canopy_b]
+        diff = za - zb
+        nonzero = np.flatnonzero(diff != 0)
+        if len(nonzero):
+            rows = objective.canopy_rows[nonzero]
+            d = np.abs(diff[nonzero])
+            areas = objective.canopy_table[rows, d]
+            a_above = diff[nonzero] > 0
+            w = np.where(a_above, objective.canopy_w_pos[nonzero], objective.canopy_w_neg[nonzero])
+            costs = w * areas
+            if objective.canopy_eta > 0.0:
+                low_e = np.where(a_above, objective.canopy_b[nonzero], objective.canopy_a[nonzero])
+                costs = costs * (1.0 + objective.canopy_eta * (areas * objective.edge_inv_proj_area[low_e]))
+            pos_idx = np.flatnonzero(costs > 1e-12)
+            if len(pos_idx):
+                order = pos_idx[np.argsort(-costs[pos_idx])[:top_m]]
+                acc = 0.0
+                for idx in order.tolist():
+                    r = int(nonzero[idx])
+                    ea, eb = int(objective.canopy_a[r]), int(objective.canopy_b[r])
+                    top_e, bot_e = (ea, eb) if int(za[r]) > int(zb[r]) else (eb, ea)
+                    wt = float(costs[idx])
+                    canopy_hotspots.append((top_e, bot_e, wt))
+                    acc += wt
+                    canopy_prefix.append(acc)
+
+    hub_hotspots = []
+    hub_prefix = []
+    if (mask & 2) and objective.use_pillars and len(objective.shared_vertices):
+        low, high = objective.shared_bounds(layers)
+        spans = high - low
+        scores = objective.shared_degrees.astype(np.float64) * spans.astype(np.float64)
+        pos_idx = np.flatnonzero(spans > 0)
+        if len(pos_idx):
+            order = pos_idx[np.argsort(-scores[pos_idx])[:top_m]]
+            acc = 0.0
+            for gpos in order.tolist():
+                wt = float(scores[gpos])
+                hub_hotspots.append((int(objective.shared_vertices[gpos]), wt))
+                acc += wt
+                hub_prefix.append(acc)
+
+    active_piercings = []
+    if (mask & 4) and config.gamma > 0.0 and len(objective.pen_inc_lists):
+        strict = objective.penetration_mode == "strict"
+        for p_idx, (inc_edges, nm_edges) in enumerate(
+            zip(objective.pen_inc_lists, objective.pen_nm_lists, strict=True)
+        ):
+            inc_l = [int(layers[e]) for e in inc_edges]
+            lo, hi = min(inc_l), max(inc_l)
+            if lo < hi:
+                for f in nm_edges:
+                    if _in_pen_py(int(layers[f]), lo, hi, strict):
+                        active_piercings.append((p_idx, int(f)))
+
+    return {
+        "canopy": canopy_hotspots,
+        "canopy_prefix": canopy_prefix,
+        "hub": hub_hotspots,
+        "hub_prefix": hub_prefix,
+        "piercing": active_piercings,
+    }
+
+
+def _sample_prefix_py(prefix, rng) -> int:
+    target = rng.random() * prefix[-1]
+    lo, hi = 0, len(prefix) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if prefix[mid] <= target:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
+def _pick_active_guided_op_py(hotspots, mask: int, rng) -> int:
+    active = []
+    if (mask & 1) and hotspots["canopy"]:
+        active.append(0)
+    if (mask & 2) and hotspots["hub"]:
+        active.append(1)
+    if (mask & 4) and hotspots["piercing"]:
+        active.append(2)
+    if not active:
+        return -1
+    return active[0] if len(active) == 1 else active[rng.randrange(len(active))]
+
+
+def _propose_guided_py(objective: Objective, layers, cap: int, op: int, hotspots, rng):
+    if cap < 2:
+        return None
+    adjacency = objective.problem.adjacency
+    if op == 0:  # Canopy-Flip
+        c_list = hotspots["canopy"]
+        c_pref = hotspots["canopy_prefix"]
+        if not c_list:
+            return None
+        for _ in range(MOVE_RETRY_LIMIT):
+            top_e, bot_e, _ = c_list[_sample_prefix_py(c_pref, rng)]
+            z_top, z_bot = int(layers[top_e]), int(layers[bot_e])
+            if z_top == z_bot:
+                continue
+            if z_top < z_bot:
+                top_e, bot_e = bot_e, top_e
+                z_top, z_bot = z_bot, z_top
+            if rng.random() < 0.5:
+                forb_top = {int(layers[nb]) for nb in adjacency[top_e]} | {z_top}
+                evade_top = [lv for lv in range(0, z_bot + 1) if lv not in forb_top]
+                forb_bot = {int(layers[nb]) for nb in adjacency[bot_e]} | {z_bot}
+                evade_bot = [lv for lv in range(z_top, cap) if lv not in forb_bot]
+                if evade_top or evade_bot:
+                    move_top = (rng.random() < 0.5) if (evade_top and evade_bot) else bool(evade_top)
+                    edge = top_e if move_top else bot_e
+                    cands = evade_top if move_top else evade_bot
+                    target = cands[rng.randrange(len(cands))]
+                    if target != int(layers[edge]):
+                        cand = layers.copy()
+                        cand[edge] = target
+                        return cand
+            return _build_kempe_candidate(adjacency, layers, top_e, z_top, z_bot)
+        return None
+
+    if op == 1:  # Hub-Squeeze
+        h_list = hotspots["hub"]
+        h_pref = hotspots["hub_prefix"]
+        if not h_list:
+            return None
+        for _ in range(MOVE_RETRY_LIMIT):
+            node_idx, _ = h_list[_sample_prefix_py(h_pref, rng)]
+            inc = objective.incident[node_idx]
+            levels = [int(layers[e]) for e in inc]
+            lo, hi = min(levels), max(levels)
+            if lo >= hi:
+                continue
+            lo_edges = [e for e, lv in zip(inc, levels, strict=True) if lv == lo]
+            hi_edges = [e for e, lv in zip(inc, levels, strict=True) if lv == hi]
+            if len(hi_edges) == 1 and len(lo_edges) > 1:
+                pick_hi = rng.random() < 0.75
+            elif len(lo_edges) == 1 and len(hi_edges) > 1:
+                pick_hi = rng.random() < 0.25
+            else:
+                pick_hi = rng.random() < 0.5
+            side = hi_edges if pick_hi else lo_edges
+            edge = side[rng.randrange(len(side))]
+            old_z = int(layers[edge])
+            r_lo, r_hi = (lo, hi - 1) if pick_hi else (lo + 1, hi)
+            forb = {int(layers[nb]) for nb in adjacency[edge]} | {old_z}
+            legal = [lv for lv in range(r_lo, r_hi + 1) if lv not in forb]
+            if legal and rng.random() < 0.70:
+                cand = layers.copy()
+                cand[edge] = legal[rng.randrange(len(legal))]
+                return cand
+            target = r_lo + rng.randrange(r_hi - r_lo + 1)
+            if target != old_z:
+                return _build_kempe_candidate(adjacency, layers, edge, old_z, target)
+        return None
+
+    # op == 2: Piercing-Escape
+    p_list = hotspots["piercing"]
+    if not p_list:
+        return None
+    strict = objective.penetration_mode == "strict"
+    for _ in range(MOVE_RETRY_LIMIT):
+        p_idx, f = p_list[rng.randrange(len(p_list))]
+        inc = objective.pen_inc_lists[p_idx]
+        levels = [int(layers[e]) for e in inc]
+        lo, hi = min(levels), max(levels)
+        z_f = int(layers[f])
+        if not _in_pen_py(z_f, lo, hi, strict):
+            continue
+        if rng.random() < 0.70:
+            forb = {int(layers[nb]) for nb in adjacency[f]} | {z_f}
+            outside_legal = [
+                lv for lv in range(cap)
+                if lv not in forb and not _in_pen_py(lv, lo, hi, strict)
+            ]
+            if outside_legal:
+                below = [lv for lv in outside_legal if lv < z_f]
+                above = [lv for lv in outside_legal if lv > z_f]
+                target = outside_legal[rng.randrange(len(outside_legal))]
+                if (below or above) and rng.random() < 0.70:
+                    if below and above:
+                        target = below[-1] if rng.random() < 0.5 else above[0]
+                    else:
+                        target = below[-1] if below else above[0]
+                cand = layers.copy()
+                cand[f] = target
+                return cand
+            near_below = next((lv for lv in range(z_f - 1, -1, -1) if not _in_pen_py(lv, lo, hi, strict)), -1)
+            near_above = next((lv for lv in range(z_f + 1, cap) if not _in_pen_py(lv, lo, hi, strict)), -1)
+            if near_below >= 0 or near_above >= 0:
+                if near_below >= 0 and near_above >= 0:
+                    target = near_below if rng.random() < 0.5 else near_above
+                else:
+                    target = near_below if near_below >= 0 else near_above
+                return _build_kempe_candidate(adjacency, layers, f, z_f, target)
+        lo_edges = [e for e, lv in zip(inc, levels, strict=True) if lv == lo]
+        hi_edges = [e for e, lv in zip(inc, levels, strict=True) if lv == hi]
+        pick_hi = rng.random() < 0.5
+        side = hi_edges if pick_hi else lo_edges
+        edge = side[rng.randrange(len(side))]
+        old_z = int(layers[edge])
+        r_lo, r_hi = (lo, hi - 1) if pick_hi else (lo + 1, hi)
+        if pick_hi:
+            tight = min(hi - 1, z_f if strict else z_f - 1)
+            if tight >= lo:
+                r_hi = tight
+        else:
+            tight = max(lo + 1, z_f if strict else z_f + 1)
+            if tight <= hi:
+                r_lo = tight
+        forb = {int(layers[nb]) for nb in adjacency[edge]} | {old_z}
+        legal = [lv for lv in range(r_lo, r_hi + 1) if lv not in forb]
+        if legal:
+            cand = layers.copy()
+            cand[edge] = legal[rng.randrange(len(legal))]
+            return cand
+        target = r_lo + rng.randrange(r_hi - r_lo + 1)
+        if target != old_z:
+            return _build_kempe_candidate(adjacency, layers, edge, old_z, target)
+    return None
+
+
+def calibrate_temperature(objective, layers, current_value, cap, config, is_warm_start, rng, deadline, *, hotspots=None):
     reheat = config.warm_start_reheat_ratio if is_warm_start else 1.0
     if config.initial_temperature is not None:
         return max(1e-3, config.initial_temperature * reheat)
@@ -1446,12 +2296,19 @@ def calibrate_temperature(objective, layers, current_value, cap, config, is_warm
     weights = config.resolved_move_weights
     total_weight = sum(weights)
     max_attempts = max(64, 4 * config.temperature_samples)
+    has_guided = config.guided_prob > 0.0 and config.guided_ops_mask != 0 and hotspots is not None
     pos_deltas = []
     for _ in range(max_attempts):
         if past_deadline(deadline):
             break
-        move = pick_weighted_move(moves, weights, total_weight, rng)
-        candidate = propose(objective, layers, cap, move, rng, compact_result=False)
+        guided_op = -1
+        if has_guided and rng.random() < config.guided_prob:
+            guided_op = _pick_active_guided_op_py(hotspots, config.guided_ops_mask, rng)
+        if guided_op >= 0:
+            candidate = _propose_guided_py(objective, layers, cap, guided_op, hotspots, rng)
+        else:
+            move = pick_weighted_move(moves, weights, total_weight, rng)
+            candidate = propose(objective, layers, cap, move, rng, compact_result=False)
         if candidate is None:
             continue
         delta = objective.value(candidate) - current_value
@@ -1494,45 +2351,75 @@ def search_stage(objective, initial, cap, budget, first_iteration, rng, started_
     current, current_value = best.copy(), best_value
     shift_costs = None
     shift_candidates = 0
+    has_guided = config.guided_prob > 0.0 and config.guided_ops_mask != 0
+    hotspots = _refresh_python_hotspots(objective, current, config) if (has_guided and budget > 0) else None
     start_temperature = (
-        calibrate_temperature(objective, current, current_value, cap, config, is_warm_start, rng, deadline)
+        calibrate_temperature(
+            objective, current, current_value, cap, config, is_warm_start, rng, deadline,
+            hotspots=hotspots,
+        )
         if budget > 0 else 0.0
     )
     moves = config.moves
     weights = config.resolved_move_weights
     total_weight = sum(weights)
     move_stats = {move: {"attempted": 0, "evaluated": 0, "accepted": 0} for move in moves}
+    guided_stats = {name: {"attempted": 0, "evaluated": 0, "accepted": 0} for name in GUIDED_MOVES}
+    accepts_since_refresh = 0
+    iters_since_refresh = 0
     for index in range(budget):
         if past_deadline(deadline):
             break
         iterations += 1
-        move = pick_weighted_move(moves, weights, total_weight, rng)
-        stats = move_stats[move]
-        stats["attempted"] += 1
-        if move == "shift" and cap >= 2:
-            source, target = rng.sample(range(cap), 2)
-            if not np.any(current == source):
-                continue
-            permutation = insertion_permutation(cap, source, target)
-            candidate = permutation[current]
-            if np.array_equal(candidate, current):
-                continue
-            shift_candidates += 1
-            if shift_candidates == SHIFT_CACHE_AFTER and ShiftCosts.supported(objective, cap):
-                shift_costs = ShiftCosts(objective, current, cap)
-            value = (objective.value(candidate) if shift_costs is None
-                     else shift_costs.value(permutation, source, target))
-        else:
-            candidate = propose(objective, current, cap, move, rng, compact_result=False)
+        if has_guided and (
+            accepts_since_refresh >= config.guided_refresh_accepts
+            or iters_since_refresh >= config.guided_refresh_iters
+        ):
+            hotspots = _refresh_python_hotspots(objective, current, config)
+            accepts_since_refresh = 0
+            iters_since_refresh = 0
+        iters_since_refresh += 1
+
+        guided_op = -1
+        if has_guided and rng.random() < config.guided_prob:
+            guided_op = _pick_active_guided_op_py(hotspots, config.guided_ops_mask, rng)
+
+        if guided_op >= 0:
+            stats = guided_stats[GUIDED_MOVES[guided_op]]
+            stats["attempted"] += 1
+            candidate = _propose_guided_py(objective, current, cap, guided_op, hotspots, rng)
             if candidate is None:
                 continue
             value = objective.value(candidate)
+        else:
+            move = pick_weighted_move(moves, weights, total_weight, rng)
+            stats = move_stats[move]
+            stats["attempted"] += 1
+            if move == "shift" and cap >= 2:
+                source, target = rng.sample(range(cap), 2)
+                if not np.any(current == source):
+                    continue
+                permutation = insertion_permutation(cap, source, target)
+                candidate = permutation[current]
+                if np.array_equal(candidate, current):
+                    continue
+                shift_candidates += 1
+                if shift_candidates == SHIFT_CACHE_AFTER and ShiftCosts.supported(objective, cap):
+                    shift_costs = ShiftCosts(objective, current, cap)
+                value = (objective.value(candidate) if shift_costs is None
+                         else shift_costs.value(permutation, source, target))
+            else:
+                candidate = propose(objective, current, cap, move, rng, compact_result=False)
+                if candidate is None:
+                    continue
+                value = objective.value(candidate)
         stats["evaluated"] += 1
         delta = value - current_value
         temperature = start_temperature * 0.001 ** (index / max(1, budget - 1))
         if delta <= 0 or rng.random() < math.exp(-delta / temperature):
             stats["accepted"] += 1
             current, current_value = candidate, value
+            accepts_since_refresh += 1
             shift_costs = None
             shift_candidates = 0
             comp_cur = compact(current)
@@ -1551,6 +2438,8 @@ def search_stage(objective, initial, cap, budget, first_iteration, rng, started_
                 updates += step_upd
                 current = refined_cur
                 current_value = objective.value(current)
+                if has_guided:
+                    accepts_since_refresh = config.guided_refresh_accepts
                 shift_costs = None
                 shift_candidates = 0
                 comp_cur = compact(current)
@@ -1567,14 +2456,17 @@ def search_stage(objective, initial, cap, budget, first_iteration, rng, started_
             best, best_value = refined, refined_value
             record_improvement(trajectory, best, best_value, first_iteration + iterations, started_at)
 
-    return finish_stage(objective, initial, best, best_value, cap, budget, deadline, {
+    stage_stats = {
         "iterations": iterations,
         "elapsed_seconds": time.perf_counter() - stage_start,
         "trajectory": trajectory,
         "moves": move_stats,
         "free_coordinate_updates": updates,
         "start_temperature": start_temperature,
-    })
+    }
+    if config.guided_prob > 0.0:
+        stage_stats["guided_moves"] = guided_stats
+    return finish_stage(objective, initial, best, best_value, cap, budget, deadline, stage_stats)
 
 
 def finish_stage(objective, initial, best, best_value, cap, budget, deadline, stats, timed_out=False):
@@ -1868,6 +2760,200 @@ class NativeSearchV3:
         }, response.value, bool(response.timed_out)
 
 
+class NativeSearchV4:
+    """Bridge all v4 search capabilities (v3 + Canopy-Free Omega_asym + Guided SA) to C++."""
+
+    def __init__(self, objective: Objective, moves, library_path):
+        path = Path(library_path).resolve(strict=True)
+        self.library = CDLL(str(path))
+        self.search = self.library.compact_search_v4
+        self.search.argtypes = (POINTER(SearchInputV4), POINTER(SearchOutputV4))
+        self.search.restype = c_int32
+        if max(objective.problem.n, len(objective.left), len(objective.proj_a), len(objective.canopy_a)) > INT32_MAX:
+            raise ValueError("Native search index capacity exceeded.")
+        groups = tuple(objective.incident[index] for index in objective.shared_vertices)
+        adj_offsets, adj = row_arrays(tuple(sorted(row) for row in objective.problem.adjacency))
+        group_offsets, incidence = row_arrays(groups)
+        component_offsets, free_edges = row_arrays(objective.free_components)
+        pen_inc_offsets, pen_inc_edges = row_arrays(objective.pen_inc_lists)
+        pen_nm_offsets, pen_nm_edges = row_arrays(objective.pen_nm_lists)
+        left = np.ascontiguousarray(objective.left, dtype=np.int32)
+        right = np.ascontiguousarray(objective.right, dtype=np.int32)
+        weights = np.ascontiguousarray(objective.pair_weights, dtype=np.float64)
+        proj_adj_offsets = np.ascontiguousarray(objective.proj_adj_offsets, dtype=np.int32)
+        proj_adj_neighbors = np.ascontiguousarray(objective.proj_adj_neighbors, dtype=np.int32)
+        proj_adj_row = np.ascontiguousarray(objective.proj_adj_row, dtype=np.int32)
+        proj_adj_is_left = np.ascontiguousarray(objective.proj_adj_is_left, dtype=np.int32)
+        proj_table = np.ascontiguousarray(objective.proj_table, dtype=np.int32)
+        canopy_adj_offsets = (
+            np.ascontiguousarray(objective.canopy_adj_offsets, dtype=np.int32)
+            if len(objective.canopy_adj_offsets) == objective.problem.n + 1
+            else np.zeros(objective.problem.n + 1, dtype=np.int32)
+        )
+        canopy_adj_neighbors = np.ascontiguousarray(objective.canopy_adj_neighbors, dtype=np.int32)
+        canopy_adj_row = np.ascontiguousarray(objective.canopy_adj_row, dtype=np.int32)
+        canopy_adj_is_left = np.ascontiguousarray(objective.canopy_adj_is_left, dtype=np.int32)
+        canopy_w_pos = np.ascontiguousarray(objective.canopy_w_pos, dtype=np.float64)
+        canopy_w_neg = np.ascontiguousarray(objective.canopy_w_neg, dtype=np.float64)
+        edge_inv_proj_area = (
+            np.ascontiguousarray(objective.edge_inv_proj_area, dtype=np.float64)
+            if len(objective.edge_inv_proj_area) == objective.problem.n
+            else np.zeros(objective.problem.n, dtype=np.float64)
+        )
+        canopy_table = np.ascontiguousarray(objective.canopy_table, dtype=np.float64)
+
+        self.move_names = moves
+        self.selected_moves = objective.config.moves
+        move_ids = np.array([moves.index(move) for move in self.selected_moves], dtype=np.int32)
+        move_weights = np.array(objective.config.resolved_move_weights, dtype=np.int32)
+        self.flags = int(objective.use_pillars) | (int(objective.config.refine_free_edges) << 1)
+        self.config = objective.config
+        self.factors = (
+            objective.quadratic_factor,
+            objective.config.reg,
+            objective.degree_factor,
+            objective.config.gamma,
+        )
+        self.penetration_mode = 1 if objective.penetration_mode == "strict" else 0
+        self.proj_params = (
+            objective.proj_weight,
+            0 if objective.proj_mode == "4dir" else 1,
+            int(proj_table.shape[1]) if proj_table.ndim == 2 else 1,
+            int(objective.proj_offset),
+            len(objective.proj_a),
+        )
+        self.canopy_params = (
+            objective.canopy_weight,
+            objective.canopy_eta,
+            int(canopy_table.shape[1]) if canopy_table.ndim == 2 else 1,
+            len(objective.canopy_a),
+        )
+        self.guided_params = (
+            float(objective.config.guided_prob),
+            int(objective.config.guided_ops_mask),
+            int(objective.config.guided_refresh_accepts),
+            int(objective.config.guided_refresh_iters),
+            int(objective.config.guided_top_m),
+        )
+        self.graph = (
+            adj_offsets, adj, group_offsets, incidence, len(groups), len(left),
+            left, right, weights, len(move_ids), move_ids, move_weights,
+            len(objective.free_components), component_offsets, free_edges,
+            len(objective.pen_inc_lists), pen_inc_offsets, pen_inc_edges,
+            pen_nm_offsets, pen_nm_edges,
+        )
+        self.proj_arrays = (
+            proj_adj_offsets, proj_adj_neighbors, proj_adj_row, proj_adj_is_left, proj_table,
+        )
+        self.canopy_int_arrays = (
+            canopy_adj_offsets, canopy_adj_neighbors, canopy_adj_row, canopy_adj_is_left,
+        )
+        self.canopy_double_arrays = (
+            canopy_w_pos, canopy_w_neg, edge_inv_proj_area, canopy_table,
+        )
+
+    def run(self, initial, cap, budget, first_iteration, rng, started_at, deadline, *, is_warm_start=False):
+        stage_start = time.perf_counter()
+        trace = []
+        callback_errors = []
+
+        @Record
+        def record(iteration, layers, value, seconds):
+            try:
+                trace.append({
+                    "iteration": first_iteration + iteration,
+                    "elapsed_seconds": native_offset + seconds,
+                    "optimized_value": value,
+                    "used_layer_count": layers,
+                })
+            except BaseException as error:
+                callback_errors.append(error)
+
+        @RandBelow
+        def randbelow(limit):
+            try:
+                if not callback_errors:
+                    return rng.randrange(limit)
+            except BaseException as error:
+                callback_errors.append(error)
+            return (1 << 32) - 1
+
+        @Random
+        def random_cb():
+            try:
+                if not callback_errors:
+                    return rng.random()
+            except BaseException as error:
+                callback_errors.append(error)
+            return float("nan")
+
+        source = np.ascontiguousarray(initial, dtype=np.int32)
+        destination = np.empty_like(source)
+        stats = np.zeros((3, len(self.move_names)), dtype=np.int32)
+        guided_stats = np.zeros((3, len(GUIDED_MOVES)), dtype=np.int32)
+        graph_ptrs = [
+            entry.ctypes.data_as(DoublePointer if entry.dtype == np.float64 else IntPointer)
+            if isinstance(entry, np.ndarray) else entry
+            for entry in self.graph
+        ]
+        proj_ptrs = [entry.ctypes.data_as(IntPointer) for entry in self.proj_arrays]
+        canopy_int_ptrs = [entry.ctypes.data_as(IntPointer) for entry in self.canopy_int_arrays]
+        canopy_dbl_ptrs = [entry.ctypes.data_as(DoublePointer) for entry in self.canopy_double_arrays]
+        native_start = time.perf_counter()
+        native_offset = native_start - started_at
+        remaining = -1.0 if deadline is None else max(0.0, deadline - native_start)
+        init_temp = -1.0 if self.config.initial_temperature is None else float(self.config.initial_temperature)
+        request = SearchInputV4(
+            len(source), cap, budget, self.flags,
+            *self.factors, remaining,
+            self.config.target_acceptance, init_temp, self.config.warm_start_reheat_ratio,
+            self.config.temperature_samples, self.config.free_update_interval,
+            int(is_warm_start),
+            source.ctypes.data_as(IntPointer),
+            *graph_ptrs,
+            self.penetration_mode,
+            *self.proj_params,
+            *proj_ptrs,
+            *self.canopy_params,
+            *canopy_int_ptrs,
+            *canopy_dbl_ptrs,
+            *self.guided_params,
+            randbelow, random_cb, record,
+        )
+        response = SearchOutputV4(
+            destination.ctypes.data_as(IntPointer), 0, 0, 0, 0.0, 0.0,
+            *(row.ctypes.data_as(IntPointer) for row in stats),
+            *(row.ctypes.data_as(IntPointer) for row in guided_stats),
+        )
+        code = self.search(byref(request), byref(response))
+        if callback_errors:
+            raise callback_errors[0]
+        if code:
+            raise RuntimeError(f"Native search failed with status {code}.")
+        if not trace:
+            raise RuntimeError("Native search returned no initial trajectory point.")
+        move_stats = {
+            move: dict(zip(("attempted", "evaluated", "accepted"),
+                           stats[:, self.move_names.index(move)].tolist(), strict=True))
+            for move in self.selected_moves
+        }
+        out_stats = {
+            "iterations": response.iterations,
+            "free_coordinate_updates": response.updates,
+            "trajectory": trace,
+            "moves": move_stats,
+            "elapsed_seconds": time.perf_counter() - stage_start,
+            "start_temperature": response.start_temperature,
+        }
+        if self.config.guided_prob > 0.0:
+            out_stats["guided_moves"] = {
+                name: dict(zip(("attempted", "evaluated", "accepted"),
+                               guided_stats[:, idx].tolist(), strict=True))
+                for idx, name in enumerate(GUIDED_MOVES)
+            }
+        return destination.astype(np.int64), out_stats, response.value, bool(response.timed_out)
+
+
 def _supports_v2_native(library_path):
     try:
         lib = CDLL(str(Path(library_path).resolve(strict=True)))
@@ -1880,6 +2966,14 @@ def _supports_v3_native(library_path):
     try:
         lib = CDLL(str(Path(library_path).resolve(strict=True)))
         return hasattr(lib, "compact_search_v3")
+    except OSError:
+        return False
+
+
+def _supports_v4_native(library_path):
+    try:
+        lib = CDLL(str(Path(library_path).resolve(strict=True)))
+        return hasattr(lib, "compact_search_v4")
     except OSError:
         return False
 
@@ -1903,7 +2997,16 @@ def allocate_stage_budgets(config, caps):
     return [base] + [each + int(i < remainder) for i in range(len(caps) - 1)]
 
 
-def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="auto", native_library=None):
+def solve(
+    data,
+    config=Config(),
+    *,
+    overlaps=None,
+    initial_layers=None,
+    started_at=None,
+    backend="auto",
+    native_library=None,
+):
     """Return viewer JSON and metrics for every cap that reached initialization."""
     started_at = time.perf_counter() if started_at is None else started_at
     if backend not in BACKENDS:
@@ -1921,29 +3024,56 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
 
     pre_overlaps = extract_overlaps_strtree(data) if overlaps is None else overlaps
     problem = prepare_problem(data, reg=config.reg, overlaps=pre_overlaps)
-    initial = initial_coloring(problem, config.method)
+    if initial_layers is not None:
+        raw_init = np.asarray(initial_layers)
+        if raw_init.ndim != 1 or len(raw_init) != problem.n:
+            raise ValueError(
+                f"initial_layers must be a 1D integer sequence of length {problem.n}."
+            )
+        if not np.issubdtype(raw_init.dtype, np.integer):
+            raise ValueError("initial_layers must contain integer layer indices.")
+        initial = raw_init.astype(np.int64, copy=True)
+        if initial.min() < 0:
+            raise ValueError("initial_layers must be nonnegative.")
+        if len(problem.edges) and np.any(initial[problem.edges[:, 0]] == initial[problem.edges[:, 1]]):
+            raise ValueError("Provided initial_layers violates overlap separation.")
+        initial = compact(initial)
+    else:
+        initial = initial_coloring(problem, config.method)
     colors = int(initial.max()) + 1
     base_cap = min(config.layer_cap or colors, problem.n)
     if base_cap < colors:
-        raise ValueError(f"Cannot initialize at cap {base_cap}; {config.method} found {colors} colors.")
+        src_name = "external initial_layers" if initial_layers is not None else config.method
+        raise ValueError(f"Cannot initialize at cap {base_cap}; {src_name} found {colors} colors.")
     last_cap = min(base_cap + config.warm_start_extra_layers, problem.n)
     caps = tuple(range(base_cap, last_cap + 1))
 
     objective = Objective(
-        problem, config, proj_cap=last_cap,
+        problem, config, proj_cap=last_cap, canopy_cap=last_cap,
         native_library=library if use_native else None,
     )
     native_v2 = False
     native = None
+    needs_v4 = config.canopy_weight > 0.0 or config.guided_prob > 0.0
     if use_native:
-        if _supports_v3_native(library):
-            native = NativeSearchV3(objective, MOVES, library)
+        if _supports_v4_native(library):
+            native = NativeSearchV4(objective, MOVES, library)
             native_v2 = True
-        elif _supports_v2_native(library):
-            if config.proj_weight > 0 or config.penetration_mode != "inclusive":
+        elif _supports_v3_native(library):
+            if needs_v4:
                 if backend == "native":
                     raise ValueError(
-                        "Provided native library lacks compact_search_v3 required for proj35/penetration-mode."
+                        "Provided native library lacks compact_search_v4 required for canopy/guided SA."
+                    )
+                use_native = False
+            else:
+                native = NativeSearchV3(objective, MOVES, library)
+                native_v2 = True
+        elif _supports_v2_native(library):
+            if needs_v4 or config.proj_weight > 0 or config.penetration_mode != "inclusive":
+                if backend == "native":
+                    raise ValueError(
+                        "Provided native library lacks compact_search_v3/v4 required for canopy/guided/proj35/penetration-mode."
                     )
                 use_native = False
             else:
@@ -1951,7 +3081,8 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
                 native_v2 = True
         else:
             needs_v2 = (
-                config.gamma > 0
+                needs_v4
+                or config.gamma > 0
                 or config.proj_weight > 0
                 or config.penetration_mode != "inclusive"
                 or config.initial_temperature is not None
@@ -1960,7 +3091,7 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
             if needs_v2:
                 if backend == "native":
                     raise ValueError(
-                        "Provided native library lacks compact_search_v2/v3 required for gamma/proj35/custom T0/weights."
+                        "Provided native library lacks compact_search_v2/v3/v4 required for requested features."
                     )
                 use_native = False
             else:
@@ -2010,17 +3141,27 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
 
     z_inverted = False
     if config.should_z_align(iterations):
-        aligned, z_inverted = align_layers_z(problem, layers, face_areas=objective.face_areas)
-        if z_inverted:
+        aligned, candidate_inverted = align_layers_z(problem, layers, face_areas=objective.face_areas)
+        if candidate_inverted:
             check_layout(problem, aligned, stages[-1]["cap"])
             aligned_metrics = objective.metrics(aligned)
             aligned_value = objective.reported_value(aligned_metrics)
-            if not math.isclose(aligned_value, stages[-1]["optimized_value"], rel_tol=1e-10, abs_tol=1e-8):
-                raise RuntimeError("Z-inversion changed the objective value.")
-            layers = aligned
-            stages[-1]["layers"] = aligned.tolist()
-            stages[-1]["metrics"] = aligned_metrics
-            stages[-1]["optimized_value"] = aligned_value
+            if config.is_asymmetric:
+                # Asymmetric objectives break Z-inversion symmetry: accept only if strictly better.
+                if aligned_value < stages[-1]["optimized_value"] - IMPROVEMENT_TOLERANCE:
+                    z_inverted = True
+                    layers = aligned
+                    stages[-1]["layers"] = aligned.tolist()
+                    stages[-1]["metrics"] = aligned_metrics
+                    stages[-1]["optimized_value"] = aligned_value
+            else:
+                if not math.isclose(aligned_value, stages[-1]["optimized_value"], rel_tol=1e-10, abs_tol=1e-8):
+                    raise RuntimeError("Z-inversion changed the objective value.")
+                z_inverted = True
+                layers = aligned
+                stages[-1]["layers"] = aligned.tolist()
+                stages[-1]["metrics"] = aligned_metrics
+                stages[-1]["optimized_value"] = aligned_value
 
     final = stages[-1]
     output = {
@@ -2038,9 +3179,12 @@ def solve(data, config=Config(), *, overlaps=None, started_at=None, backend="aut
         "quadratic_metric": "l2_scaled_qp",
         "problem_signature": problem.signature,
         "initial_layers": initial.tolist(),
+        "initial_layers_source": "external" if initial_layers is not None else config.method,
         "initial_metrics": initial_metrics,
         "initial_color_count": colors,
-        "dsatur_upper_bound": colors if config.method in ("dsatur", "anneal") else None,
+        "dsatur_upper_bound": (
+            colors if (initial_layers is None and config.method in ("dsatur", "anneal")) else None
+        ),
         "clique_witness": witness,
         "clique_lower_bound": len(witness),
         "coloring_upper_bound": upper_bound,
@@ -2110,6 +3254,35 @@ def parse_args(argv=None):
                         help="Weight for the 35-deg oblique projected false-crossing penalty.")
     parser.add_argument("--proj-mode", choices=PROJ_MODES, default=defaults.proj_mode,
                         help="Projection penalty mode: 4dir (45/135/225/315 mean) or single (45 deg).")
+    parser.add_argument("--canopy-weight", type=float, default=defaults.canopy_weight,
+                        help="Weight lambda for the asymmetric canopy coverage penalty Omega_asym(z).")
+    parser.add_argument("--canopy-mu", type=float, default=defaults.canopy_mu,
+                        help="Weight mu for sharing-pair umbrella penalty kappa(u->v) in Omega_asym(z).")
+    parser.add_argument("--canopy-eta", type=float, default=defaults.canopy_eta,
+                        help="Quadratic severity coefficient eta in psi(rho) = rho + eta * rho^2.")
+    parser.add_argument("--canopy-kappa-min", type=float, default=defaults.canopy_kappa_min,
+                        help="Pruning threshold for sharing-pair umbrella factor max(kappa) (default 0.05).")
+    parser.add_argument("--guided-sa", action="store_true",
+                        help="Enable Visual-Defect-Driven Guided SA with default p_def=0.50.")
+    parser.add_argument("--guided-prob", "--p-def", dest="guided_prob", type=float, default=None,
+                        help="Probability p_def of proposing a visual-defect-driven guided move.")
+    parser.add_argument("--guided-canopy-flip", action=argparse.BooleanOptionalAction,
+                        default=defaults.guided_canopy_flip,
+                        help="Enable/disable Canopy-Flip guided operator.")
+    parser.add_argument("--guided-hub-squeeze", action=argparse.BooleanOptionalAction,
+                        default=defaults.guided_hub_squeeze,
+                        help="Enable/disable Hub-Squeeze guided operator.")
+    parser.add_argument("--guided-piercing-escape", action=argparse.BooleanOptionalAction,
+                        default=defaults.guided_piercing_escape,
+                        help="Enable/disable Piercing-Escape guided operator.")
+    parser.add_argument("--guided-refresh-accepts", type=int, default=defaults.guided_refresh_accepts,
+                        help="Refresh guided hotspot lists after this many accepted moves.")
+    parser.add_argument("--guided-refresh-iters", type=int, default=defaults.guided_refresh_iters,
+                        help="Refresh guided hotspot lists after this many SA iterations.")
+    parser.add_argument("--guided-top-m", type=int, default=defaults.guided_top_m,
+                        help="Maximum top-M hotspots tracked for Canopy-Flip and Hub-Squeeze.")
+    parser.add_argument("--initial-layers", type=Path, default=None,
+                        help="Optional JSON file containing external initial layers (list of ints or layout JSON).")
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--reg", type=float, default=defaults.reg)
     parser.add_argument("--max-iterations", type=int, default=defaults.max_iterations,
@@ -2137,9 +3310,25 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+def _load_initial_layers_file(path: Path):
+    payload = json.loads(path.read_bytes().decode("utf-8-sig"))
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        if "layers" in payload and isinstance(payload["layers"], list):
+            return payload["layers"]
+        if "hyperedges" in payload and isinstance(payload["hyperedges"], list):
+            return [int(edge["layer"]) for edge in payload["hyperedges"]]
+    raise ValueError(f"Unsupported initial layers JSON format: {path}")
+
+
 def main(argv=None):
     args = parse_args(argv)
     settings = vars(args).copy()
+    guided_sa_flag = settings.pop("guided_sa")
+    initial_layers_path = settings.pop("initial_layers")
+    if settings["guided_prob"] is None:
+        settings["guided_prob"] = 0.50 if guided_sa_flag else 0.0
     for key in ("input", "output", "report", "backend", "native_library"):
         del settings[key]
     if settings["move_weights"] is not None:
@@ -2150,8 +3339,13 @@ def main(argv=None):
         started_at = time.perf_counter()
         raw = args.input.read_bytes()
         data = json.loads(raw.decode("utf-8-sig"))
+        ext_initial = (
+            _load_initial_layers_file(initial_layers_path)
+            if initial_layers_path is not None else None
+        )
         output, report = solve(
-            data, config, started_at=started_at, backend=args.backend, native_library=args.native_library,
+            data, config, initial_layers=ext_initial,
+            started_at=started_at, backend=args.backend, native_library=args.native_library,
         )
         report.update(input_path=str(args.input), input_sha256=sha256(raw).hexdigest())
         save_results(((args.output, output), (args.report, report)))

@@ -22,6 +22,9 @@ const UI = {
     globalStyle: byId("global-style"),
     elevationPresets: byId("elevation-presets"),
     azimuthPresets: byId("azimuth-presets"),
+    zSpacingMode: byId("zspacing-mode"),
+    compareZSpacing: byId("compare-zspacing"),
+    zSpacingInfo: byId("zspacing-info"),
 };
 
 const I18N = {
@@ -61,6 +64,19 @@ const I18N = {
         allLayers: "全範囲",
         spacing: "層の間隔",
         expand: "Focus 帯 Z 展開",
+        zSpacingLabel: "Z 間隔",
+        zSpacingGroupAria: "Z 間隔モード",
+        zSpacingUniform: "等間隔",
+        zSpacingAdaptive: "適応間隔",
+        compareZSpacing: "A:等間隔 / B:適応間隔",
+        compareZSpacingTitle: "配置 A を等間隔・配置 B を適応間隔で 2 画面比較",
+        zSpacingTagUniform: "等間隔 Z",
+        zSpacingTagAdaptive: "適応 Z",
+        zSpacingInfoFallback: "適応間隔データなし（等間隔表示）",
+        zSpacingInfoUniformAvail: "等間隔表示（適応間隔データ利用可）",
+        zSpacingInfoAdaptive: (minDh, maxDh) => "適応間隔 (Δh: " + minDh + "–" + maxDh + ")",
+        zSpacingInfoCompare: (modeA, modeB, minDh, maxDh) =>
+            "2 画面比較: A=" + modeA + " / B=" + modeB + " (Δh: " + minDh + "–" + maxDh + ")",
         vertexTitle: "頂点を追跡",
         clearNode: "解除",
         queryLabel: "名前・ID で検索",
@@ -90,18 +106,21 @@ const I18N = {
         errXYRange: "XY 座標の範囲が大きすぎます。",
         errSameOrigin: "同じ HTTP サーバー上の JSON を指定してください。",
         errHttp: (status) => "JSON の取得に失敗しました (HTTP " + status + ")。",
-        counts: (visL, totL, intL, visE, totE, outlines, focusMode) =>
+        counts: (visL, totL, intL, visE, totE, outlines, focusMode, zSpacingTag = "") =>
             visL + " / " + totL + (intL ? " 層" : " 高さ位置") + " · "
             + visE + " 辺 / " + totE + " 辺"
             + (outlines ? " · 輪郭のみ " + outlines + " 面" : "")
-            + (focusMode ? " · 1-hop 抽出" : ""),
-        detailHeading: (slot, count, span, rangeText) =>
-            "配置 " + slot + " · " + count + " 辺 · スパン " + span + (rangeText ? " (" + rangeText + ")" : ""),
+            + (focusMode ? " · 1-hop 抽出" : "")
+            + (zSpacingTag ? " · " + zSpacingTag : ""),
+        detailHeading: (slot, count, span, rangeText, physSpan = "") =>
+            "配置 " + slot + " · " + count + " 辺 · スパン " + span
+            + (physSpan ? " (Z " + physSpan + ")" : "")
+            + (rangeText ? " (" + rangeText + ")" : ""),
         detailEdgesToggle: (slot, count) => "配置 " + slot + " の所属辺 (" + count + ")",
         memberPosInt: (h) => h + " 層",
         memberPosFloat: (h) => "高さ " + h,
-        spanLabel: (minL, maxL, span, expand) =>
-            (minL === maxL ? "L" + minL + " (幅 0)" : "L" + minL + "–L" + maxL + " (幅 " + span + ")")
+        spanLabel: (minL, maxL, span, expand, physSpan = "") =>
+            (minL === maxL ? "L" + minL + " (幅 0)" : "L" + minL + "–L" + maxL + " (幅 " + span + (physSpan ? " · Z " + physSpan : "") + ")")
             + (expand > 1.001 ? " " + expand.toFixed(1) + "×" : ""),
     },
     en: {
@@ -140,6 +159,19 @@ const I18N = {
         allLayers: "All",
         spacing: "Layer Spacing",
         expand: "Focus Z-Expand",
+        zSpacingLabel: "Z-Spacing",
+        zSpacingGroupAria: "Z-spacing mode",
+        zSpacingUniform: "Uniform",
+        zSpacingAdaptive: "Adaptive",
+        compareZSpacing: "Compare A:Uniform / B:Adaptive",
+        compareZSpacingTitle: "Side-by-side comparison: Layout A Uniform vs. Layout B Adaptive",
+        zSpacingTagUniform: "Uniform Z",
+        zSpacingTagAdaptive: "Adaptive Z",
+        zSpacingInfoFallback: "No adaptive layer_heights (uniform fallback)",
+        zSpacingInfoUniformAvail: "Uniform spacing (adaptive heights available)",
+        zSpacingInfoAdaptive: (minDh, maxDh) => "Adaptive spacing (Δh: " + minDh + "–" + maxDh + ")",
+        zSpacingInfoCompare: (modeA, modeB, minDh, maxDh) =>
+            "Compare: A=" + modeA + " / B=" + modeB + " (Δh: " + minDh + "–" + maxDh + ")",
         vertexTitle: "Track Vertex",
         clearNode: "Clear",
         queryLabel: "Search by name or ID",
@@ -169,18 +201,21 @@ const I18N = {
         errXYRange: "XY coordinate span is too large.",
         errSameOrigin: "Specify a JSON file served from the same HTTP origin.",
         errHttp: (status) => "Failed to fetch JSON (HTTP " + status + ").",
-        counts: (visL, totL, intL, visE, totE, outlines, focusMode) =>
+        counts: (visL, totL, intL, visE, totE, outlines, focusMode, zSpacingTag = "") =>
             visL + " / " + totL + (intL ? " layers" : " heights") + " · "
             + visE + " / " + totE + " edges"
             + (outlines ? " · " + outlines + " outline-only" : "")
-            + (focusMode ? " · 1-hop" : ""),
-        detailHeading: (slot, count, span, rangeText) =>
-            "Layout " + slot + " · " + count + " edges · Span " + span + (rangeText ? " (" + rangeText + ")" : ""),
+            + (focusMode ? " · 1-hop" : "")
+            + (zSpacingTag ? " · " + zSpacingTag : ""),
+        detailHeading: (slot, count, span, rangeText, physSpan = "") =>
+            "Layout " + slot + " · " + count + " edges · Span " + span
+            + (physSpan ? " (Z " + physSpan + ")" : "")
+            + (rangeText ? " (" + rangeText + ")" : ""),
         detailEdgesToggle: (slot, count) => "Layout " + slot + " edges (" + count + ")",
         memberPosInt: (h) => "Layer " + h,
         memberPosFloat: (h) => "Height " + h,
-        spanLabel: (minL, maxL, span, expand) =>
-            (minL === maxL ? "L" + minL + " (span 0)" : "L" + minL + "–L" + maxL + " (span " + span + ")")
+        spanLabel: (minL, maxL, span, expand, physSpan = "") =>
+            (minL === maxL ? "L" + minL + " (span 0)" : "L" + minL + "–L" + maxL + " (span " + span + (physSpan ? " · Z " + physSpan : "") + ")")
             + (expand > 1.001 ? " · " + expand.toFixed(1) + "×" : ""),
     },
 };
@@ -299,6 +334,82 @@ function compareIncidentEdges(a, b) {
     return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
 }
 
+function parseLayerHeights(rawHeights, minLevel, maxHeight) {
+    if (!Array.isArray(rawHeights) || rawHeights.length < 2 || !Number.isFinite(maxHeight) || maxHeight <= 0) {
+        return null;
+    }
+    for (let i = 0; i < rawHeights.length; i++) {
+        const val = rawHeights[i];
+        if (typeof val !== "number" || !Number.isFinite(val)) return null;
+        if (i > 0 && !(val > rawHeights[i - 1] + EPSILON)) return null;
+    }
+    if (Math.abs(rawHeights[0]) > 1e-6) return null;
+    const requiredLen = Math.ceil(maxHeight) + 1;
+    let normalized = null;
+    if (Number.isInteger(minLevel) && minLevel > 0 && rawHeights.length >= minLevel + requiredLen) {
+        const offset = rawHeights[minLevel];
+        normalized = rawHeights.slice(minLevel).map((v) => v - offset);
+    } else if (rawHeights.length >= requiredLen) {
+        normalized = rawHeights.slice();
+    } else {
+        return null;
+    }
+    if (!normalized || normalized.length < requiredLen) return null;
+    normalized[0] = 0;
+    for (let i = 1; i < normalized.length; i++) {
+        if (!Number.isFinite(normalized[i]) || !(normalized[i] > normalized[i - 1] + EPSILON)) return null;
+    }
+    return normalized;
+}
+
+function parseZSpacing(rawZSpacing, layerHeights) {
+    if (!rawZSpacing || typeof rawZSpacing !== "object" || Array.isArray(rawZSpacing)) return null;
+    const finiteArray = (arr) => (
+        Array.isArray(arr) && arr.length > 0 && arr.every((v) => typeof v === "number" && Number.isFinite(v))
+            ? arr.slice()
+            : null
+    );
+    return {
+        mode: typeof rawZSpacing.mode === "string" ? rawZSpacing.mode : (layerHeights ? "adaptive" : "uniform"),
+        delta_h: finiteArray(rawZSpacing.delta_h),
+        congestion: finiteArray(rawZSpacing.congestion),
+        pillars: finiteArray(rawZSpacing.pillars),
+    };
+}
+
+function interpolateLayerHeight(h, layerHeights) {
+    if (!Number.isFinite(h)) return 0;
+    if (!Array.isArray(layerHeights) || layerHeights.length === 0) return h;
+    const lastIdx = layerHeights.length - 1;
+    if (h <= 0) return layerHeights[0];
+    if (h >= lastIdx) return layerHeights[lastIdx];
+    const lo = Math.floor(h);
+    const hi = Math.ceil(h);
+    if (lo === hi) return layerHeights[lo];
+    const frac = h - lo;
+    return layerHeights[lo] + (layerHeights[hi] - layerHeights[lo]) * frac;
+}
+
+function computeDeltaHRange(data) {
+    if (!data?.layerHeights || data.layerHeights.length < 2) return null;
+    const expectedGaps = data.layerHeights.length - 1;
+    let deltas = data.zSpacing?.delta_h;
+    if (!deltas || deltas.length !== expectedGaps) {
+        deltas = [];
+        for (let i = 0; i < expectedGaps; i++) {
+            deltas.push(data.layerHeights[i + 1] - data.layerHeights[i]);
+        }
+    }
+    let minDh = Infinity;
+    let maxDh = -Infinity;
+    for (const d of deltas) {
+        if (d < minDh) minDh = d;
+        if (d > maxDh) maxDh = d;
+    }
+    if (!Number.isFinite(minDh) || !Number.isFinite(maxDh)) return null;
+    return { minDh, maxDh };
+}
+
 function dataset(payload, anonymize = false) {
     if (!Array.isArray(payload?.nodes) || !Array.isArray(payload.hyperedges)) {
         throw new Error(t().errNeedArrays);
@@ -358,14 +469,25 @@ function dataset(payload, anonymize = false) {
     if (!edges.length) min = max = 0;
     if (!Number.isFinite(max - min)) throw new Error(t().errHeightRange);
     for (const edge of edges) edge.height = edge.level - min;
+    const maxHeight = max - min;
+    const layerHeights = parseLayerHeights(payload.layer_heights, min, maxHeight);
+    const zSpacing = parseZSpacing(payload.z_spacing, layerHeights);
+    const isNonUniformHeights = Boolean(
+        layerHeights && layerHeights.some((val, idx) => Math.abs(val - idx) > 1e-6),
+    );
     return {
         nodes,
         selectable,
         edges,
-        maxHeight: max - min,
+        minLevel: min,
+        maxHeight,
         maxDegree,
         levels: new Set(edges.map((edge) => edge.height)),
         integerLevels: edges.every((edge) => Number.isInteger(edge.level)),
+        layerHeights,
+        hasAdaptiveHeights: Boolean(layerHeights),
+        isNonUniformHeights,
+        zSpacing,
     };
 }
 
@@ -1254,6 +1376,7 @@ class View {
         this.data = null;
         this.rawPayload = null;
         this.rawFilename = "";
+        this.zSpacingModeOverride = null;
         this.loading = false;
         this.error = "";
         this.builtFillet = false;
@@ -1300,15 +1423,31 @@ class View {
         }
     }
 
-    heightToZ(h, stepOverride = null) {
-        const step = stepOverride ?? (this.state ? this.state.step : LAYER_STEP);
-        const expand = this.state?.expand ?? 1.0;
+    effectiveZSpacingMode(stateOverride = null) {
+        const st = stateOverride ?? this.state;
+        const requested = this.zSpacingModeOverride ?? st?.zSpacingMode ?? "uniform";
+        return requested === "adaptive" && Boolean(this.data?.layerHeights) ? "adaptive" : "uniform";
+    }
+
+    baseHeight(h, stateOverride = null) {
+        if (this.effectiveZSpacingMode(stateOverride) === "adaptive") {
+            return interpolateLayerHeight(h, this.data.layerHeights);
+        }
+        return h;
+    }
+
+    heightToZ(h, stepOverride = null, stateOverride = null) {
+        const st = stateOverride ?? this.state;
+        const step = stepOverride ?? (st ? st.step : LAYER_STEP);
+        const expand = st?.expand ?? 1.0;
+        const baseH = this.baseHeight(h, st);
         const band = this.focusBand;
-        if (!band || expand <= 1.001) return h * step;
-        const { minH, maxH } = band;
-        if (h <= minH) return h * step;
-        if (h <= maxH) return (minH + (h - minH) * expand) * step;
-        return (h + (maxH - minH) * (expand - 1)) * step;
+        if (!band || expand <= 1.001) return baseH * step;
+        const minH = this.baseHeight(band.minH, st);
+        const maxH = this.baseHeight(band.maxH, st);
+        if (baseH <= minH) return baseH * step;
+        if (baseH <= maxH) return (minH + (baseH - minH) * expand) * step;
+        return (baseH + (maxH - minH) * (expand - 1)) * step;
     }
 
     setDataset(data, name, rawPayload = null, anonymize = false) {
@@ -1611,6 +1750,33 @@ class View {
             const labelStride = Math.max(1, Math.ceil(axisHeights.length / maxLabels));
             const labelScaleX = (useLocalCompact ? 0.062 : 0.078) * cScale;
             const labelScaleY = (useLocalCompact ? 0.023 : 0.028) * cScale;
+            const adaptiveMode = this.effectiveZSpacingMode(state) === "adaptive";
+            if (adaptiveMode && this.data?.isNonUniformHeights && axisHeights.length >= 2) {
+                for (let i = 0; i < axisHeights.length - 1; i++) {
+                    const h0 = axisHeights[i];
+                    const h1 = axisHeights[i + 1];
+                    const layerDiff = h1 - h0;
+                    if (layerDiff <= EPSILON) continue;
+                    const ratio = (this.baseHeight(h1, state) - this.baseHeight(h0, state)) / layerDiff;
+                    if (ratio <= 1.15) continue;
+                    const za = this.heightToZ(h0);
+                    const zb = this.heightToZ(h1);
+                    const gapSeg = makeLine(
+                        THREE,
+                        [new THREE.Vector3(axisX + tickSpan * 0.25, axisY, za), new THREE.Vector3(axisX + tickSpan * 0.25, axisY, zb)],
+                        theme.mentalHint,
+                        0.78,
+                        false,
+                        false,
+                        "layer_bracket",
+                    );
+                    this.cues.add(gapSeg);
+                    this.axisObjects.push(gapSeg);
+                }
+            }
+            let lastLabelZ = -Infinity;
+            const zTop = axisHeights.length ? this.heightToZ(axisHeights.at(-1)) : z1;
+            const minLabelGapZ = labelScaleY * 0.65;
             axisHeights.forEach((height, idx) => {
                 const z = this.heightToZ(height);
                 const isFoc = focusHeights.has(height);
@@ -1625,9 +1791,14 @@ class View {
                 );
                 this.cues.add(tick);
                 this.axisObjects.push(tick);
+                const isFirst = idx === 0;
                 const isLast = idx === axisHeights.length - 1;
-                const tooCloseToLast = !isLast && (axisHeights.length - 1 - idx) < Math.max(1, labelStride * 0.55);
-                if (isLast || (idx % labelStride === 0 && !tooCloseToLast)) {
+                const tooCloseToLast = !isLast && (
+                    (axisHeights.length - 1 - idx) < Math.max(1, labelStride * 0.55)
+                    || (zTop - z) < minLabelGapZ
+                );
+                const tooCloseToPrev = !isFirst && !isLast && (z - lastLabelZ) < minLabelGapZ;
+                if (isFirst || isLast || (idx % labelStride === 0 && !tooCloseToLast && !tooCloseToPrev)) {
                     const sprite = makeTextSprite(THREE, "L" + fmt(height), isFoc ? theme.pillar : theme.cueText, {
                         width: 112,
                         height: 44,
@@ -1639,6 +1810,7 @@ class View {
                     sprite.position.set(labelBaseX - labelScaleX * 0.44, axisY, z);
                     this.cues.add(sprite);
                     this.axisObjects.push(sprite);
+                    lastLabelZ = z;
                 }
             });
 
@@ -1683,7 +1855,9 @@ class View {
                     }
                 }
                 const spanVal = maxF - minF;
-                const spanText = t().spanLabel(fmt(minF), fmt(maxF), fmt(spanVal), state.expand);
+                const physSpanVal = this.baseHeight(maxF, state) - this.baseHeight(minF, state);
+                const physSpanText = adaptiveMode && Math.abs(physSpanVal - spanVal) > 0.01 ? fmt(physSpanVal) : "";
+                const spanText = t().spanLabel(fmt(minF), fmt(maxF), fmt(spanVal), state.expand, physSpanText);
                 const spanScaleX = useLocalCompact ? 0.155 : 0.195;
                 const spanScaleY = useLocalCompact ? 0.022 : 0.027;
                 const spanSprite = makeTextSprite(THREE, spanText, theme.pillar, {
@@ -1971,6 +2145,10 @@ class View {
             mesh.material.opacity = ghostPt ? 0.04 : (node ? 0.10 : (state.zghost ? 0.82 : 0.68));
         }
 
+        const effectiveZ = this.effectiveZSpacingMode(state);
+        const zSpacingTag = (this.data.hasAdaptiveHeights || this.zSpacingModeOverride)
+            ? (effectiveZ === "adaptive" ? t().zSpacingTagAdaptive : t().zSpacingTagUniform)
+            : "";
         this.element.querySelector(".counts").textContent = t().counts(
             fmt(visibleLevels.size),
             fmt(this.data.levels.size),
@@ -1979,6 +2157,7 @@ class View {
             fmt(this.entries.length),
             this.outlines ? fmt(this.outlines) : "",
             Boolean(node && focusMode),
+            zSpacingTag,
         );
 
         this.buildLayerCues(state, node, oneHop, focusColors, theme, style);
@@ -2463,6 +2642,7 @@ async function launch() {
     let hubPillarsEnabled = true;
     let pierceEnabled = true;
     let zghostEnabled = false;
+    let zSpacingMode = "adaptive";
     let viewAngles = { azimuth: ANGLES.azimuth, elevation: ANGLES.elevation };
 
     function visibleViews() { return views.filter((view) => !view.element.hidden); }
@@ -2488,6 +2668,7 @@ async function launch() {
             anonymize: anonymizeLabels,
             pierce: UI.pierce ? UI.pierce.checked : pierceEnabled,
             zghost: UI.zghost ? UI.zghost.checked : zghostEnabled,
+            zSpacingMode: zSpacingMode === "uniform" ? "uniform" : "adaptive",
         };
     }
 
@@ -2538,6 +2719,16 @@ async function launch() {
         setText("all-layers", L.allLayers);
         setText("label-spacing", L.spacing);
         setText("label-expand", L.expand);
+        setText("label-zspacing", L.zSpacingLabel);
+        setAttr("zspacing-mode", "aria-label", L.zSpacingGroupAria);
+        if (UI.zSpacingMode) {
+            const zMap = { uniform: L.zSpacingUniform, adaptive: L.zSpacingAdaptive };
+            for (const btn of UI.zSpacingMode.querySelectorAll(".mode-btn")) {
+                if (zMap[btn.dataset.zspacing]) btn.textContent = zMap[btn.dataset.zspacing];
+            }
+        }
+        setText("compare-zspacing", L.compareZSpacing);
+        setAttr("compare-zspacing", "title", L.compareZSpacingTitle);
         setText("vertex-title", L.vertexTitle);
         setText("clear-node", L.clearNode);
         setText("label-query", L.queryLabel);
@@ -2595,6 +2786,77 @@ async function launch() {
         for (const btn of UI.globalStyle.querySelectorAll(".mode-btn")) {
             btn.setAttribute("aria-pressed", String(btn.dataset.style === sharedMode));
         }
+    }
+    function syncZSpacingControls() {
+        const active = activeViews();
+        const L = t();
+        const hasOverride = views.some((v) => v.zSpacingModeOverride !== null);
+        const splitCompare = Boolean(
+            views[0]?.data
+            && views[1]?.data
+            && !views[1].element.hidden
+            && views[0].zSpacingModeOverride
+            && views[1].zSpacingModeOverride
+            && views[0].zSpacingModeOverride !== views[1].zSpacingModeOverride,
+        );
+        if (UI.zSpacingMode) {
+            const activeGlobal = splitCompare
+                ? null
+                : (hasOverride ? (views[0].zSpacingModeOverride ?? zSpacingMode) : zSpacingMode);
+            for (const btn of UI.zSpacingMode.querySelectorAll(".mode-btn")) {
+                btn.setAttribute("aria-pressed", String(btn.dataset.zspacing === activeGlobal));
+            }
+        }
+        const adaptiveView = active.find((v) => Boolean(v.data?.hasAdaptiveHeights)) ?? null;
+        if (UI.compareZSpacing) {
+            UI.compareZSpacing.disabled = !adaptiveView;
+            UI.compareZSpacing.setAttribute("aria-pressed", String(splitCompare));
+        }
+        if (UI.zSpacingInfo) {
+            if (!active.length) {
+                UI.zSpacingInfo.textContent = "";
+            } else if (!adaptiveView) {
+                UI.zSpacingInfo.textContent = L.zSpacingInfoFallback;
+            } else {
+                const range = computeDeltaHRange(adaptiveView.data);
+                const minText = range ? fmt(range.minDh) : "1";
+                const maxText = range ? fmt(range.maxDh) : "1";
+                if (splitCompare) {
+                    const modeA = views[0].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
+                    const modeB = views[1].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoCompare(modeA, modeB, minText, maxText);
+                } else if (active.some((v) => v.effectiveZSpacingMode() === "adaptive")) {
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoAdaptive(minText, maxText);
+                } else {
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoUniformAvail;
+                }
+            }
+        }
+    }
+    function startAdaptiveCompare(labelOverrideB = "") {
+        if (!views || !views[0]?.data) return;
+        const hasA = Boolean(views[0].data.hasAdaptiveHeights);
+        const hasB = Boolean(views[1]?.data?.hasAdaptiveHeights);
+        if (!hasA && !hasB) return;
+        if (!views[1].data) {
+            if (!hasA || !views[0].rawPayload) return;
+            const cloned = dataset(views[0].rawPayload, anonymizeLabels);
+            views[1].customLabel = labelOverrideB || views[0].customLabel || views[0].rawFilename;
+            views[1].setDataset(cloned, views[0].rawFilename, views[0].rawPayload, anonymizeLabels);
+            views[0].zSpacingModeOverride = "uniform";
+            views[1].zSpacingModeOverride = "adaptive";
+            updateBounds(true);
+            return;
+        }
+        if (hasB) {
+            views[0].zSpacingModeOverride = "uniform";
+            views[1].zSpacingModeOverride = "adaptive";
+        } else {
+            views[0].zSpacingModeOverride = "adaptive";
+            views[1].zSpacingModeOverride = "uniform";
+        }
+        refresh();
+        fit();
     }
     function clearPresetButtons() {
         if (UI.elevationPresets) {
@@ -2654,9 +2916,9 @@ async function launch() {
     }
     function currentMaxZ() {
         const active = activeViews();
-        const step = state().step;
-        if (!active.length) return bounds.height * step;
-        return Math.max(...active.map((v) => v.heightToZ(bounds.height, step)));
+        const st = state();
+        if (!active.length) return bounds.height * st.step;
+        return Math.max(...active.map((v) => v.heightToZ(bounds.height, st.step, st)));
     }
     function fit() {
         const panes = visibleViews().filter((view) => view.stage.clientWidth > 0 && view.stage.clientHeight > 0);
@@ -2834,15 +3096,21 @@ async function launch() {
             const minH = heights.length ? Math.min(...heights) : 0;
             const maxH = heights.length ? Math.max(...heights) : 0;
             const span = heights.length > 1 ? maxH - minH : 0;
+            const physSpanVal = heights.length > 1
+                ? view.baseHeight(maxH) - view.baseHeight(minH)
+                : 0;
+            const physSpan = view.effectiveZSpacingMode() === "adaptive" && Math.abs(physSpanVal - span) > 0.01
+                ? fmt(physSpanVal)
+                : "";
             const rangeText = heights.length
                 ? (minH === maxH ? "L" + fmt(minH) : "L" + fmt(minH) + "–L" + fmt(maxH))
                 : "";
-            return { view, edges, span, rangeText };
+            return { view, edges, span, physSpan, rangeText };
         });
-        for (const { view, edges, span, rangeText } of perView) {
+        for (const { view, edges, span, physSpan, rangeText } of perView) {
             const heading = document.createElement("p");
             heading.className = "detail-summary";
-            heading.textContent = L.detailHeading(view.slot.toUpperCase(), edges.length, fmt(span), rangeText);
+            heading.textContent = L.detailHeading(view.slot.toUpperCase(), edges.length, fmt(span), rangeText, physSpan);
             UI.details.append(heading);
         }
         for (const { view, edges } of perView) {
@@ -2871,6 +3139,7 @@ async function launch() {
         const settings = state();
         syncGlobalStyleButtons();
         for (const view of activeViews()) view.prepare(settings);
+        syncZSpacingControls();
         updateDetails();
         requestRender();
     }
@@ -2899,7 +3168,10 @@ async function launch() {
         }
         if (!selectable.has(selected)) selected = null;
         const st = state();
-        for (const view of views) view.rebuild(bounds, st.theme, st.fillet);
+        for (const view of views) {
+            view.state = st;
+            view.rebuild(bounds, st.theme, st.fillet);
+        }
         updateResults();
         if (shouldResetView) resetView();
         else refresh();
@@ -2954,7 +3226,10 @@ async function launch() {
         fileInput.addEventListener("change", () => {
             const file = fileInput.files[0];
             fileInput.value = "";
-            if (file) load(view, file.name, async () => JSON.parse(await file.text()));
+            if (file) {
+                view.zSpacingModeOverride = null;
+                load(view, file.name, async () => JSON.parse(await file.text()));
+            }
         });
         fileInput.disabled = false;
     }
@@ -2983,11 +3258,28 @@ async function launch() {
             });
         }
     }
+    if (UI.zSpacingMode) {
+        for (const btn of UI.zSpacingMode.querySelectorAll(".mode-btn")) {
+            btn.addEventListener("click", () => {
+                const mode = btn.dataset.zspacing;
+                if (mode !== "uniform" && mode !== "adaptive") return;
+                zSpacingMode = mode;
+                for (const view of views) view.zSpacingModeOverride = null;
+                refresh();
+                fit();
+            });
+        }
+    }
+    if (UI.compareZSpacing) {
+        UI.compareZSpacing.addEventListener("click", () => startAdaptiveCompare());
+    }
     if (UI.lang) UI.lang.addEventListener("change", () => applyLanguage(UI.lang.value));
     if (UI.pierce) UI.pierce.addEventListener("change", () => { pierceEnabled = UI.pierce.checked; refresh(); });
     if (UI.zghost) UI.zghost.addEventListener("change", () => { zghostEnabled = UI.zghost.checked; refresh(); });
     UI.focusZoom.addEventListener("click", focusZoomSelection);
     UI.close.addEventListener("click", () => {
+        views[0].zSpacingModeOverride = null;
+        views[1].zSpacingModeOverride = null;
         views[1].revision++;
         views[1].loading = false;
         views[1].error = "";
@@ -3081,6 +3373,18 @@ async function launch() {
     if (["fill", "outline", "focus"].includes(styleParam)) {
         for (const view of views) view.styleMode = styleParam;
     }
+    const zSpacingParam = params.get("zspacing");
+    if (zSpacingParam === "uniform" || zSpacingParam === "adaptive") {
+        zSpacingMode = zSpacingParam;
+    }
+    const zSpacingAParam = params.get("zspacing_a");
+    if (zSpacingAParam === "uniform" || zSpacingAParam === "adaptive") {
+        views[0].zSpacingModeOverride = zSpacingAParam;
+    }
+    const zSpacingBParam = params.get("zspacing_b");
+    if (zSpacingBParam === "uniform" || zSpacingBParam === "adaptive") {
+        views[1].zSpacingModeOverride = zSpacingBParam;
+    }
 
     const urlA = params.get("a");
     const urlB = params.get("b");
@@ -3090,6 +3394,10 @@ async function launch() {
     const loads = [loadURL(views[0], urlA || "layered_hypergraph.json", { customLabel: labelA })];
     if (urlB) loads.push(loadURL(views[1], urlB, { customLabel: labelB }));
     await Promise.all(loads);
+
+    if (params.get("compare_zspacing") === "1") {
+        startAdaptiveCompare(labelB);
+    }
 
     const rawLow = params.get("low") ?? params.get("zlow");
     const rawHigh = params.get("high") ?? params.get("zhigh");

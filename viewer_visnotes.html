@@ -439,6 +439,15 @@
                     <span class="field-head"><span id="label-expand">Focus 帯 Z 展開</span><output id="expand-value" for="expand">1.0×</output></span>
                     <input id="expand" type="range" min="1.0" max="2.5" step="0.1" value="1.0">
                 </label>
+                <div class="field">
+                    <span id="label-zspacing" class="sub-label">Z 間隔</span>
+                    <div id="zspacing-mode" class="mode-group" role="group" aria-label="Z 間隔モード">
+                        <button type="button" class="mode-btn" data-zspacing="uniform" aria-pressed="false">等間隔</button>
+                        <button type="button" class="mode-btn" data-zspacing="adaptive" aria-pressed="true">適応間隔</button>
+                    </div>
+                    <button id="compare-zspacing" type="button" class="preset-btn" disabled title="配置 A を等間隔・配置 B を適応間隔で 2 画面比較">A:等間隔 / B:適応間隔</button>
+                    <p id="zspacing-info" class="muted" aria-live="polite"></p>
+                </div>
             </section>
             <section class="controls" aria-labelledby="vertex-title">
                 <div class="row"><h2 id="vertex-title">頂点を追跡</h2><button id="clear-node" type="button" disabled>解除</button></div>

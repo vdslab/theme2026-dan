@@ -1,0 +1,3887 @@
+{
+  "generated_utc": "2026-12-16T17:10:58.701897+00:00",
+  "stage1_params": {
+    "alpha": 0.25,
+    "gamma": 0.25,
+    "canopy_weight": 4.0,
+    "canopy_mu": 0.5,
+    "canopy_eta": 1.0,
+    "guided_prob": 0.5,
+    "max_iterations": 20000
+  },
+  "stage2_params": {
+    "w_occ": 0.5,
+    "w_pierce": 0.3,
+    "w_dens": 0.2,
+    "beta_pil": 0.5,
+    "beta_reg": 0.5,
+    "delta_min": 0.45,
+    "delta_max": 2.25,
+    "mu": 0.5,
+    "eta": 1.0,
+    "density_mode": "area"
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "datasets": {
+    "dblp_tvcg": {
+      "greedy_firstfit": {
+        "K": 10,
+        "mvar": 0.657424,
+        "mvar_worst": 0.646492,
+        "mvar_aw": 0.634947,
+        "sop50": 110,
+        "sop50_worst": 219,
+        "b_phys": 704.0,
+        "b_uniform": 704.0,
+        "penetration": 81,
+        "overlap_violations": 0,
+        "total_height": 9.0
+      },
+      "legacy_4dir": {
+        "runs": [
+          {
+            "seed": 0,
+            "search_seconds": 0.5107,
+            "K": 10,
+            "mvar": 0.680363,
+            "mvar_worst": 0.671415,
+            "mvar_aw": 0.636426,
+            "sop50": 107,
+            "sop50_worst": 197,
+            "b_phys": 402.0,
+            "b_uniform": 402.0,
+            "penetration": 19,
+            "overlap_violations": 0,
+            "total_height": 9.0
+          },
+          {
+            "seed": 1,
+            "search_seconds": 0.5204,
+            "K": 10,
+            "mvar": 0.669073,
+            "mvar_worst": 0.653186,
+            "mvar_aw": 0.633893,
+            "sop50": 116,
+            "sop50_worst": 194,
+            "b_phys": 405.0,
+            "b_uniform": 405.0,
+            "penetration": 15,
+            "overlap_violations": 0,
+            "total_height": 9.0
+          },
+          {
+            "seed": 2,
+            "search_seconds": 0.4692,
+            "K": 10,
+            "mvar": 0.674565,
+            "mvar_worst": 0.666834,
+            "mvar_aw": 0.63202,
+            "sop50": 109,
+            "sop50_worst": 192,
+            "b_phys": 401.0,
+            "b_uniform": 401.0,
+            "penetration": 26,
+            "overlap_violations": 0,
+            "total_height": 9.0
+          }
+        ],
+        "agg": {
+          "mvar": {
+            "median": 0.674565,
+            "iqr": 0.005645,
+            "min": 0.669073,
+            "max": 0.680363
+          },
+          "mvar_worst": {
+            "median": 0.666834,
+            "iqr": 0.009115,
+            "min": 0.653186,
+            "max": 0.671415
+          },
+          "sop50": {
+            "median": 109.0,
+            "iqr": 4.5,
+            "min": 107.0,
+            "max": 116.0
+          },
+          "b_phys": {
+            "median": 402.0,
+            "iqr": 2.0,
+            "min": 401.0,
+            "max": 405.0
+          },
+          "penetration": {
+            "median": 19.0,
+            "iqr": 5.5,
+            "min": 15.0,
+            "max": 26.0
+          },
+          "search_seconds": {
+            "median": 0.5107,
+            "iqr": 0.0256,
+            "min": 0.4692,
+            "max": 0.5204
+          }
+        }
+      },
+      "init_comparison": {
+        "table_build_seconds": 0.5307,
+        "dsatur": {
+          "j_vis": 1333.0689,
+          "canopy_penalty": 462.4989,
+          "K": 10,
+          "mvar": 0.710138,
+          "mvar_worst": 0.697484,
+          "mvar_aw": 0.637461,
+          "sop50": 85,
+          "sop50_worst": 186,
+          "b_phys": 675.0,
+          "b_uniform": 675.0,
+          "penetration": 79,
+          "overlap_violations": 0,
+          "total_height": 9.0
+        },
+        "ccs": {
+          "j_vis": 1077.854,
+          "canopy_penalty": 444.0646,
+          "ccs_seconds": 0.3317,
+          "q_star": 10,
+          "core_cost_before": 48.1565,
+          "core_cost_after": 25.3588,
+          "K": 10,
+          "mvar": 0.713646,
+          "mvar_worst": 0.705234,
+          "mvar_aw": 0.641056,
+          "sop50": 91,
+          "sop50_worst": 168,
+          "b_phys": 487.0,
+          "b_uniform": 487.0,
+          "penetration": 40,
+          "overlap_violations": 0,
+          "total_height": 9.0
+        },
+        "j_vis_reduction_pct": 19.14
+      },
+      "matrix_2x2": {
+        "dsatur_uniform": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 1333.0689,
+              "final_j_vis": 813.7563,
+              "canopy_penalty": 287.2386,
+              "search_seconds": 1.2429,
+              "milestones": {
+                "0": {
+                  "j_vis": 1333.0689,
+                  "elapsed_seconds": 0.0124
+                },
+                "500": {
+                  "j_vis": 1234.6188,
+                  "elapsed_seconds": 0.0171
+                },
+                "1000": {
+                  "j_vis": 1234.6188,
+                  "elapsed_seconds": 0.0171
+                },
+                "2000": {
+                  "j_vis": 1234.6188,
+                  "elapsed_seconds": 0.0171
+                },
+                "5000": {
+                  "j_vis": 1047.8147,
+                  "elapsed_seconds": 0.3799
+                },
+                "10000": {
+                  "j_vis": 864.5953,
+                  "elapsed_seconds": 0.6411
+                },
+                "20000": {
+                  "j_vis": 813.7563,
+                  "elapsed_seconds": 1.1727
+                }
+              },
+              "guided_moves": {},
+              "K": 10,
+              "mvar": 0.759704,
+              "mvar_worst": 0.753625,
+              "mvar_aw": 0.634359,
+              "sop50": 66,
+              "sop50_worst": 150,
+              "b_phys": 416.0,
+              "b_uniform": 416.0,
+              "penetration": 19,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 1333.0689,
+              "final_j_vis": 825.5549,
+              "canopy_penalty": 304.93,
+              "search_seconds": 1.1796,
+              "milestones": {
+                "0": {
+                  "j_vis": 1333.0689,
+                  "elapsed_seconds": 0.0075
+                },
+                "500": {
+                  "j_vis": 1215.7528,
+                  "elapsed_seconds": 0.0119
+                },
+                "1000": {
+                  "j_vis": 1215.7528,
+                  "elapsed_seconds": 0.0119
+                },
+                "2000": {
+                  "j_vis": 1215.7528,
+                  "elapsed_seconds": 0.0119
+                },
+                "5000": {
+                  "j_vis": 1122.4746,
+                  "elapsed_seconds": 0.2995
+                },
+                "10000": {
+                  "j_vis": 883.75,
+                  "elapsed_seconds": 0.5929
+                },
+                "20000": {
+                  "j_vis": 825.5549,
+                  "elapsed_seconds": 1.1637
+                }
+              },
+              "guided_moves": {},
+              "K": 10,
+              "mvar": 0.754322,
+              "mvar_worst": 0.739186,
+              "mvar_aw": 0.637959,
+              "sop50": 73,
+              "sop50_worst": 137,
+              "b_phys": 409.0,
+              "b_uniform": 409.0,
+              "penetration": 14,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 1333.0689,
+              "final_j_vis": 779.0388,
+              "canopy_penalty": 270.6488,
+              "search_seconds": 1.2276,
+              "milestones": {
+                "0": {
+                  "j_vis": 1333.0689,
+                  "elapsed_seconds": 0.0192
+                },
+                "500": {
+                  "j_vis": 1213.6012,
+                  "elapsed_seconds": 0.0355
+                },
+                "1000": {
+                  "j_vis": 1213.6012,
+                  "elapsed_seconds": 0.0355
+                },
+                "2000": {
+                  "j_vis": 1213.6012,
+                  "elapsed_seconds": 0.0355
+                },
+                "5000": {
+                  "j_vis": 993.0481,
+                  "elapsed_seconds": 0.3854
+                },
+                "10000": {
+                  "j_vis": 835.8401,
+                  "elapsed_seconds": 0.6969
+                },
+                "20000": {
+                  "j_vis": 779.0388,
+                  "elapsed_seconds": 1.2149
+                }
+              },
+              "guided_moves": {},
+              "K": 10,
+              "mvar": 0.762865,
+              "mvar_worst": 0.752406,
+              "mvar_aw": 0.638665,
+              "sop50": 64,
+              "sop50_worst": 148,
+              "b_phys": 405.0,
+              "b_uniform": 405.0,
+              "penetration": 16,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 1333.0689,
+              "iqr": 0.0,
+              "min": 1333.0689,
+              "max": 1333.0689
+            },
+            "final_j_vis": {
+              "median": 813.7563,
+              "iqr": 23.25805,
+              "min": 779.0388,
+              "max": 825.5549
+            },
+            "mvar": {
+              "median": 0.759704,
+              "iqr": 0.004271,
+              "min": 0.754322,
+              "max": 0.762865
+            },
+            "mvar_worst": {
+              "median": 0.752406,
+              "iqr": 0.00722,
+              "min": 0.739186,
+              "max": 0.753625
+            },
+            "sop50": {
+              "median": 66.0,
+              "iqr": 4.5,
+              "min": 64.0,
+              "max": 73.0
+            },
+            "b_phys": {
+              "median": 409.0,
+              "iqr": 5.5,
+              "min": 405.0,
+              "max": 416.0
+            },
+            "penetration": {
+              "median": 16.0,
+              "iqr": 2.5,
+              "min": 14.0,
+              "max": 19.0
+            },
+            "search_seconds": {
+              "median": 1.2276,
+              "iqr": 0.03165,
+              "min": 1.1796,
+              "max": 1.2429
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 1333.069,
+              "sec_median": 0.0124
+            },
+            "500": {
+              "j_vis_median": 1215.753,
+              "sec_median": 0.0171
+            },
+            "1000": {
+              "j_vis_median": 1215.753,
+              "sec_median": 0.0171
+            },
+            "2000": {
+              "j_vis_median": 1215.753,
+              "sec_median": 0.0171
+            },
+            "5000": {
+              "j_vis_median": 1047.815,
+              "sec_median": 0.3799
+            },
+            "10000": {
+              "j_vis_median": 864.595,
+              "sec_median": 0.6411
+            },
+            "20000": {
+              "j_vis_median": 813.756,
+              "sec_median": 1.1727
+            }
+          }
+        },
+        "dsatur_guided": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 1333.0689,
+              "final_j_vis": 795.2038,
+              "canopy_penalty": 276.3309,
+              "search_seconds": 1.0669,
+              "milestones": {
+                "0": {
+                  "j_vis": 1333.0689,
+                  "elapsed_seconds": 0.0199
+                },
+                "500": {
+                  "j_vis": 1184.146,
+                  "elapsed_seconds": 0.0531
+                },
+                "1000": {
+                  "j_vis": 1145.9728,
+                  "elapsed_seconds": 0.1037
+                },
+                "2000": {
+                  "j_vis": 1096.7056,
+                  "elapsed_seconds": 0.1286
+                },
+                "5000": {
+                  "j_vis": 885.2492,
+                  "elapsed_seconds": 0.3056
+                },
+                "10000": {
+                  "j_vis": 810.6521,
+                  "elapsed_seconds": 0.5776
+                },
+                "20000": {
+                  "j_vis": 795.2038,
+                  "elapsed_seconds": 1.037
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3377,
+                  "evaluated": 3377,
+                  "accepted": 176
+                },
+                "hub_squeeze": {
+                  "attempted": 3373,
+                  "evaluated": 3373,
+                  "accepted": 440
+                },
+                "piercing_escape": {
+                  "attempted": 3355,
+                  "evaluated": 3354,
+                  "accepted": 119
+                }
+              },
+              "K": 10,
+              "mvar": 0.762537,
+              "mvar_worst": 0.745283,
+              "mvar_aw": 0.636059,
+              "sop50": 63,
+              "sop50_worst": 155,
+              "b_phys": 409.0,
+              "b_uniform": 409.0,
+              "penetration": 16,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 1333.0689,
+              "final_j_vis": 773.8714,
+              "canopy_penalty": 280.6259,
+              "search_seconds": 0.9601,
+              "milestones": {
+                "0": {
+                  "j_vis": 1333.0689,
+                  "elapsed_seconds": 0.0163
+                },
+                "500": {
+                  "j_vis": 1195.8557,
+                  "elapsed_seconds": 0.0307
+                },
+                "1000": {
+                  "j_vis": 1195.8557,
+                  "elapsed_seconds": 0.0307
+                },
+                "2000": {
+                  "j_vis": 1163.9979,
+                  "elapsed_seconds": 0.1041
+                },
+                "5000": {
+                  "j_vis": 917.2505,
+                  "elapsed_seconds": 0.312
+                },
+                "10000": {
+                  "j_vis": 799.1977,
+                  "elapsed_seconds": 0.5145
+                },
+                "20000": {
+                  "j_vis": 773.8714,
+                  "elapsed_seconds": 0.9243
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3367,
+                  "evaluated": 3367,
+                  "accepted": 237
+                },
+                "hub_squeeze": {
+                  "attempted": 3278,
+                  "evaluated": 3278,
+                  "accepted": 464
+                },
+                "piercing_escape": {
+                  "attempted": 3348,
+                  "evaluated": 3346,
+                  "accepted": 144
+                }
+              },
+              "K": 10,
+              "mvar": 0.760573,
+              "mvar_worst": 0.751338,
+              "mvar_aw": 0.639533,
+              "sop50": 62,
+              "sop50_worst": 148,
+              "b_phys": 396.0,
+              "b_uniform": 396.0,
+              "penetration": 12,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 1333.0689,
+              "final_j_vis": 789.7688,
+              "canopy_penalty": 278.6415,
+              "search_seconds": 0.9925,
+              "milestones": {
+                "0": {
+                  "j_vis": 1333.0689,
+                  "elapsed_seconds": 0.017
+                },
+                "500": {
+                  "j_vis": 1091.4594,
+                  "elapsed_seconds": 0.0661
+                },
+                "1000": {
+                  "j_vis": 1032.1391,
+                  "elapsed_seconds": 0.1061
+                },
+                "2000": {
+                  "j_vis": 955.201,
+                  "elapsed_seconds": 0.1617
+                },
+                "5000": {
+                  "j_vis": 858.7305,
+                  "elapsed_seconds": 0.2803
+                },
+                "10000": {
+                  "j_vis": 806.0184,
+                  "elapsed_seconds": 0.4721
+                },
+                "20000": {
+                  "j_vis": 789.7688,
+                  "elapsed_seconds": 0.8809
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3356,
+                  "evaluated": 3356,
+                  "accepted": 102
+                },
+                "hub_squeeze": {
+                  "attempted": 3241,
+                  "evaluated": 3241,
+                  "accepted": 221
+                },
+                "piercing_escape": {
+                  "attempted": 3330,
+                  "evaluated": 3329,
+                  "accepted": 50
+                }
+              },
+              "K": 10,
+              "mvar": 0.75803,
+              "mvar_worst": 0.749904,
+              "mvar_aw": 0.638291,
+              "sop50": 61,
+              "sop50_worst": 161,
+              "b_phys": 407.0,
+              "b_uniform": 407.0,
+              "penetration": 18,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 1333.0689,
+              "iqr": 0.0,
+              "min": 1333.0689,
+              "max": 1333.0689
+            },
+            "final_j_vis": {
+              "median": 789.7688,
+              "iqr": 10.6662,
+              "min": 773.8714,
+              "max": 795.2038
+            },
+            "mvar": {
+              "median": 0.760573,
+              "iqr": 0.002253,
+              "min": 0.75803,
+              "max": 0.762537
+            },
+            "mvar_worst": {
+              "median": 0.749904,
+              "iqr": 0.003027,
+              "min": 0.745283,
+              "max": 0.751338
+            },
+            "sop50": {
+              "median": 62.0,
+              "iqr": 1.0,
+              "min": 61.0,
+              "max": 63.0
+            },
+            "b_phys": {
+              "median": 407.0,
+              "iqr": 6.5,
+              "min": 396.0,
+              "max": 409.0
+            },
+            "penetration": {
+              "median": 16.0,
+              "iqr": 3.0,
+              "min": 12.0,
+              "max": 18.0
+            },
+            "search_seconds": {
+              "median": 0.9925,
+              "iqr": 0.0534,
+              "min": 0.9601,
+              "max": 1.0669
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 1333.069,
+              "sec_median": 0.017
+            },
+            "500": {
+              "j_vis_median": 1184.146,
+              "sec_median": 0.0531
+            },
+            "1000": {
+              "j_vis_median": 1145.973,
+              "sec_median": 0.1037
+            },
+            "2000": {
+              "j_vis_median": 1096.706,
+              "sec_median": 0.1286
+            },
+            "5000": {
+              "j_vis_median": 885.249,
+              "sec_median": 0.3056
+            },
+            "10000": {
+              "j_vis_median": 806.018,
+              "sec_median": 0.5145
+            },
+            "20000": {
+              "j_vis_median": 789.769,
+              "sec_median": 0.9243
+            }
+          }
+        },
+        "ccs_uniform": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 1077.854,
+              "final_j_vis": 817.5291,
+              "canopy_penalty": 280.3215,
+              "search_seconds": 1.3433,
+              "milestones": {
+                "0": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0174
+                },
+                "500": {
+                  "j_vis": 1063.2173,
+                  "elapsed_seconds": 0.0246
+                },
+                "1000": {
+                  "j_vis": 1063.2173,
+                  "elapsed_seconds": 0.0246
+                },
+                "2000": {
+                  "j_vis": 1063.2173,
+                  "elapsed_seconds": 0.0246
+                },
+                "5000": {
+                  "j_vis": 975.5091,
+                  "elapsed_seconds": 0.4135
+                },
+                "10000": {
+                  "j_vis": 844.9867,
+                  "elapsed_seconds": 0.7724
+                },
+                "20000": {
+                  "j_vis": 817.5291,
+                  "elapsed_seconds": 1.323
+                }
+              },
+              "guided_moves": {},
+              "K": 10,
+              "mvar": 0.759586,
+              "mvar_worst": 0.755161,
+              "mvar_aw": 0.637475,
+              "sop50": 69,
+              "sop50_worst": 142,
+              "b_phys": 428.0,
+              "b_uniform": 428.0,
+              "penetration": 23,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 1077.854,
+              "final_j_vis": 833.2129,
+              "canopy_penalty": 290.9351,
+              "search_seconds": 1.2355,
+              "milestones": {
+                "0": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0194
+                },
+                "500": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0194
+                },
+                "1000": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0194
+                },
+                "2000": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0194
+                },
+                "5000": {
+                  "j_vis": 985.2723,
+                  "elapsed_seconds": 0.3808
+                },
+                "10000": {
+                  "j_vis": 863.5112,
+                  "elapsed_seconds": 0.6208
+                },
+                "20000": {
+                  "j_vis": 833.2129,
+                  "elapsed_seconds": 1.2187
+                }
+              },
+              "guided_moves": {},
+              "K": 10,
+              "mvar": 0.753355,
+              "mvar_worst": 0.749531,
+              "mvar_aw": 0.636311,
+              "sop50": 70,
+              "sop50_worst": 143,
+              "b_phys": 426.0,
+              "b_uniform": 426.0,
+              "penetration": 28,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 1077.854,
+              "final_j_vis": 828.4,
+              "canopy_penalty": 298.1714,
+              "search_seconds": 1.477,
+              "milestones": {
+                "0": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0167
+                },
+                "500": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0167
+                },
+                "1000": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0167
+                },
+                "2000": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0167
+                },
+                "5000": {
+                  "j_vis": 1062.1768,
+                  "elapsed_seconds": 0.321
+                },
+                "10000": {
+                  "j_vis": 867.491,
+                  "elapsed_seconds": 0.7926
+                },
+                "20000": {
+                  "j_vis": 828.4,
+                  "elapsed_seconds": 1.4403
+                }
+              },
+              "guided_moves": {},
+              "K": 10,
+              "mvar": 0.751855,
+              "mvar_worst": 0.744081,
+              "mvar_aw": 0.637305,
+              "sop50": 72,
+              "sop50_worst": 150,
+              "b_phys": 428.0,
+              "b_uniform": 428.0,
+              "penetration": 15,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 1077.854,
+              "iqr": 0.0,
+              "min": 1077.854,
+              "max": 1077.854
+            },
+            "final_j_vis": {
+              "median": 828.4,
+              "iqr": 7.8419,
+              "min": 817.5291,
+              "max": 833.2129
+            },
+            "mvar": {
+              "median": 0.753355,
+              "iqr": 0.003866,
+              "min": 0.751855,
+              "max": 0.759586
+            },
+            "mvar_worst": {
+              "median": 0.749531,
+              "iqr": 0.00554,
+              "min": 0.744081,
+              "max": 0.755161
+            },
+            "sop50": {
+              "median": 70.0,
+              "iqr": 1.5,
+              "min": 69.0,
+              "max": 72.0
+            },
+            "b_phys": {
+              "median": 428.0,
+              "iqr": 1.0,
+              "min": 426.0,
+              "max": 428.0
+            },
+            "penetration": {
+              "median": 23.0,
+              "iqr": 6.5,
+              "min": 15.0,
+              "max": 28.0
+            },
+            "search_seconds": {
+              "median": 1.3433,
+              "iqr": 0.12075,
+              "min": 1.2355,
+              "max": 1.477
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 1077.854,
+              "sec_median": 0.0174
+            },
+            "500": {
+              "j_vis_median": 1077.854,
+              "sec_median": 0.0194
+            },
+            "1000": {
+              "j_vis_median": 1077.854,
+              "sec_median": 0.0194
+            },
+            "2000": {
+              "j_vis_median": 1077.854,
+              "sec_median": 0.0194
+            },
+            "5000": {
+              "j_vis_median": 985.272,
+              "sec_median": 0.3808
+            },
+            "10000": {
+              "j_vis_median": 863.511,
+              "sec_median": 0.7724
+            },
+            "20000": {
+              "j_vis_median": 828.4,
+              "sec_median": 1.323
+            }
+          }
+        },
+        "ccs_guided": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 1077.854,
+              "final_j_vis": 793.2726,
+              "canopy_penalty": 273.0052,
+              "search_seconds": 0.9992,
+              "milestones": {
+                "0": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0168
+                },
+                "500": {
+                  "j_vis": 1033.1611,
+                  "elapsed_seconds": 0.0225
+                },
+                "1000": {
+                  "j_vis": 1033.1611,
+                  "elapsed_seconds": 0.0225
+                },
+                "2000": {
+                  "j_vis": 1033.1611,
+                  "elapsed_seconds": 0.0225
+                },
+                "5000": {
+                  "j_vis": 888.8226,
+                  "elapsed_seconds": 0.2908
+                },
+                "10000": {
+                  "j_vis": 809.6407,
+                  "elapsed_seconds": 0.5178
+                },
+                "20000": {
+                  "j_vis": 793.2726,
+                  "elapsed_seconds": 0.9633
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3424,
+                  "evaluated": 3424,
+                  "accepted": 152
+                },
+                "hub_squeeze": {
+                  "attempted": 3292,
+                  "evaluated": 3292,
+                  "accepted": 297
+                },
+                "piercing_escape": {
+                  "attempted": 3367,
+                  "evaluated": 3363,
+                  "accepted": 83
+                }
+              },
+              "K": 10,
+              "mvar": 0.761904,
+              "mvar_worst": 0.752822,
+              "mvar_aw": 0.636023,
+              "sop50": 62,
+              "sop50_worst": 151,
+              "b_phys": 416.0,
+              "b_uniform": 416.0,
+              "penetration": 16,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 1077.854,
+              "final_j_vis": 795.0112,
+              "canopy_penalty": 304.5783,
+              "search_seconds": 0.7203,
+              "milestones": {
+                "0": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0113
+                },
+                "500": {
+                  "j_vis": 1042.8808,
+                  "elapsed_seconds": 0.022
+                },
+                "1000": {
+                  "j_vis": 1042.8808,
+                  "elapsed_seconds": 0.022
+                },
+                "2000": {
+                  "j_vis": 1042.8808,
+                  "elapsed_seconds": 0.022
+                },
+                "5000": {
+                  "j_vis": 913.8581,
+                  "elapsed_seconds": 0.2158
+                },
+                "10000": {
+                  "j_vis": 821.1707,
+                  "elapsed_seconds": 0.4019
+                },
+                "20000": {
+                  "j_vis": 795.0112,
+                  "elapsed_seconds": 0.6984
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3413,
+                  "evaluated": 3413,
+                  "accepted": 169
+                },
+                "hub_squeeze": {
+                  "attempted": 3307,
+                  "evaluated": 3307,
+                  "accepted": 425
+                },
+                "piercing_escape": {
+                  "attempted": 3300,
+                  "evaluated": 3298,
+                  "accepted": 116
+                }
+              },
+              "K": 10,
+              "mvar": 0.750311,
+              "mvar_worst": 0.740393,
+              "mvar_aw": 0.635447,
+              "sop50": 65,
+              "sop50_worst": 156,
+              "b_phys": 398.0,
+              "b_uniform": 398.0,
+              "penetration": 18,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 1077.854,
+              "final_j_vis": 801.7147,
+              "canopy_penalty": 287.2319,
+              "search_seconds": 0.91,
+              "milestones": {
+                "0": {
+                  "j_vis": 1077.854,
+                  "elapsed_seconds": 0.0107
+                },
+                "500": {
+                  "j_vis": 1061.4285,
+                  "elapsed_seconds": 0.0206
+                },
+                "1000": {
+                  "j_vis": 1061.4285,
+                  "elapsed_seconds": 0.0206
+                },
+                "2000": {
+                  "j_vis": 1061.4285,
+                  "elapsed_seconds": 0.0206
+                },
+                "5000": {
+                  "j_vis": 920.2777,
+                  "elapsed_seconds": 0.2449
+                },
+                "10000": {
+                  "j_vis": 834.8916,
+                  "elapsed_seconds": 0.5107
+                },
+                "20000": {
+                  "j_vis": 801.7147,
+                  "elapsed_seconds": 0.8816
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3302,
+                  "evaluated": 3302,
+                  "accepted": 199
+                },
+                "hub_squeeze": {
+                  "attempted": 3330,
+                  "evaluated": 3330,
+                  "accepted": 445
+                },
+                "piercing_escape": {
+                  "attempted": 3364,
+                  "evaluated": 3363,
+                  "accepted": 119
+                }
+              },
+              "K": 10,
+              "mvar": 0.760294,
+              "mvar_worst": 0.754273,
+              "mvar_aw": 0.636867,
+              "sop50": 63,
+              "sop50_worst": 137,
+              "b_phys": 406.0,
+              "b_uniform": 406.0,
+              "penetration": 17,
+              "overlap_violations": 0,
+              "total_height": 9.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 1077.854,
+              "iqr": 0.0,
+              "min": 1077.854,
+              "max": 1077.854
+            },
+            "final_j_vis": {
+              "median": 795.0112,
+              "iqr": 4.22105,
+              "min": 793.2726,
+              "max": 801.7147
+            },
+            "mvar": {
+              "median": 0.760294,
+              "iqr": 0.005796,
+              "min": 0.750311,
+              "max": 0.761904
+            },
+            "mvar_worst": {
+              "median": 0.752822,
+              "iqr": 0.00694,
+              "min": 0.740393,
+              "max": 0.754273
+            },
+            "sop50": {
+              "median": 63.0,
+              "iqr": 1.5,
+              "min": 62.0,
+              "max": 65.0
+            },
+            "b_phys": {
+              "median": 406.0,
+              "iqr": 9.0,
+              "min": 398.0,
+              "max": 416.0
+            },
+            "penetration": {
+              "median": 17.0,
+              "iqr": 1.0,
+              "min": 16.0,
+              "max": 18.0
+            },
+            "search_seconds": {
+              "median": 0.91,
+              "iqr": 0.13945,
+              "min": 0.7203,
+              "max": 0.9992
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 1077.854,
+              "sec_median": 0.0113
+            },
+            "500": {
+              "j_vis_median": 1042.881,
+              "sec_median": 0.022
+            },
+            "1000": {
+              "j_vis_median": 1042.881,
+              "sec_median": 0.022
+            },
+            "2000": {
+              "j_vis_median": 1042.881,
+              "sec_median": 0.022
+            },
+            "5000": {
+              "j_vis_median": 913.858,
+              "sec_median": 0.2449
+            },
+            "10000": {
+              "j_vis_median": 821.171,
+              "sec_median": 0.5107
+            },
+            "20000": {
+              "j_vis_median": 795.011,
+              "sec_median": 0.8816
+            }
+          }
+        }
+      },
+      "proposed_full": {
+        "runs": [
+          {
+            "seed": 0,
+            "kkt_max_residual": 8.881784197001252e-15,
+            "z_solve_seconds": 0.030794,
+            "z_total_seconds": 0.6223,
+            "dh_min": 0.7497,
+            "dh_max": 1.249,
+            "d_mvar_vs_stage1": -0.001037,
+            "d_mvar_worst_vs_stage1": -0.004052,
+            "d_sop50_vs_stage1": 1,
+            "d_b_phys_vs_stage1": 36.256,
+            "K": 10,
+            "mvar": 0.760867,
+            "mvar_worst": 0.74877,
+            "mvar_aw": 0.63672,
+            "sop50": 63,
+            "sop50_worst": 155,
+            "b_phys": 452.256,
+            "b_uniform": 416.0,
+            "penetration": 16,
+            "overlap_violations": 0,
+            "total_height": 9.0
+          },
+          {
+            "seed": 1,
+            "kkt_max_residual": 7.105427357601002e-15,
+            "z_solve_seconds": 0.003136,
+            "z_total_seconds": 0.5966,
+            "dh_min": 0.5966,
+            "dh_max": 1.1672,
+            "d_mvar_vs_stage1": 0.000555,
+            "d_mvar_worst_vs_stage1": 0.000134,
+            "d_sop50_vs_stage1": -1,
+            "d_b_phys_vs_stage1": 20.186,
+            "K": 10,
+            "mvar": 0.750866,
+            "mvar_worst": 0.740527,
+            "mvar_aw": 0.636088,
+            "sop50": 64,
+            "sop50_worst": 157,
+            "b_phys": 418.186,
+            "b_uniform": 398.0,
+            "penetration": 18,
+            "overlap_violations": 0,
+            "total_height": 9.0
+          },
+          {
+            "seed": 2,
+            "kkt_max_residual": 5.218048215738236e-15,
+            "z_solve_seconds": 0.002201,
+            "z_total_seconds": 0.6154,
+            "dh_min": 0.7095,
+            "dh_max": 1.205,
+            "d_mvar_vs_stage1": 0.000207,
+            "d_mvar_worst_vs_stage1": 0.00016,
+            "d_sop50_vs_stage1": 2,
+            "d_b_phys_vs_stage1": 33.874,
+            "K": 10,
+            "mvar": 0.760501,
+            "mvar_worst": 0.754433,
+            "mvar_aw": 0.637766,
+            "sop50": 65,
+            "sop50_worst": 142,
+            "b_phys": 439.874,
+            "b_uniform": 406.0,
+            "penetration": 17,
+            "overlap_violations": 0,
+            "total_height": 9.0
+          }
+        ],
+        "agg": {
+          "mvar": {
+            "median": 0.760501,
+            "iqr": 0.005,
+            "min": 0.750866,
+            "max": 0.760867
+          },
+          "mvar_worst": {
+            "median": 0.74877,
+            "iqr": 0.006953,
+            "min": 0.740527,
+            "max": 0.754433
+          },
+          "sop50": {
+            "median": 64.0,
+            "iqr": 1.0,
+            "min": 63.0,
+            "max": 65.0
+          },
+          "b_phys": {
+            "median": 439.874,
+            "iqr": 17.035,
+            "min": 418.186,
+            "max": 452.256
+          },
+          "penetration": {
+            "median": 17.0,
+            "iqr": 1.0,
+            "min": 16.0,
+            "max": 18.0
+          },
+          "d_mvar_vs_stage1": {
+            "median": 0.000207,
+            "iqr": 0.000796,
+            "min": -0.001037,
+            "max": 0.000555
+          },
+          "d_mvar_worst_vs_stage1": {
+            "median": 0.000134,
+            "iqr": 0.002106,
+            "min": -0.004052,
+            "max": 0.00016
+          },
+          "d_b_phys_vs_stage1": {
+            "median": 33.874,
+            "iqr": 8.035,
+            "min": 20.186,
+            "max": 36.256
+          }
+        }
+      }
+    },
+    "marseille_fixed": {
+      "greedy_firstfit": {
+        "K": 36,
+        "mvar": 0.455506,
+        "mvar_worst": 0.42018,
+        "mvar_aw": 0.480578,
+        "sop50": 75,
+        "sop50_worst": 107,
+        "b_phys": 1041.0,
+        "b_uniform": 1041.0,
+        "penetration": 0,
+        "overlap_violations": 0,
+        "total_height": 35.0
+      },
+      "legacy_4dir": {
+        "runs": [
+          {
+            "seed": 0,
+            "search_seconds": 0.2798,
+            "K": 34,
+            "mvar": 0.457545,
+            "mvar_worst": 0.442924,
+            "mvar_aw": 0.473849,
+            "sop50": 74,
+            "sop50_worst": 103,
+            "b_phys": 326.0,
+            "b_uniform": 326.0,
+            "penetration": 0,
+            "overlap_violations": 0,
+            "total_height": 33.0
+          },
+          {
+            "seed": 1,
+            "search_seconds": 0.2515,
+            "K": 34,
+            "mvar": 0.46191,
+            "mvar_worst": 0.452028,
+            "mvar_aw": 0.468193,
+            "sop50": 74,
+            "sop50_worst": 106,
+            "b_phys": 375.0,
+            "b_uniform": 375.0,
+            "penetration": 0,
+            "overlap_violations": 0,
+            "total_height": 33.0
+          },
+          {
+            "seed": 2,
+            "search_seconds": 0.265,
+            "K": 34,
+            "mvar": 0.46586,
+            "mvar_worst": 0.454211,
+            "mvar_aw": 0.472498,
+            "sop50": 70,
+            "sop50_worst": 104,
+            "b_phys": 364.0,
+            "b_uniform": 364.0,
+            "penetration": 0,
+            "overlap_violations": 0,
+            "total_height": 33.0
+          }
+        ],
+        "agg": {
+          "mvar": {
+            "median": 0.46191,
+            "iqr": 0.004158,
+            "min": 0.457545,
+            "max": 0.46586
+          },
+          "mvar_worst": {
+            "median": 0.452028,
+            "iqr": 0.005644,
+            "min": 0.442924,
+            "max": 0.454211
+          },
+          "sop50": {
+            "median": 74.0,
+            "iqr": 2.0,
+            "min": 70.0,
+            "max": 74.0
+          },
+          "b_phys": {
+            "median": 364.0,
+            "iqr": 24.5,
+            "min": 326.0,
+            "max": 375.0
+          },
+          "penetration": {
+            "median": 0.0,
+            "iqr": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "search_seconds": {
+            "median": 0.265,
+            "iqr": 0.01415,
+            "min": 0.2515,
+            "max": 0.2798
+          }
+        }
+      },
+      "init_comparison": {
+        "table_build_seconds": 0.3241,
+        "dsatur": {
+          "j_vis": 2902.6944,
+          "canopy_penalty": 697.6752,
+          "K": 34,
+          "mvar": 0.454299,
+          "mvar_worst": 0.418932,
+          "mvar_aw": 0.475142,
+          "sop50": 71,
+          "sop50_worst": 104,
+          "b_phys": 989.0,
+          "b_uniform": 989.0,
+          "penetration": 0,
+          "overlap_violations": 0,
+          "total_height": 33.0
+        },
+        "ccs": {
+          "j_vis": 1265.6799,
+          "canopy_penalty": 481.1079,
+          "ccs_seconds": 1.0438,
+          "q_star": 34,
+          "core_cost_before": 784.6742,
+          "core_cost_after": 256.2783,
+          "K": 34,
+          "mvar": 0.485197,
+          "mvar_worst": 0.462869,
+          "mvar_aw": 0.496642,
+          "sop50": 72,
+          "sop50_worst": 99,
+          "b_phys": 519.0,
+          "b_uniform": 519.0,
+          "penetration": 0,
+          "overlap_violations": 0,
+          "total_height": 33.0
+        },
+        "j_vis_reduction_pct": 56.4
+      },
+      "matrix_2x2": {
+        "dsatur_uniform": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 2902.6944,
+              "final_j_vis": 1239.9514,
+              "canopy_penalty": 507.9606,
+              "search_seconds": 0.3881,
+              "milestones": {
+                "0": {
+                  "j_vis": 2902.6944,
+                  "elapsed_seconds": 0.0045
+                },
+                "500": {
+                  "j_vis": 2087.6546,
+                  "elapsed_seconds": 0.0192
+                },
+                "1000": {
+                  "j_vis": 1848.365,
+                  "elapsed_seconds": 0.0307
+                },
+                "2000": {
+                  "j_vis": 1628.2854,
+                  "elapsed_seconds": 0.0465
+                },
+                "5000": {
+                  "j_vis": 1395.9917,
+                  "elapsed_seconds": 0.1059
+                },
+                "10000": {
+                  "j_vis": 1258.4895,
+                  "elapsed_seconds": 0.1855
+                },
+                "20000": {
+                  "j_vis": 1239.9514,
+                  "elapsed_seconds": 0.3841
+                }
+              },
+              "guided_moves": {},
+              "K": 34,
+              "mvar": 0.490025,
+              "mvar_worst": 0.459386,
+              "mvar_aw": 0.475364,
+              "sop50": 75,
+              "sop50_worst": 99,
+              "b_phys": 437.0,
+              "b_uniform": 437.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 2902.6944,
+              "final_j_vis": 1096.4239,
+              "canopy_penalty": 510.083,
+              "search_seconds": 0.4324,
+              "milestones": {
+                "0": {
+                  "j_vis": 2902.6944,
+                  "elapsed_seconds": 0.0082
+                },
+                "500": {
+                  "j_vis": 2108.6447,
+                  "elapsed_seconds": 0.0291
+                },
+                "1000": {
+                  "j_vis": 1936.0256,
+                  "elapsed_seconds": 0.0332
+                },
+                "2000": {
+                  "j_vis": 1745.4462,
+                  "elapsed_seconds": 0.0555
+                },
+                "5000": {
+                  "j_vis": 1365.8148,
+                  "elapsed_seconds": 0.1524
+                },
+                "10000": {
+                  "j_vis": 1181.3666,
+                  "elapsed_seconds": 0.2497
+                },
+                "20000": {
+                  "j_vis": 1096.4239,
+                  "elapsed_seconds": 0.4289
+                }
+              },
+              "guided_moves": {},
+              "K": 34,
+              "mvar": 0.477363,
+              "mvar_worst": 0.469733,
+              "mvar_aw": 0.479211,
+              "sop50": 77,
+              "sop50_worst": 104,
+              "b_phys": 396.0,
+              "b_uniform": 396.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 2902.6944,
+              "final_j_vis": 1031.2855,
+              "canopy_penalty": 456.8671,
+              "search_seconds": 0.4546,
+              "milestones": {
+                "0": {
+                  "j_vis": 2902.6944,
+                  "elapsed_seconds": 0.0024
+                },
+                "500": {
+                  "j_vis": 2384.3411,
+                  "elapsed_seconds": 0.0126
+                },
+                "1000": {
+                  "j_vis": 1694.7706,
+                  "elapsed_seconds": 0.0271
+                },
+                "2000": {
+                  "j_vis": 1455.9153,
+                  "elapsed_seconds": 0.0481
+                },
+                "5000": {
+                  "j_vis": 1229.9741,
+                  "elapsed_seconds": 0.1169
+                },
+                "10000": {
+                  "j_vis": 1068.2018,
+                  "elapsed_seconds": 0.2396
+                },
+                "20000": {
+                  "j_vis": 1031.2855,
+                  "elapsed_seconds": 0.4416
+                }
+              },
+              "guided_moves": {},
+              "K": 34,
+              "mvar": 0.484455,
+              "mvar_worst": 0.468988,
+              "mvar_aw": 0.469463,
+              "sop50": 73,
+              "sop50_worst": 103,
+              "b_phys": 387.0,
+              "b_uniform": 387.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 2902.6944,
+              "iqr": 0.0,
+              "min": 2902.6944,
+              "max": 2902.6944
+            },
+            "final_j_vis": {
+              "median": 1096.4239,
+              "iqr": 104.33295,
+              "min": 1031.2855,
+              "max": 1239.9514
+            },
+            "mvar": {
+              "median": 0.484455,
+              "iqr": 0.006331,
+              "min": 0.477363,
+              "max": 0.490025
+            },
+            "mvar_worst": {
+              "median": 0.468988,
+              "iqr": 0.005173,
+              "min": 0.459386,
+              "max": 0.469733
+            },
+            "sop50": {
+              "median": 75.0,
+              "iqr": 2.0,
+              "min": 73.0,
+              "max": 77.0
+            },
+            "b_phys": {
+              "median": 396.0,
+              "iqr": 25.0,
+              "min": 387.0,
+              "max": 437.0
+            },
+            "penetration": {
+              "median": 0.0,
+              "iqr": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "search_seconds": {
+              "median": 0.4324,
+              "iqr": 0.03325,
+              "min": 0.3881,
+              "max": 0.4546
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 2902.694,
+              "sec_median": 0.0045
+            },
+            "500": {
+              "j_vis_median": 2108.645,
+              "sec_median": 0.0192
+            },
+            "1000": {
+              "j_vis_median": 1848.365,
+              "sec_median": 0.0307
+            },
+            "2000": {
+              "j_vis_median": 1628.285,
+              "sec_median": 0.0481
+            },
+            "5000": {
+              "j_vis_median": 1365.815,
+              "sec_median": 0.1169
+            },
+            "10000": {
+              "j_vis_median": 1181.367,
+              "sec_median": 0.2396
+            },
+            "20000": {
+              "j_vis_median": 1096.424,
+              "sec_median": 0.4289
+            }
+          }
+        },
+        "dsatur_guided": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 2902.6944,
+              "final_j_vis": 1065.7817,
+              "canopy_penalty": 514.1651,
+              "search_seconds": 0.4068,
+              "milestones": {
+                "0": {
+                  "j_vis": 2902.6944,
+                  "elapsed_seconds": 0.0049
+                },
+                "500": {
+                  "j_vis": 1703.2427,
+                  "elapsed_seconds": 0.0177
+                },
+                "1000": {
+                  "j_vis": 1441.2975,
+                  "elapsed_seconds": 0.0235
+                },
+                "2000": {
+                  "j_vis": 1343.4824,
+                  "elapsed_seconds": 0.0373
+                },
+                "5000": {
+                  "j_vis": 1120.6612,
+                  "elapsed_seconds": 0.0976
+                },
+                "10000": {
+                  "j_vis": 1074.6852,
+                  "elapsed_seconds": 0.1997
+                },
+                "20000": {
+                  "j_vis": 1065.7817,
+                  "elapsed_seconds": 0.3166
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 5100,
+                  "evaluated": 5100,
+                  "accepted": 321
+                },
+                "hub_squeeze": {
+                  "attempted": 5053,
+                  "evaluated": 5053,
+                  "accepted": 544
+                },
+                "piercing_escape": {
+                  "attempted": 0,
+                  "evaluated": 0,
+                  "accepted": 0
+                }
+              },
+              "K": 34,
+              "mvar": 0.489624,
+              "mvar_worst": 0.443052,
+              "mvar_aw": 0.473237,
+              "sop50": 68,
+              "sop50_worst": 102,
+              "b_phys": 360.0,
+              "b_uniform": 360.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 2902.6944,
+              "final_j_vis": 1002.2228,
+              "canopy_penalty": 508.0448,
+              "search_seconds": 0.3606,
+              "milestones": {
+                "0": {
+                  "j_vis": 2902.6944,
+                  "elapsed_seconds": 0.0043
+                },
+                "500": {
+                  "j_vis": 1632.8404,
+                  "elapsed_seconds": 0.0208
+                },
+                "1000": {
+                  "j_vis": 1373.0816,
+                  "elapsed_seconds": 0.0333
+                },
+                "2000": {
+                  "j_vis": 1215.5396,
+                  "elapsed_seconds": 0.0531
+                },
+                "5000": {
+                  "j_vis": 1046.9276,
+                  "elapsed_seconds": 0.1102
+                },
+                "10000": {
+                  "j_vis": 1010.9115,
+                  "elapsed_seconds": 0.2034
+                },
+                "20000": {
+                  "j_vis": 1002.2228,
+                  "elapsed_seconds": 0.2601
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 5107,
+                  "evaluated": 5107,
+                  "accepted": 358
+                },
+                "hub_squeeze": {
+                  "attempted": 5033,
+                  "evaluated": 5033,
+                  "accepted": 572
+                },
+                "piercing_escape": {
+                  "attempted": 0,
+                  "evaluated": 0,
+                  "accepted": 0
+                }
+              },
+              "K": 34,
+              "mvar": 0.487987,
+              "mvar_worst": 0.431579,
+              "mvar_aw": 0.469493,
+              "sop50": 69,
+              "sop50_worst": 104,
+              "b_phys": 327.0,
+              "b_uniform": 327.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 2902.6944,
+              "final_j_vis": 1045.271,
+              "canopy_penalty": 460.22,
+              "search_seconds": 0.3493,
+              "milestones": {
+                "0": {
+                  "j_vis": 2902.6944,
+                  "elapsed_seconds": 0.003
+                },
+                "500": {
+                  "j_vis": 1453.6533,
+                  "elapsed_seconds": 0.0148
+                },
+                "1000": {
+                  "j_vis": 1338.6146,
+                  "elapsed_seconds": 0.0222
+                },
+                "2000": {
+                  "j_vis": 1205.4155,
+                  "elapsed_seconds": 0.0409
+                },
+                "5000": {
+                  "j_vis": 1110.1107,
+                  "elapsed_seconds": 0.0916
+                },
+                "10000": {
+                  "j_vis": 1070.2958,
+                  "elapsed_seconds": 0.1725
+                },
+                "20000": {
+                  "j_vis": 1045.271,
+                  "elapsed_seconds": 0.3328
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 4882,
+                  "evaluated": 4882,
+                  "accepted": 332
+                },
+                "hub_squeeze": {
+                  "attempted": 5048,
+                  "evaluated": 5048,
+                  "accepted": 515
+                },
+                "piercing_escape": {
+                  "attempted": 0,
+                  "evaluated": 0,
+                  "accepted": 0
+                }
+              },
+              "K": 34,
+              "mvar": 0.495308,
+              "mvar_worst": 0.475039,
+              "mvar_aw": 0.472168,
+              "sop50": 67,
+              "sop50_worst": 99,
+              "b_phys": 393.0,
+              "b_uniform": 393.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 2902.6944,
+              "iqr": 0.0,
+              "min": 2902.6944,
+              "max": 2902.6944
+            },
+            "final_j_vis": {
+              "median": 1045.271,
+              "iqr": 31.77945,
+              "min": 1002.2228,
+              "max": 1065.7817
+            },
+            "mvar": {
+              "median": 0.489624,
+              "iqr": 0.003661,
+              "min": 0.487987,
+              "max": 0.495308
+            },
+            "mvar_worst": {
+              "median": 0.443052,
+              "iqr": 0.02173,
+              "min": 0.431579,
+              "max": 0.475039
+            },
+            "sop50": {
+              "median": 68.0,
+              "iqr": 1.0,
+              "min": 67.0,
+              "max": 69.0
+            },
+            "b_phys": {
+              "median": 360.0,
+              "iqr": 33.0,
+              "min": 327.0,
+              "max": 393.0
+            },
+            "penetration": {
+              "median": 0.0,
+              "iqr": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "search_seconds": {
+              "median": 0.3606,
+              "iqr": 0.02875,
+              "min": 0.3493,
+              "max": 0.4068
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 2902.694,
+              "sec_median": 0.0043
+            },
+            "500": {
+              "j_vis_median": 1632.84,
+              "sec_median": 0.0177
+            },
+            "1000": {
+              "j_vis_median": 1373.082,
+              "sec_median": 0.0235
+            },
+            "2000": {
+              "j_vis_median": 1215.54,
+              "sec_median": 0.0409
+            },
+            "5000": {
+              "j_vis_median": 1110.111,
+              "sec_median": 0.0976
+            },
+            "10000": {
+              "j_vis_median": 1070.296,
+              "sec_median": 0.1997
+            },
+            "20000": {
+              "j_vis_median": 1045.271,
+              "sec_median": 0.3166
+            }
+          }
+        },
+        "ccs_uniform": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 1265.6799,
+              "final_j_vis": 1008.1795,
+              "canopy_penalty": 446.6145,
+              "search_seconds": 0.4237,
+              "milestones": {
+                "0": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0068
+                },
+                "500": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0068
+                },
+                "1000": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0068
+                },
+                "2000": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0068
+                },
+                "5000": {
+                  "j_vis": 1222.5416,
+                  "elapsed_seconds": 0.1157
+                },
+                "10000": {
+                  "j_vis": 1041.3027,
+                  "elapsed_seconds": 0.2162
+                },
+                "20000": {
+                  "j_vis": 1008.1795,
+                  "elapsed_seconds": 0.3969
+                }
+              },
+              "guided_moves": {},
+              "K": 34,
+              "mvar": 0.500801,
+              "mvar_worst": 0.491557,
+              "mvar_aw": 0.479521,
+              "sop50": 67,
+              "sop50_worst": 99,
+              "b_phys": 367.0,
+              "b_uniform": 367.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 1265.6799,
+              "final_j_vis": 970.4456,
+              "canopy_penalty": 423.4652,
+              "search_seconds": 0.3705,
+              "milestones": {
+                "0": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0047
+                },
+                "500": {
+                  "j_vis": 1264.3631,
+                  "elapsed_seconds": 0.0072
+                },
+                "1000": {
+                  "j_vis": 1264.3631,
+                  "elapsed_seconds": 0.0072
+                },
+                "2000": {
+                  "j_vis": 1264.3631,
+                  "elapsed_seconds": 0.0072
+                },
+                "5000": {
+                  "j_vis": 1123.6943,
+                  "elapsed_seconds": 0.111
+                },
+                "10000": {
+                  "j_vis": 1011.809,
+                  "elapsed_seconds": 0.1987
+                },
+                "20000": {
+                  "j_vis": 970.4456,
+                  "elapsed_seconds": 0.3608
+                }
+              },
+              "guided_moves": {},
+              "K": 34,
+              "mvar": 0.50866,
+              "mvar_worst": 0.502732,
+              "mvar_aw": 0.477953,
+              "sop50": 71,
+              "sop50_worst": 91,
+              "b_phys": 370.0,
+              "b_uniform": 370.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 1265.6799,
+              "final_j_vis": 997.3842,
+              "canopy_penalty": 441.3078,
+              "search_seconds": 0.37,
+              "milestones": {
+                "0": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0051
+                },
+                "500": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0051
+                },
+                "1000": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0051
+                },
+                "2000": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0051
+                },
+                "5000": {
+                  "j_vis": 1219.6153,
+                  "elapsed_seconds": 0.0906
+                },
+                "10000": {
+                  "j_vis": 1016.8926,
+                  "elapsed_seconds": 0.1838
+                },
+                "20000": {
+                  "j_vis": 997.3842,
+                  "elapsed_seconds": 0.3346
+                }
+              },
+              "guided_moves": {},
+              "K": 34,
+              "mvar": 0.513828,
+              "mvar_worst": 0.487923,
+              "mvar_aw": 0.479276,
+              "sop50": 66,
+              "sop50_worst": 95,
+              "b_phys": 369.0,
+              "b_uniform": 369.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 1265.6799,
+              "iqr": 0.0,
+              "min": 1265.6799,
+              "max": 1265.6799
+            },
+            "final_j_vis": {
+              "median": 997.3842,
+              "iqr": 18.86695,
+              "min": 970.4456,
+              "max": 1008.1795
+            },
+            "mvar": {
+              "median": 0.50866,
+              "iqr": 0.006514,
+              "min": 0.500801,
+              "max": 0.513828
+            },
+            "mvar_worst": {
+              "median": 0.491557,
+              "iqr": 0.007404,
+              "min": 0.487923,
+              "max": 0.502732
+            },
+            "sop50": {
+              "median": 67.0,
+              "iqr": 2.5,
+              "min": 66.0,
+              "max": 71.0
+            },
+            "b_phys": {
+              "median": 369.0,
+              "iqr": 1.5,
+              "min": 367.0,
+              "max": 370.0
+            },
+            "penetration": {
+              "median": 0.0,
+              "iqr": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "search_seconds": {
+              "median": 0.3705,
+              "iqr": 0.02685,
+              "min": 0.37,
+              "max": 0.4237
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 1265.68,
+              "sec_median": 0.0051
+            },
+            "500": {
+              "j_vis_median": 1265.68,
+              "sec_median": 0.0068
+            },
+            "1000": {
+              "j_vis_median": 1265.68,
+              "sec_median": 0.0068
+            },
+            "2000": {
+              "j_vis_median": 1265.68,
+              "sec_median": 0.0068
+            },
+            "5000": {
+              "j_vis_median": 1219.615,
+              "sec_median": 0.111
+            },
+            "10000": {
+              "j_vis_median": 1016.893,
+              "sec_median": 0.1987
+            },
+            "20000": {
+              "j_vis_median": 997.384,
+              "sec_median": 0.3608
+            }
+          }
+        },
+        "ccs_guided": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 1265.6799,
+              "final_j_vis": 974.6619,
+              "canopy_penalty": 450.4027,
+              "search_seconds": 0.3481,
+              "milestones": {
+                "0": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0073
+                },
+                "500": {
+                  "j_vis": 1261.8956,
+                  "elapsed_seconds": 0.0117
+                },
+                "1000": {
+                  "j_vis": 1261.8956,
+                  "elapsed_seconds": 0.0117
+                },
+                "2000": {
+                  "j_vis": 1261.8956,
+                  "elapsed_seconds": 0.0117
+                },
+                "5000": {
+                  "j_vis": 1077.9314,
+                  "elapsed_seconds": 0.0883
+                },
+                "10000": {
+                  "j_vis": 979.3344,
+                  "elapsed_seconds": 0.1434
+                },
+                "20000": {
+                  "j_vis": 974.6619,
+                  "elapsed_seconds": 0.3432
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 5181,
+                  "evaluated": 5181,
+                  "accepted": 598
+                },
+                "hub_squeeze": {
+                  "attempted": 4905,
+                  "evaluated": 4905,
+                  "accepted": 714
+                },
+                "piercing_escape": {
+                  "attempted": 0,
+                  "evaluated": 0,
+                  "accepted": 0
+                }
+              },
+              "K": 34,
+              "mvar": 0.488564,
+              "mvar_worst": 0.462155,
+              "mvar_aw": 0.475996,
+              "sop50": 70,
+              "sop50_worst": 102,
+              "b_phys": 359.0,
+              "b_uniform": 359.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 1265.6799,
+              "final_j_vis": 978.6318,
+              "canopy_penalty": 433.4854,
+              "search_seconds": 0.3734,
+              "milestones": {
+                "0": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.0044
+                },
+                "500": {
+                  "j_vis": 1259.4812,
+                  "elapsed_seconds": 0.0065
+                },
+                "1000": {
+                  "j_vis": 1221.6434,
+                  "elapsed_seconds": 0.0174
+                },
+                "2000": {
+                  "j_vis": 1221.6434,
+                  "elapsed_seconds": 0.0174
+                },
+                "5000": {
+                  "j_vis": 1094.1356,
+                  "elapsed_seconds": 0.108
+                },
+                "10000": {
+                  "j_vis": 984.6885,
+                  "elapsed_seconds": 0.1896
+                },
+                "20000": {
+                  "j_vis": 978.6318,
+                  "elapsed_seconds": 0.3576
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 4897,
+                  "evaluated": 4897,
+                  "accepted": 630
+                },
+                "hub_squeeze": {
+                  "attempted": 5015,
+                  "evaluated": 5015,
+                  "accepted": 666
+                },
+                "piercing_escape": {
+                  "attempted": 0,
+                  "evaluated": 0,
+                  "accepted": 0
+                }
+              },
+              "K": 34,
+              "mvar": 0.490681,
+              "mvar_worst": 0.465419,
+              "mvar_aw": 0.476918,
+              "sop50": 75,
+              "sop50_worst": 100,
+              "b_phys": 376.0,
+              "b_uniform": 376.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 1265.6799,
+              "final_j_vis": 999.3397,
+              "canopy_penalty": 431.3789,
+              "search_seconds": 0.3373,
+              "milestones": {
+                "0": {
+                  "j_vis": 1265.6799,
+                  "elapsed_seconds": 0.003
+                },
+                "500": {
+                  "j_vis": 1212.0127,
+                  "elapsed_seconds": 0.0106
+                },
+                "1000": {
+                  "j_vis": 1205.1478,
+                  "elapsed_seconds": 0.0113
+                },
+                "2000": {
+                  "j_vis": 1153.9116,
+                  "elapsed_seconds": 0.031
+                },
+                "5000": {
+                  "j_vis": 1028.9914,
+                  "elapsed_seconds": 0.0914
+                },
+                "10000": {
+                  "j_vis": 1000.4524,
+                  "elapsed_seconds": 0.1922
+                },
+                "20000": {
+                  "j_vis": 999.3397,
+                  "elapsed_seconds": 0.2851
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 4940,
+                  "evaluated": 4940,
+                  "accepted": 353
+                },
+                "hub_squeeze": {
+                  "attempted": 4974,
+                  "evaluated": 4974,
+                  "accepted": 446
+                },
+                "piercing_escape": {
+                  "attempted": 0,
+                  "evaluated": 0,
+                  "accepted": 0
+                }
+              },
+              "K": 34,
+              "mvar": 0.49992,
+              "mvar_worst": 0.490663,
+              "mvar_aw": 0.478661,
+              "sop50": 67,
+              "sop50_worst": 101,
+              "b_phys": 388.0,
+              "b_uniform": 388.0,
+              "penetration": 0,
+              "overlap_violations": 0,
+              "total_height": 33.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 1265.6799,
+              "iqr": 0.0,
+              "min": 1265.6799,
+              "max": 1265.6799
+            },
+            "final_j_vis": {
+              "median": 978.6318,
+              "iqr": 12.3389,
+              "min": 974.6619,
+              "max": 999.3397
+            },
+            "mvar": {
+              "median": 0.490681,
+              "iqr": 0.005678,
+              "min": 0.488564,
+              "max": 0.49992
+            },
+            "mvar_worst": {
+              "median": 0.465419,
+              "iqr": 0.014254,
+              "min": 0.462155,
+              "max": 0.490663
+            },
+            "sop50": {
+              "median": 70.0,
+              "iqr": 4.0,
+              "min": 67.0,
+              "max": 75.0
+            },
+            "b_phys": {
+              "median": 376.0,
+              "iqr": 14.5,
+              "min": 359.0,
+              "max": 388.0
+            },
+            "penetration": {
+              "median": 0.0,
+              "iqr": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "search_seconds": {
+              "median": 0.3481,
+              "iqr": 0.01805,
+              "min": 0.3373,
+              "max": 0.3734
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 1265.68,
+              "sec_median": 0.0044
+            },
+            "500": {
+              "j_vis_median": 1259.481,
+              "sec_median": 0.0106
+            },
+            "1000": {
+              "j_vis_median": 1221.643,
+              "sec_median": 0.0117
+            },
+            "2000": {
+              "j_vis_median": 1221.643,
+              "sec_median": 0.0174
+            },
+            "5000": {
+              "j_vis_median": 1077.931,
+              "sec_median": 0.0914
+            },
+            "10000": {
+              "j_vis_median": 984.688,
+              "sec_median": 0.1896
+            },
+            "20000": {
+              "j_vis_median": 978.632,
+              "sec_median": 0.3432
+            }
+          }
+        }
+      },
+      "proposed_full": {
+        "runs": [
+          {
+            "seed": 0,
+            "kkt_max_residual": 1.759703494030873e-14,
+            "z_solve_seconds": 0.012746,
+            "z_total_seconds": 0.2976,
+            "dh_min": 0.8592,
+            "dh_max": 1.1659,
+            "d_mvar_vs_stage1": 0.001308,
+            "d_mvar_worst_vs_stage1": 0.004224,
+            "d_sop50_vs_stage1": -1,
+            "d_b_phys_vs_stage1": -1.485,
+            "K": 34,
+            "mvar": 0.489872,
+            "mvar_worst": 0.466379,
+            "mvar_aw": 0.475558,
+            "sop50": 69,
+            "sop50_worst": 102,
+            "b_phys": 357.515,
+            "b_uniform": 359.0,
+            "penetration": 0,
+            "overlap_violations": 0,
+            "total_height": 33.0
+          },
+          {
+            "seed": 1,
+            "kkt_max_residual": 1.7763568394002505e-14,
+            "z_solve_seconds": 0.012406,
+            "z_total_seconds": 0.3164,
+            "dh_min": 0.8453,
+            "dh_max": 1.2809,
+            "d_mvar_vs_stage1": -0.000448,
+            "d_mvar_worst_vs_stage1": -0.003241,
+            "d_sop50_vs_stage1": -1,
+            "d_b_phys_vs_stage1": 0.315,
+            "K": 34,
+            "mvar": 0.490232,
+            "mvar_worst": 0.462178,
+            "mvar_aw": 0.477887,
+            "sop50": 74,
+            "sop50_worst": 100,
+            "b_phys": 376.315,
+            "b_uniform": 376.0,
+            "penetration": 0,
+            "overlap_violations": 0,
+            "total_height": 33.0
+          },
+          {
+            "seed": 2,
+            "kkt_max_residual": 1.4654943925052066e-14,
+            "z_solve_seconds": 0.01657,
+            "z_total_seconds": 0.2447,
+            "dh_min": 0.8608,
+            "dh_max": 1.2912,
+            "d_mvar_vs_stage1": 0.000901,
+            "d_mvar_worst_vs_stage1": -0.001101,
+            "d_sop50_vs_stage1": -2,
+            "d_b_phys_vs_stage1": 4.152,
+            "K": 34,
+            "mvar": 0.500821,
+            "mvar_worst": 0.489562,
+            "mvar_aw": 0.480523,
+            "sop50": 65,
+            "sop50_worst": 101,
+            "b_phys": 392.152,
+            "b_uniform": 388.0,
+            "penetration": 0,
+            "overlap_violations": 0,
+            "total_height": 33.0
+          }
+        ],
+        "agg": {
+          "mvar": {
+            "median": 0.490232,
+            "iqr": 0.005474,
+            "min": 0.489872,
+            "max": 0.500821
+          },
+          "mvar_worst": {
+            "median": 0.466379,
+            "iqr": 0.013692,
+            "min": 0.462178,
+            "max": 0.489562
+          },
+          "sop50": {
+            "median": 69.0,
+            "iqr": 4.5,
+            "min": 65.0,
+            "max": 74.0
+          },
+          "b_phys": {
+            "median": 376.315,
+            "iqr": 17.3185,
+            "min": 357.515,
+            "max": 392.152
+          },
+          "penetration": {
+            "median": 0.0,
+            "iqr": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          },
+          "d_mvar_vs_stage1": {
+            "median": 0.000901,
+            "iqr": 0.000878,
+            "min": -0.000448,
+            "max": 0.001308
+          },
+          "d_mvar_worst_vs_stage1": {
+            "median": -0.001101,
+            "iqr": 0.003733,
+            "min": -0.003241,
+            "max": 0.004224
+          },
+          "d_b_phys_vs_stage1": {
+            "median": 0.315,
+            "iqr": 2.8185,
+            "min": -1.485,
+            "max": 4.152
+          }
+        }
+      }
+    },
+    "dblp_tpami_2020": {
+      "greedy_firstfit": {
+        "K": 58,
+        "mvar": 0.286032,
+        "mvar_worst": 0.2819,
+        "mvar_aw": 0.250197,
+        "sop50": 644,
+        "sop50_worst": 791,
+        "b_phys": 7345.0,
+        "b_uniform": 7345.0,
+        "penetration": 1949,
+        "overlap_violations": 0,
+        "total_height": 57.0
+      },
+      "legacy_4dir": {
+        "runs": [
+          {
+            "seed": 0,
+            "search_seconds": 11.145,
+            "K": 46,
+            "mvar": 0.325396,
+            "mvar_worst": 0.308161,
+            "mvar_aw": 0.263272,
+            "sop50": 596,
+            "sop50_worst": 757,
+            "b_phys": 4563.0,
+            "b_uniform": 4563.0,
+            "penetration": 914,
+            "overlap_violations": 0,
+            "total_height": 45.0
+          },
+          {
+            "seed": 1,
+            "search_seconds": 11.5072,
+            "K": 46,
+            "mvar": 0.330495,
+            "mvar_worst": 0.315735,
+            "mvar_aw": 0.261473,
+            "sop50": 576,
+            "sop50_worst": 771,
+            "b_phys": 4864.0,
+            "b_uniform": 4864.0,
+            "penetration": 1097,
+            "overlap_violations": 0,
+            "total_height": 45.0
+          },
+          {
+            "seed": 2,
+            "search_seconds": 11.4186,
+            "K": 46,
+            "mvar": 0.323886,
+            "mvar_worst": 0.310079,
+            "mvar_aw": 0.257453,
+            "sop50": 596,
+            "sop50_worst": 762,
+            "b_phys": 4788.0,
+            "b_uniform": 4788.0,
+            "penetration": 1021,
+            "overlap_violations": 0,
+            "total_height": 45.0
+          }
+        ],
+        "agg": {
+          "mvar": {
+            "median": 0.325396,
+            "iqr": 0.003304,
+            "min": 0.323886,
+            "max": 0.330495
+          },
+          "mvar_worst": {
+            "median": 0.310079,
+            "iqr": 0.003787,
+            "min": 0.308161,
+            "max": 0.315735
+          },
+          "sop50": {
+            "median": 596.0,
+            "iqr": 10.0,
+            "min": 576.0,
+            "max": 596.0
+          },
+          "b_phys": {
+            "median": 4788.0,
+            "iqr": 150.5,
+            "min": 4563.0,
+            "max": 4864.0
+          },
+          "penetration": {
+            "median": 1021.0,
+            "iqr": 91.5,
+            "min": 914.0,
+            "max": 1097.0
+          },
+          "search_seconds": {
+            "median": 11.4186,
+            "iqr": 0.1811,
+            "min": 11.145,
+            "max": 11.5072
+          }
+        }
+      },
+      "init_comparison": {
+        "table_build_seconds": 6.6326,
+        "dsatur": {
+          "j_vis": 24578.2212,
+          "canopy_penalty": 9857.8421,
+          "K": 46,
+          "mvar": 0.295657,
+          "mvar_worst": 0.290287,
+          "mvar_aw": 0.231452,
+          "sop50": 618,
+          "sop50_worst": 783,
+          "b_phys": 7646.0,
+          "b_uniform": 7646.0,
+          "penetration": 2546,
+          "overlap_violations": 0,
+          "total_height": 45.0
+        },
+        "ccs": {
+          "j_vis": 14203.4011,
+          "canopy_penalty": 7375.1909,
+          "ccs_seconds": 5.7579,
+          "q_star": 45,
+          "core_cost_before": 938.2344,
+          "core_cost_after": 217.4013,
+          "K": 45,
+          "mvar": 0.344382,
+          "mvar_worst": 0.333957,
+          "mvar_aw": 0.274413,
+          "sop50": 579,
+          "sop50_worst": 716,
+          "b_phys": 4023.0,
+          "b_uniform": 4023.0,
+          "penetration": 842,
+          "overlap_violations": 0,
+          "total_height": 44.0
+        },
+        "j_vis_reduction_pct": 42.21
+      },
+      "matrix_2x2": {
+        "dsatur_uniform": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 24578.2212,
+              "final_j_vis": 15381.922,
+              "canopy_penalty": 7436.6616,
+              "search_seconds": 23.5397,
+              "milestones": {
+                "0": {
+                  "j_vis": 24578.2212,
+                  "elapsed_seconds": 0.1631
+                },
+                "500": {
+                  "j_vis": 23173.0438,
+                  "elapsed_seconds": 0.32
+                },
+                "1000": {
+                  "j_vis": 23173.0438,
+                  "elapsed_seconds": 0.32
+                },
+                "2000": {
+                  "j_vis": 22758.4614,
+                  "elapsed_seconds": 1.8934
+                },
+                "5000": {
+                  "j_vis": 20594.3338,
+                  "elapsed_seconds": 5.2941
+                },
+                "10000": {
+                  "j_vis": 17425.5464,
+                  "elapsed_seconds": 12.0404
+                },
+                "20000": {
+                  "j_vis": 15381.922,
+                  "elapsed_seconds": 23.3927
+                }
+              },
+              "guided_moves": {},
+              "K": 46,
+              "mvar": 0.336638,
+              "mvar_worst": 0.330338,
+              "mvar_aw": 0.255689,
+              "sop50": 588,
+              "sop50_worst": 757,
+              "b_phys": 4803.0,
+              "b_uniform": 4803.0,
+              "penetration": 1060,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 24578.2212,
+              "final_j_vis": 15209.5385,
+              "canopy_penalty": 7475.1843,
+              "search_seconds": 22.6967,
+              "milestones": {
+                "0": {
+                  "j_vis": 24578.2212,
+                  "elapsed_seconds": 0.1271
+                },
+                "500": {
+                  "j_vis": 23127.0636,
+                  "elapsed_seconds": 0.3715
+                },
+                "1000": {
+                  "j_vis": 23127.0636,
+                  "elapsed_seconds": 0.3715
+                },
+                "2000": {
+                  "j_vis": 22483.9637,
+                  "elapsed_seconds": 1.8392
+                },
+                "5000": {
+                  "j_vis": 20203.4409,
+                  "elapsed_seconds": 5.6006
+                },
+                "10000": {
+                  "j_vis": 17129.403,
+                  "elapsed_seconds": 11.9549
+                },
+                "20000": {
+                  "j_vis": 15209.5385,
+                  "elapsed_seconds": 22.4722
+                }
+              },
+              "guided_moves": {},
+              "K": 46,
+              "mvar": 0.336125,
+              "mvar_worst": 0.332758,
+              "mvar_aw": 0.259172,
+              "sop50": 583,
+              "sop50_worst": 760,
+              "b_phys": 4755.0,
+              "b_uniform": 4755.0,
+              "penetration": 1075,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 24578.2212,
+              "final_j_vis": 15998.7099,
+              "canopy_penalty": 7555.2886,
+              "search_seconds": 22.8955,
+              "milestones": {
+                "0": {
+                  "j_vis": 24578.2212,
+                  "elapsed_seconds": 0.1038
+                },
+                "500": {
+                  "j_vis": 23191.9343,
+                  "elapsed_seconds": 0.2893
+                },
+                "1000": {
+                  "j_vis": 23191.9343,
+                  "elapsed_seconds": 0.2893
+                },
+                "2000": {
+                  "j_vis": 23191.9343,
+                  "elapsed_seconds": 0.2893
+                },
+                "5000": {
+                  "j_vis": 20336.3084,
+                  "elapsed_seconds": 5.9707
+                },
+                "10000": {
+                  "j_vis": 17909.23,
+                  "elapsed_seconds": 12.1993
+                },
+                "20000": {
+                  "j_vis": 15998.7844,
+                  "elapsed_seconds": 22.7855
+                }
+              },
+              "guided_moves": {},
+              "K": 46,
+              "mvar": 0.334535,
+              "mvar_worst": 0.323931,
+              "mvar_aw": 0.257631,
+              "sop50": 593,
+              "sop50_worst": 760,
+              "b_phys": 4841.0,
+              "b_uniform": 4841.0,
+              "penetration": 1063,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 24578.2212,
+              "iqr": 0.0,
+              "min": 24578.2212,
+              "max": 24578.2212
+            },
+            "final_j_vis": {
+              "median": 15381.922,
+              "iqr": 394.5857,
+              "min": 15209.5385,
+              "max": 15998.7099
+            },
+            "mvar": {
+              "median": 0.336125,
+              "iqr": 0.001051,
+              "min": 0.334535,
+              "max": 0.336638
+            },
+            "mvar_worst": {
+              "median": 0.330338,
+              "iqr": 0.004414,
+              "min": 0.323931,
+              "max": 0.332758
+            },
+            "sop50": {
+              "median": 588.0,
+              "iqr": 5.0,
+              "min": 583.0,
+              "max": 593.0
+            },
+            "b_phys": {
+              "median": 4803.0,
+              "iqr": 43.0,
+              "min": 4755.0,
+              "max": 4841.0
+            },
+            "penetration": {
+              "median": 1063.0,
+              "iqr": 7.5,
+              "min": 1060.0,
+              "max": 1075.0
+            },
+            "search_seconds": {
+              "median": 22.8955,
+              "iqr": 0.4215,
+              "min": 22.6967,
+              "max": 23.5397
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 24578.221,
+              "sec_median": 0.1271
+            },
+            "500": {
+              "j_vis_median": 23173.044,
+              "sec_median": 0.32
+            },
+            "1000": {
+              "j_vis_median": 23173.044,
+              "sec_median": 0.32
+            },
+            "2000": {
+              "j_vis_median": 22758.461,
+              "sec_median": 1.8392
+            },
+            "5000": {
+              "j_vis_median": 20336.308,
+              "sec_median": 5.6006
+            },
+            "10000": {
+              "j_vis_median": 17425.546,
+              "sec_median": 12.0404
+            },
+            "20000": {
+              "j_vis_median": 15381.922,
+              "sec_median": 22.7855
+            }
+          }
+        },
+        "dsatur_guided": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 24578.2212,
+              "final_j_vis": 13951.6513,
+              "canopy_penalty": 7512.2115,
+              "search_seconds": 22.0134,
+              "milestones": {
+                "0": {
+                  "j_vis": 24578.2212,
+                  "elapsed_seconds": 0.1552
+                },
+                "500": {
+                  "j_vis": 22589.6915,
+                  "elapsed_seconds": 0.7755
+                },
+                "1000": {
+                  "j_vis": 22114.5799,
+                  "elapsed_seconds": 1.3326
+                },
+                "2000": {
+                  "j_vis": 20241.1701,
+                  "elapsed_seconds": 2.9223
+                },
+                "5000": {
+                  "j_vis": 17025.4115,
+                  "elapsed_seconds": 7.0728
+                },
+                "10000": {
+                  "j_vis": 14992.5809,
+                  "elapsed_seconds": 13.3837
+                },
+                "20000": {
+                  "j_vis": 13951.6513,
+                  "elapsed_seconds": 21.7906
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3373,
+                  "evaluated": 3373,
+                  "accepted": 571
+                },
+                "hub_squeeze": {
+                  "attempted": 3378,
+                  "evaluated": 3378,
+                  "accepted": 452
+                },
+                "piercing_escape": {
+                  "attempted": 3337,
+                  "evaluated": 3337,
+                  "accepted": 258
+                }
+              },
+              "K": 46,
+              "mvar": 0.343931,
+              "mvar_worst": 0.330287,
+              "mvar_aw": 0.262254,
+              "sop50": 571,
+              "sop50_worst": 765,
+              "b_phys": 4181.0,
+              "b_uniform": 4181.0,
+              "penetration": 880,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 24578.2212,
+              "final_j_vis": 13756.7983,
+              "canopy_penalty": 7525.0867,
+              "search_seconds": 19.8488,
+              "milestones": {
+                "0": {
+                  "j_vis": 24578.2212,
+                  "elapsed_seconds": 0.1437
+                },
+                "500": {
+                  "j_vis": 23179.1975,
+                  "elapsed_seconds": 0.5906
+                },
+                "1000": {
+                  "j_vis": 22421.5674,
+                  "elapsed_seconds": 1.0819
+                },
+                "2000": {
+                  "j_vis": 21178.6331,
+                  "elapsed_seconds": 2.188
+                },
+                "5000": {
+                  "j_vis": 17240.9334,
+                  "elapsed_seconds": 6.038
+                },
+                "10000": {
+                  "j_vis": 15057.6716,
+                  "elapsed_seconds": 11.2819
+                },
+                "20000": {
+                  "j_vis": 13756.7983,
+                  "elapsed_seconds": 19.6592
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3346,
+                  "evaluated": 3346,
+                  "accepted": 603
+                },
+                "hub_squeeze": {
+                  "attempted": 3280,
+                  "evaluated": 3280,
+                  "accepted": 536
+                },
+                "piercing_escape": {
+                  "attempted": 3317,
+                  "evaluated": 3317,
+                  "accepted": 284
+                }
+              },
+              "K": 46,
+              "mvar": 0.332138,
+              "mvar_worst": 0.321826,
+              "mvar_aw": 0.254664,
+              "sop50": 579,
+              "sop50_worst": 774,
+              "b_phys": 3974.0,
+              "b_uniform": 3974.0,
+              "penetration": 838,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 24578.2212,
+              "final_j_vis": 14797.97,
+              "canopy_penalty": 7628.1073,
+              "search_seconds": 18.7617,
+              "milestones": {
+                "0": {
+                  "j_vis": 24578.2212,
+                  "elapsed_seconds": 0.1192
+                },
+                "500": {
+                  "j_vis": 21392.8331,
+                  "elapsed_seconds": 0.917
+                },
+                "1000": {
+                  "j_vis": 20316.5041,
+                  "elapsed_seconds": 1.478
+                },
+                "2000": {
+                  "j_vis": 19419.0988,
+                  "elapsed_seconds": 2.4632
+                },
+                "5000": {
+                  "j_vis": 17522.126,
+                  "elapsed_seconds": 5.7302
+                },
+                "10000": {
+                  "j_vis": 15839.1903,
+                  "elapsed_seconds": 11.0723
+                },
+                "20000": {
+                  "j_vis": 14797.97,
+                  "elapsed_seconds": 18.5888
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3305,
+                  "evaluated": 3305,
+                  "accepted": 429
+                },
+                "hub_squeeze": {
+                  "attempted": 3327,
+                  "evaluated": 3327,
+                  "accepted": 398
+                },
+                "piercing_escape": {
+                  "attempted": 3422,
+                  "evaluated": 3422,
+                  "accepted": 218
+                }
+              },
+              "K": 46,
+              "mvar": 0.334002,
+              "mvar_worst": 0.316764,
+              "mvar_aw": 0.253019,
+              "sop50": 588,
+              "sop50_worst": 772,
+              "b_phys": 4481.0,
+              "b_uniform": 4481.0,
+              "penetration": 976,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 24578.2212,
+              "iqr": 0.0,
+              "min": 24578.2212,
+              "max": 24578.2212
+            },
+            "final_j_vis": {
+              "median": 13951.6513,
+              "iqr": 520.58585,
+              "min": 13756.7983,
+              "max": 14797.97
+            },
+            "mvar": {
+              "median": 0.334002,
+              "iqr": 0.005897,
+              "min": 0.332138,
+              "max": 0.343931
+            },
+            "mvar_worst": {
+              "median": 0.321826,
+              "iqr": 0.006761,
+              "min": 0.316764,
+              "max": 0.330287
+            },
+            "sop50": {
+              "median": 579.0,
+              "iqr": 8.5,
+              "min": 571.0,
+              "max": 588.0
+            },
+            "b_phys": {
+              "median": 4181.0,
+              "iqr": 253.5,
+              "min": 3974.0,
+              "max": 4481.0
+            },
+            "penetration": {
+              "median": 880.0,
+              "iqr": 69.0,
+              "min": 838.0,
+              "max": 976.0
+            },
+            "search_seconds": {
+              "median": 19.8488,
+              "iqr": 1.62585,
+              "min": 18.7617,
+              "max": 22.0134
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 24578.221,
+              "sec_median": 0.1437
+            },
+            "500": {
+              "j_vis_median": 22589.692,
+              "sec_median": 0.7755
+            },
+            "1000": {
+              "j_vis_median": 22114.58,
+              "sec_median": 1.3326
+            },
+            "2000": {
+              "j_vis_median": 20241.17,
+              "sec_median": 2.4632
+            },
+            "5000": {
+              "j_vis_median": 17240.933,
+              "sec_median": 6.038
+            },
+            "10000": {
+              "j_vis_median": 15057.672,
+              "sec_median": 11.2819
+            },
+            "20000": {
+              "j_vis_median": 13951.651,
+              "sec_median": 19.6592
+            }
+          }
+        },
+        "ccs_uniform": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 14203.4011,
+              "final_j_vis": 13085.2763,
+              "canopy_penalty": 7222.4324,
+              "search_seconds": 16.7003,
+              "milestones": {
+                "0": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1179
+                },
+                "500": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1179
+                },
+                "1000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1179
+                },
+                "2000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1179
+                },
+                "5000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1179
+                },
+                "10000": {
+                  "j_vis": 14019.2395,
+                  "elapsed_seconds": 7.9573
+                },
+                "20000": {
+                  "j_vis": 13085.2763,
+                  "elapsed_seconds": 16.5579
+                }
+              },
+              "guided_moves": {},
+              "K": 46,
+              "mvar": 0.342926,
+              "mvar_worst": 0.328692,
+              "mvar_aw": 0.267904,
+              "sop50": 575,
+              "sop50_worst": 725,
+              "b_phys": 3696.0,
+              "b_uniform": 3696.0,
+              "penetration": 702,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 14203.4011,
+              "final_j_vis": 13377.2257,
+              "canopy_penalty": 7191.4111,
+              "search_seconds": 16.2187,
+              "milestones": {
+                "0": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.12
+                },
+                "500": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.12
+                },
+                "1000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.12
+                },
+                "2000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.12
+                },
+                "5000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.12
+                },
+                "10000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.12
+                },
+                "20000": {
+                  "j_vis": 13377.2257,
+                  "elapsed_seconds": 16.0222
+                }
+              },
+              "guided_moves": {},
+              "K": 46,
+              "mvar": 0.343419,
+              "mvar_worst": 0.333896,
+              "mvar_aw": 0.271806,
+              "sop50": 575,
+              "sop50_worst": 737,
+              "b_phys": 3857.0,
+              "b_uniform": 3857.0,
+              "penetration": 736,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 14203.4011,
+              "final_j_vis": 13521.5671,
+              "canopy_penalty": 7148.7744,
+              "search_seconds": 18.3062,
+              "milestones": {
+                "0": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.2642
+                },
+                "500": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.2642
+                },
+                "1000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.2642
+                },
+                "2000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.2642
+                },
+                "5000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.2642
+                },
+                "10000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.2642
+                },
+                "20000": {
+                  "j_vis": 13521.5671,
+                  "elapsed_seconds": 18.0577
+                }
+              },
+              "guided_moves": {},
+              "K": 46,
+              "mvar": 0.342032,
+              "mvar_worst": 0.337449,
+              "mvar_aw": 0.271232,
+              "sop50": 574,
+              "sop50_worst": 741,
+              "b_phys": 3986.0,
+              "b_uniform": 3986.0,
+              "penetration": 725,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 14203.4011,
+              "iqr": 0.0,
+              "min": 14203.4011,
+              "max": 14203.4011
+            },
+            "final_j_vis": {
+              "median": 13377.2257,
+              "iqr": 218.1454,
+              "min": 13085.2763,
+              "max": 13521.5671
+            },
+            "mvar": {
+              "median": 0.342926,
+              "iqr": 0.000694,
+              "min": 0.342032,
+              "max": 0.343419
+            },
+            "mvar_worst": {
+              "median": 0.333896,
+              "iqr": 0.004379,
+              "min": 0.328692,
+              "max": 0.337449
+            },
+            "sop50": {
+              "median": 575.0,
+              "iqr": 0.5,
+              "min": 574.0,
+              "max": 575.0
+            },
+            "b_phys": {
+              "median": 3857.0,
+              "iqr": 145.0,
+              "min": 3696.0,
+              "max": 3986.0
+            },
+            "penetration": {
+              "median": 725.0,
+              "iqr": 17.0,
+              "min": 702.0,
+              "max": 736.0
+            },
+            "search_seconds": {
+              "median": 16.7003,
+              "iqr": 1.04375,
+              "min": 16.2187,
+              "max": 18.3062
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.12
+            },
+            "500": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.12
+            },
+            "1000": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.12
+            },
+            "2000": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.12
+            },
+            "5000": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.12
+            },
+            "10000": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.2642
+            },
+            "20000": {
+              "j_vis_median": 13377.226,
+              "sec_median": 16.5579
+            }
+          }
+        },
+        "ccs_guided": {
+          "runs": [
+            {
+              "seed": 0,
+              "initial_j_vis": 14203.4011,
+              "final_j_vis": 12902.5566,
+              "canopy_penalty": 7115.6585,
+              "search_seconds": 15.3032,
+              "milestones": {
+                "0": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1661
+                },
+                "500": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1661
+                },
+                "1000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1661
+                },
+                "2000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1661
+                },
+                "5000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1661
+                },
+                "10000": {
+                  "j_vis": 13574.2316,
+                  "elapsed_seconds": 8.0554
+                },
+                "20000": {
+                  "j_vis": 12902.5566,
+                  "elapsed_seconds": 15.179
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3338,
+                  "evaluated": 3338,
+                  "accepted": 446
+                },
+                "hub_squeeze": {
+                  "attempted": 3362,
+                  "evaluated": 3362,
+                  "accepted": 345
+                },
+                "piercing_escape": {
+                  "attempted": 3334,
+                  "evaluated": 3334,
+                  "accepted": 206
+                }
+              },
+              "K": 46,
+              "mvar": 0.351595,
+              "mvar_worst": 0.341544,
+              "mvar_aw": 0.268182,
+              "sop50": 576,
+              "sop50_worst": 723,
+              "b_phys": 3771.0,
+              "b_uniform": 3771.0,
+              "penetration": 738,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 1,
+              "initial_j_vis": 14203.4011,
+              "final_j_vis": 13029.3255,
+              "canopy_penalty": 7173.797,
+              "search_seconds": 15.2563,
+              "milestones": {
+                "0": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1523
+                },
+                "500": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1523
+                },
+                "1000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1523
+                },
+                "2000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1523
+                },
+                "5000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1523
+                },
+                "10000": {
+                  "j_vis": 13769.9298,
+                  "elapsed_seconds": 7.8997
+                },
+                "20000": {
+                  "j_vis": 13029.3255,
+                  "elapsed_seconds": 15.1154
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3337,
+                  "evaluated": 3337,
+                  "accepted": 471
+                },
+                "hub_squeeze": {
+                  "attempted": 3288,
+                  "evaluated": 3288,
+                  "accepted": 392
+                },
+                "piercing_escape": {
+                  "attempted": 3340,
+                  "evaluated": 3340,
+                  "accepted": 238
+                }
+              },
+              "K": 46,
+              "mvar": 0.356428,
+              "mvar_worst": 0.346387,
+              "mvar_aw": 0.269595,
+              "sop50": 571,
+              "sop50_worst": 720,
+              "b_phys": 3742.0,
+              "b_uniform": 3742.0,
+              "penetration": 703,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            },
+            {
+              "seed": 2,
+              "initial_j_vis": 14203.4011,
+              "final_j_vis": 12714.5125,
+              "canopy_penalty": 7072.857,
+              "search_seconds": 20.7236,
+              "milestones": {
+                "0": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1234
+                },
+                "500": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1234
+                },
+                "1000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1234
+                },
+                "2000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1234
+                },
+                "5000": {
+                  "j_vis": 14203.4011,
+                  "elapsed_seconds": 0.1234
+                },
+                "10000": {
+                  "j_vis": 13865.8961,
+                  "elapsed_seconds": 8.7202
+                },
+                "20000": {
+                  "j_vis": 12714.5125,
+                  "elapsed_seconds": 20.3318
+                }
+              },
+              "guided_moves": {
+                "canopy_flip": {
+                  "attempted": 3416,
+                  "evaluated": 3416,
+                  "accepted": 546
+                },
+                "hub_squeeze": {
+                  "attempted": 3248,
+                  "evaluated": 3248,
+                  "accepted": 410
+                },
+                "piercing_escape": {
+                  "attempted": 3357,
+                  "evaluated": 3357,
+                  "accepted": 243
+                }
+              },
+              "K": 46,
+              "mvar": 0.351295,
+              "mvar_worst": 0.331526,
+              "mvar_aw": 0.269371,
+              "sop50": 573,
+              "sop50_worst": 718,
+              "b_phys": 3693.0,
+              "b_uniform": 3693.0,
+              "penetration": 719,
+              "overlap_violations": 0,
+              "total_height": 45.0
+            }
+          ],
+          "agg": {
+            "initial_j_vis": {
+              "median": 14203.4011,
+              "iqr": 0.0,
+              "min": 14203.4011,
+              "max": 14203.4011
+            },
+            "final_j_vis": {
+              "median": 12902.5566,
+              "iqr": 157.4065,
+              "min": 12714.5125,
+              "max": 13029.3255
+            },
+            "mvar": {
+              "median": 0.351595,
+              "iqr": 0.002567,
+              "min": 0.351295,
+              "max": 0.356428
+            },
+            "mvar_worst": {
+              "median": 0.341544,
+              "iqr": 0.007431,
+              "min": 0.331526,
+              "max": 0.346387
+            },
+            "sop50": {
+              "median": 573.0,
+              "iqr": 2.5,
+              "min": 571.0,
+              "max": 576.0
+            },
+            "b_phys": {
+              "median": 3742.0,
+              "iqr": 39.0,
+              "min": 3693.0,
+              "max": 3771.0
+            },
+            "penetration": {
+              "median": 719.0,
+              "iqr": 17.5,
+              "min": 703.0,
+              "max": 738.0
+            },
+            "search_seconds": {
+              "median": 15.3032,
+              "iqr": 2.73365,
+              "min": 15.2563,
+              "max": 20.7236
+            }
+          },
+          "milestones_median": {
+            "0": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.1523
+            },
+            "500": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.1523
+            },
+            "1000": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.1523
+            },
+            "2000": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.1523
+            },
+            "5000": {
+              "j_vis_median": 14203.401,
+              "sec_median": 0.1523
+            },
+            "10000": {
+              "j_vis_median": 13769.93,
+              "sec_median": 8.0554
+            },
+            "20000": {
+              "j_vis_median": 12902.557,
+              "sec_median": 15.179
+            }
+          }
+        }
+      },
+      "proposed_full": {
+        "runs": [
+          {
+            "seed": 0,
+            "kkt_max_residual": 1.942890293094024e-14,
+            "z_solve_seconds": 0.011289,
+            "z_total_seconds": 5.1257,
+            "dh_min": 0.653,
+            "dh_max": 1.1056,
+            "d_mvar_vs_stage1": 0.002145,
+            "d_mvar_worst_vs_stage1": 0.000857,
+            "d_sop50_vs_stage1": 1,
+            "d_b_phys_vs_stage1": 93.837,
+            "K": 46,
+            "mvar": 0.35374,
+            "mvar_worst": 0.342401,
+            "mvar_aw": 0.270873,
+            "sop50": 577,
+            "sop50_worst": 722,
+            "b_phys": 3864.837,
+            "b_uniform": 3771.0,
+            "penetration": 738,
+            "overlap_violations": 0,
+            "total_height": 45.0
+          },
+          {
+            "seed": 1,
+            "kkt_max_residual": 1.7763568394002505e-14,
+            "z_solve_seconds": 0.02326,
+            "z_total_seconds": 4.513,
+            "dh_min": 0.7119,
+            "dh_max": 1.1475,
+            "d_mvar_vs_stage1": 0.001996,
+            "d_mvar_worst_vs_stage1": 0.002215,
+            "d_sop50_vs_stage1": 2,
+            "d_b_phys_vs_stage1": 92.902,
+            "K": 46,
+            "mvar": 0.358424,
+            "mvar_worst": 0.348602,
+            "mvar_aw": 0.272224,
+            "sop50": 573,
+            "sop50_worst": 720,
+            "b_phys": 3834.902,
+            "b_uniform": 3742.0,
+            "penetration": 703,
+            "overlap_violations": 0,
+            "total_height": 45.0
+          },
+          {
+            "seed": 2,
+            "kkt_max_residual": 2.786659791809143e-14,
+            "z_solve_seconds": 0.020921,
+            "z_total_seconds": 4.7811,
+            "dh_min": 0.7078,
+            "dh_max": 1.1077,
+            "d_mvar_vs_stage1": 0.002531,
+            "d_mvar_worst_vs_stage1": 0.00163,
+            "d_sop50_vs_stage1": -1,
+            "d_b_phys_vs_stage1": 90.549,
+            "K": 46,
+            "mvar": 0.353826,
+            "mvar_worst": 0.333156,
+            "mvar_aw": 0.271908,
+            "sop50": 572,
+            "sop50_worst": 721,
+            "b_phys": 3783.549,
+            "b_uniform": 3693.0,
+            "penetration": 719,
+            "overlap_violations": 0,
+            "total_height": 45.0
+          }
+        ],
+        "agg": {
+          "mvar": {
+            "median": 0.353826,
+            "iqr": 0.002342,
+            "min": 0.35374,
+            "max": 0.358424
+          },
+          "mvar_worst": {
+            "median": 0.342401,
+            "iqr": 0.007723,
+            "min": 0.333156,
+            "max": 0.348602
+          },
+          "sop50": {
+            "median": 573.0,
+            "iqr": 2.5,
+            "min": 572.0,
+            "max": 577.0
+          },
+          "b_phys": {
+            "median": 3834.902,
+            "iqr": 40.644,
+            "min": 3783.549,
+            "max": 3864.837
+          },
+          "penetration": {
+            "median": 719.0,
+            "iqr": 17.5,
+            "min": 703.0,
+            "max": 738.0
+          },
+          "d_mvar_vs_stage1": {
+            "median": 0.002145,
+            "iqr": 0.000267,
+            "min": 0.001996,
+            "max": 0.002531
+          },
+          "d_mvar_worst_vs_stage1": {
+            "median": 0.00163,
+            "iqr": 0.000679,
+            "min": 0.000857,
+            "max": 0.002215
+          },
+          "d_b_phys_vs_stage1": {
+            "median": 92.902,
+            "iqr": 1.644,
+            "min": 90.549,
+            "max": 93.837
+          }
+        }
+      }
+    }
+  },
+  "elapsed_seconds": 585.49
+}
