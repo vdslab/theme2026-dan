@@ -31,7 +31,7 @@
             --btn-hover: #e2e8f0;
             --btn-border: #cbd5e1;
             --error: #b91c1c;
-            --socket-color: #be123c;
+            --socket-color: #1d4ed8;
             background: var(--bg);
             color: var(--fg);
         }
@@ -52,7 +52,7 @@
             --btn-hover: #334559;
             --btn-border: #475569;
             --error: #fca5a5;
-            --socket-color: #fde047;
+            --socket-color: #38bdf8;
         }
         *, *::before, *::after { box-sizing: border-box; }
         body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font-variant-numeric: tabular-nums; }
@@ -199,6 +199,9 @@
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: .28rem;
         }
+        .mode-group.three-col {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
         .mode-btn {
             text-align: center;
             padding: .34rem .42rem;
@@ -279,6 +282,27 @@
 
         .stage { height: clamp(22rem, 62vh, 45rem); background: var(--stage-bg); overflow: hidden; position: relative; }
         .stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+        .hover-tooltip {
+            position: absolute;
+            z-index: 20;
+            pointer-events: none;
+            max-width: 18.5rem;
+            padding: .42rem .56rem;
+            border-radius: .42rem;
+            border: 1px solid var(--border);
+            background: rgba(255, 255, 255, .95);
+            color: var(--fg);
+            box-shadow: 0 6px 18px rgba(15, 23, 42, .14);
+            font-size: .71rem;
+            line-height: 1.4;
+            font-variant-numeric: tabular-nums;
+            white-space: pre-line;
+            overflow-wrap: anywhere;
+        }
+        :root[data-theme="dark"] .hover-tooltip {
+            background: rgba(15, 23, 42, .94);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, .42);
+        }
 
         .pane-foot {
             border-top: 1px solid var(--border-soft);
@@ -300,7 +324,7 @@
             cursor: crosshair;
         }
         .legend-stack { display: grid; gap: .34rem; flex: 1 1 11rem; }
-        .degree-legend { display: grid; gap: .16rem; max-width: 10rem; }
+        .degree-legend { display: grid; gap: .16rem; max-width: 17.5rem; }
         .gradient {
             display: block;
             height: .42rem;
@@ -309,8 +333,8 @@
             border: 1px solid #1d4ed8;
         }
         .gradient[data-color-mode="layer_multi"] {
-            background: linear-gradient(90deg, #0d9488, #0284c7, #2563eb, #6366f1, #a855f7, #d97706);
-            border-color: #334155;
+            background: linear-gradient(90deg, #4f8f7d, #a3a86b, #d4a25e, #c97b5d);
+            border-color: #64748b;
         }
         .degree-legend .muted { font-size: .67rem; }
         .swatch-row {
@@ -344,16 +368,31 @@
             border: 1px solid #1e3a8a;
         }
         .swatch-line[data-color-mode="layer_multi"] {
-            background: linear-gradient(90deg, #0d9488, #2563eb, #6366f1, #d97706);
-            border-color: #334155;
+            background: linear-gradient(90deg, #4f8f7d, #a3a86b, #d4a25e, #c97b5d);
+            border-color: #64748b;
         }
         .swatch-ctx {
             width: .82rem;
             height: .3rem;
             border-radius: .12rem;
             display: inline-block;
-            background: #bfdbfe;
-            border: 1px solid #60a5fa;
+            background: #e2e8f0;
+            border: 1px solid #94a3b8;
+        }
+        .swatch-pillar-vert {
+            width: .82rem;
+            height: .18rem;
+            border-radius: .1rem;
+            display: inline-block;
+            background: #64748b;
+        }
+        .swatch-pillar-obq {
+            width: .82rem;
+            height: .22rem;
+            border-radius: .12rem;
+            display: inline-block;
+            background: #1d4ed8;
+            box-shadow: 0 0 0 1.5px #ffffff, 0 0 0 2px #cbd5e1;
         }
         .swatch-disp {
             width: .82rem;
@@ -398,6 +437,7 @@
             height: 100vh;
         }
         body.chromeless .stage { height: 100vh; }
+        body.chromeless .panes.compare .pane + .pane { border-left: 1px solid #cbd5e1; }
     </style>
 </head>
 <body>
@@ -410,6 +450,7 @@
             <span class="divider" aria-hidden="true"></span>
             <button id="reset-view" type="button">視点を戻す</button>
             <button id="focus-zoom" type="button" disabled>1-hop 拡大</button>
+            <button id="export-png" type="button" disabled title="現在の WebGL ビューを高解像度 PNG（最大 4096 px）で保存">PNG 保存</button>
             <span class="divider" aria-hidden="true"></span>
             <label class="inline-control"><span id="label-lang">言語</span>
                 <select id="lang-mode" aria-label="表示言語">
@@ -425,8 +466,9 @@
         <aside id="sidebar" aria-label="表示と選択">
             <section class="controls" aria-labelledby="style-title">
                 <h2 id="style-title">表示モード</h2>
-                <div id="global-style" class="mode-group" role="group" aria-label="表示モード">
+                <div id="global-style" class="mode-group three-col" role="group" aria-label="表示モード">
                     <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">2.5D 全体</button>
+                    <button type="button" class="mode-btn" data-style="outline" aria-pressed="false">輪郭強調</button>
                     <button type="button" class="mode-btn" data-style="focus" aria-pressed="false">1-hop Focus</button>
                 </div>
                 <div class="field">
@@ -437,8 +479,10 @@
                     </div>
                 </div>
                 <div class="chip-grid">
-                    <label class="toggle-chip" id="chip-pillars" title="2 層以上に跨る共有頂点を奥行きソート共有柱（垂直スレート／傾斜スチールブルー）で常時接続表示"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">共有柱</span></label>
-                    <label class="toggle-chip" id="chip-fillet" title="ポリゴン角を凸安全フィレット（最大 14%）で滑らかに丸め、元頂点にマーカーを表示"><input id="fillet-toggle" type="checkbox" checked><span id="label-fillet">角丸輪郭</span></label>
+                    <label class="toggle-chip" id="chip-pillars" title="2 層以上に跨る共有頂点を陰影付き円柱 InstancedMesh（垂直スレート #64748b／斜め予約青 #1d4ed8＋白ハロ）で接続表示"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">共有柱</span></label>
+                    <label class="toggle-chip" id="chip-hubpillars" title="全範囲表示で上位ハブ頂点 8 本の共有柱を強調表示（共有柱トグルから独立動作）"><input id="hubpillars-toggle" type="checkbox"><span id="label-hubpillars">上位ハブ柱</span></label>
+                    <label class="toggle-chip" id="chip-cues" title="層平面スラブ・基準枠・Z 軸目盛り・床投影ガイドを表示"><input id="cues-toggle" type="checkbox" checked><span id="label-cues">基準スラブ・枠</span></label>
+                    <label class="toggle-chip" id="chip-fillet" title="ポリゴン角を凸安全フィレット（最大 7%）で丸め、元頂点に円形マーカーを表示"><input id="fillet-toggle" type="checkbox" checked><span id="label-fillet">角丸輪郭</span></label>
                     <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox" checked><span id="label-pierce">貫通リング</span></label>
                     <label class="toggle-chip" id="chip-zghost" title="Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z 帯ゴースト</span></label>
                     <label class="toggle-chip" id="chip-dispghost" title="有界 XY 緩和による初期位置から緩和後位置への変位ベクトルを底面 z=0 に表示"><input id="dispghost-toggle" type="checkbox" disabled><span id="label-dispghost">XY 変位線</span></label>
@@ -499,14 +543,16 @@
                         <p class="counts muted"></p>
                     </div>
                 </div>
-                <div class="stage"></div>
+                <div class="stage"><div class="hover-tooltip" role="tooltip" hidden></div></div>
                 <div class="pane-foot">
                     <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 A の XY マップ"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">ティール → 青 → 藍 → アンバー</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">セージ → オリーブ → サンド → テラコッタ</span></div>
                         <div class="swatch-row">
                             <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
-                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡青）</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡スレート）</span></span>
+                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">垂直共有柱（スレート）</span></span>
+                            <span class="swatch"><span class="swatch-pillar-obq"></span><span class="legend-pillar-obq">斜め柱（淡青／強調束は予約青＋白ハロ）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                             <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>
@@ -521,14 +567,16 @@
                         <p class="counts muted"></p>
                     </div>
                 </div>
-                <div class="stage"></div>
+                <div class="stage"><div class="hover-tooltip" role="tooltip" hidden></div></div>
                 <div class="pane-foot">
                     <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 B の XY マップ"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">ティール → 青 → 藍 → アンバー</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">セージ → オリーブ → サンド → テラコッタ</span></div>
                         <div class="swatch-row">
                             <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
-                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡青）</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡スレート）</span></span>
+                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">垂直共有柱（スレート）</span></span>
+                            <span class="swatch"><span class="swatch-pillar-obq"></span><span class="legend-pillar-obq">斜め柱（淡青／強調束は予約青＋白ハロ）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                             <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>
