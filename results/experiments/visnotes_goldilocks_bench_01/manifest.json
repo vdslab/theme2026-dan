@@ -1,0 +1,787 @@
+{
+  "experiment_id": "visnotes_goldilocks_bench_01",
+  "started_utc": "2026-12-19T00:49:38.270765+00:00",
+  "git_branch": "feat/visnotes-layer-conditioned-goldilocks",
+  "git_commit": "db66102ba9ec5226f4d5d1fa022d3a3286bffee8",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "own_output_untracked_ignored": [
+    "?? results/experiments/visnotes_goldilocks_bench_01/"
+  ],
+  "compact_search_library": "native/build/compact_search.dll",
+  "compact_search_sha256": "7ec8c9fbd4f10cc1f5c8c38ad73f9183a442524fddfaec04f358c64ede5d513b",
+  "co_unfold_kernel_library": "native/build/co_unfold_kernel.dll",
+  "co_unfold_kernel_sha256": "91f7222ee6583cdb905515ebbf0a16a19c52543179ec1d913d46a5e5505fbfb4",
+  "environment": {
+    "python": "3.11.5",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "shapely": "2.1.2",
+    "geos": "3.13.1",
+    "thread_limits": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "BLIS_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1"
+    }
+  },
+  "command": [
+    "experiments/visnotes_goldilocks_bench_01/run_experiment.py",
+    "--aggregate-only"
+  ],
+  "parameters": {
+    "stage": "all",
+    "z_budget_final": 8000,
+    "t_outer": 3,
+    "datasets": [
+      "dblp_tpami",
+      "dblp_tor_2020",
+      "dblp_tvcg",
+      "marseille_fixed",
+      "dblp_thms_2023",
+      "dblp_tpami_2020",
+      "vispubdata_2010_2021_lcc",
+      "dblp_tvcg_2013_2020"
+    ],
+    "methods": [
+      "greedy_firstfit",
+      "legacy_4dir",
+      "proposed_fixedxy",
+      "qu2022_style_reg",
+      "blind_goldilocks_2d",
+      "proposed_anchored_025",
+      "proposed_free"
+    ],
+    "seeds_override": null,
+    "ablation_datasets": [
+      "marseille_fixed",
+      "dblp_tvcg",
+      "dblp_tpami_2020"
+    ],
+    "ablation_seed": 0,
+    "pareto_datasets": [
+      "marseille_fixed",
+      "dblp_tvcg",
+      "dblp_tpami_2020"
+    ],
+    "pareto_seed": 0,
+    "qu2022_xy_cache_enabled": true,
+    "resume_enabled": true,
+    "save_all_layouts": false,
+    "no_aggregate": false,
+    "aggregate_only": true
+  },
+  "plan_counts": {
+    "main_runs": 224,
+    "ablation_entries": 21,
+    "ablation_compute_runs": 18,
+    "pareto_entries": 18,
+    "pareto_compute_runs": 9,
+    "total_entries": 263,
+    "total_compute_runs": 251,
+    "qu2022_deterministic_xy_cache_hits": 28
+  },
+  "estimated_timing": {
+    "per_dataset_sec_cached": {
+      "dblp_tpami": 224.7,
+      "dblp_tor_2020": 392.8,
+      "dblp_tvcg": 3164.0000000000005,
+      "marseille_fixed": 915.3000000000004,
+      "dblp_thms_2023": 3060.9,
+      "dblp_tpami_2020": 8602.900000000003,
+      "vispubdata_2010_2021_lcc": 7231.599999999999,
+      "dblp_tvcg_2013_2020": 9004.0
+    },
+    "per_dataset_sec_uncached": {
+      "dblp_tpami": 264.7,
+      "dblp_tor_2020": 480.8,
+      "dblp_tvcg": 3564.000000000001,
+      "marseille_fixed": 973.3000000000004,
+      "dblp_thms_2023": 3800.9,
+      "dblp_tpami_2020": 10042.900000000003,
+      "vispubdata_2010_2021_lcc": 9931.6,
+      "dblp_tvcg_2013_2020": 12404.0
+    },
+    "ablation_sec": 2693.9999999999995,
+    "pareto_sec": 1519.2,
+    "total_sec_cached": 32596.200000000004,
+    "total_sec_uncached": 41462.200000000004,
+    "saved_by_qu2022_xy_cache_sec": 8866.0
+  },
+  "datasets": {
+    "dblp_tpami": {
+      "display_name": "DBLP-TPAMI '13-'15",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami.json",
+      "input_sha256": "54b13b28b6dd9eb6ff4e343e5d06307d8c0fda36bd0ebf86f2adf85515fd8a11",
+      "vertex_count": 314,
+      "hyperedge_count": 126,
+      "face_count": 106,
+      "duplicate_coord_count": 0,
+      "overlap_count": 16,
+      "nonsharing_overlap_count": 0,
+      "init_omega": 3,
+      "k_ref": 3,
+      "delta_vis": 0.055,
+      "triple_bounds_init": {
+        "n_faces": 106,
+        "k_ang": 2,
+        "k_ang_regular": 3,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 179,
+        "max_face_degree": 8,
+        "top_angular_hubs": [
+          {
+            "node_id": 179,
+            "face_degree": 8,
+            "k_ang": 2,
+            "k_ang_regular": 3,
+            "angle_sum_rad": 9.817477042468104,
+            "angle_sum_regular_rad": 14.024967203525865
+          },
+          {
+            "node_id": 147,
+            "face_degree": 8,
+            "k_ang": 2,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 6.597344572538566,
+            "angle_sum_regular_rad": 9.424777960769381
+          },
+          {
+            "node_id": 41,
+            "face_degree": 5,
+            "k_ang": 1,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 5.830986364617419,
+            "angle_sum_regular_rad": 8.329980520882028
+          },
+          {
+            "node_id": 129,
+            "face_degree": 6,
+            "k_ang": 1,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 5.717698629533424,
+            "angle_sum_regular_rad": 8.168140899333464
+          },
+          {
+            "node_id": 199,
+            "face_degree": 4,
+            "k_ang": 1,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 5.455899241734274,
+            "angle_sum_regular_rad": 7.794141773906106
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 1,
+        "total_current_area": 0.03010360400256157,
+        "total_target_area": 0.8436651993302299,
+        "omega_sh_conv": 2,
+        "omega_sh_pair_count": 8,
+        "omega_sh_is_exact": true,
+        "omega_sh_witness": [
+          2,
+          6
+        ],
+        "omega_0": 3,
+        "simple_lower_bound": 2,
+        "convex_lower_bound": 2,
+        "regime": "Regime III"
+      }
+    },
+    "dblp_tor_2020": {
+      "display_name": "DBLP-TOR '13-'20",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/dblp_tor_2020.json",
+      "input_sha256": "e6ca831a5294e1430fd50faf28cd1590f835b50bdece8c91af5c5e1a356a7d5e",
+      "vertex_count": 527,
+      "hyperedge_count": 232,
+      "face_count": 174,
+      "duplicate_coord_count": 0,
+      "overlap_count": 28,
+      "nonsharing_overlap_count": 0,
+      "init_omega": 3,
+      "k_ref": 3,
+      "delta_vis": 0.055,
+      "triple_bounds_init": {
+        "n_faces": 174,
+        "k_ang": 2,
+        "k_ang_regular": 3,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 434,
+        "max_face_degree": 8,
+        "top_angular_hubs": [
+          {
+            "node_id": 434,
+            "face_degree": 8,
+            "k_ang": 2,
+            "k_ang_regular": 3,
+            "angle_sum_rad": 10.032152540463406,
+            "angle_sum_regular_rad": 14.331646486376295
+          },
+          {
+            "node_id": 217,
+            "face_degree": 6,
+            "k_ang": 2,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 7.95346540133816,
+            "angle_sum_regular_rad": 11.362093430483085
+          },
+          {
+            "node_id": 461,
+            "face_degree": 6,
+            "k_ang": 2,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 7.141887299160796,
+            "angle_sum_regular_rad": 10.202696141658281
+          },
+          {
+            "node_id": 134,
+            "face_degree": 5,
+            "k_ang": 2,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 6.702064327658225,
+            "angle_sum_regular_rad": 9.574377610940322
+          },
+          {
+            "node_id": 358,
+            "face_degree": 5,
+            "k_ang": 1,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 6.084217772452232,
+            "angle_sum_regular_rad": 8.69173967493176
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 1,
+        "total_current_area": 0.033212431147488924,
+        "total_target_area": 0.8434783689020715,
+        "omega_sh_conv": 3,
+        "omega_sh_pair_count": 17,
+        "omega_sh_is_exact": true,
+        "omega_sh_witness": [
+          86,
+          87,
+          88
+        ],
+        "omega_0": 3,
+        "simple_lower_bound": 2,
+        "convex_lower_bound": 3,
+        "regime": "Regime III"
+      }
+    },
+    "dblp_tvcg": {
+      "display_name": "DBLP-TVCG '15-'17",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/dblp_tvcg.json",
+      "input_sha256": "01ae9296276fb8bd103aaa15dde63d0a45b08d087acd9088ef2d4b1942226fcf",
+      "vertex_count": 1008,
+      "hyperedge_count": 429,
+      "face_count": 361,
+      "duplicate_coord_count": 0,
+      "overlap_count": 973,
+      "nonsharing_overlap_count": 634,
+      "init_omega": 10,
+      "k_ref": 10,
+      "delta_vis": 0.05333333333333333,
+      "triple_bounds_init": {
+        "n_faces": 361,
+        "k_ang": 4,
+        "k_ang_regular": 5,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 162,
+        "max_face_degree": 16,
+        "top_angular_hubs": [
+          {
+            "node_id": 162,
+            "face_degree": 16,
+            "k_ang": 4,
+            "k_ang_regular": 5,
+            "angle_sum_rad": 19.083019375599648,
+            "angle_sum_regular_rad": 27.261456250856643
+          },
+          {
+            "node_id": 48,
+            "face_degree": 16,
+            "k_ang": 3,
+            "k_ang_regular": 4,
+            "angle_sum_rad": 15.210544431130577,
+            "angle_sum_regular_rad": 21.729349187329397
+          },
+          {
+            "node_id": 29,
+            "face_degree": 11,
+            "k_ang": 3,
+            "k_ang_regular": 4,
+            "angle_sum_rad": 14.54033799836476,
+            "angle_sum_regular_rad": 20.771911426235373
+          },
+          {
+            "node_id": 103,
+            "face_degree": 10,
+            "k_ang": 3,
+            "k_ang_regular": 4,
+            "angle_sum_rad": 13.660692055359618,
+            "angle_sum_regular_rad": 19.515274364799456
+          },
+          {
+            "node_id": 232,
+            "face_degree": 11,
+            "k_ang": 3,
+            "k_ang_regular": 4,
+            "angle_sum_rad": 13.365320746066223,
+            "angle_sum_regular_rad": 19.093315351523177
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 1,
+        "total_current_area": 0.39378328668030854,
+        "total_target_area": 0.8429597439198449,
+        "omega_sh_conv": 3,
+        "omega_sh_pair_count": 58,
+        "omega_sh_is_exact": false,
+        "omega_sh_witness": [
+          34,
+          56,
+          63
+        ],
+        "omega_0": 10,
+        "simple_lower_bound": 4,
+        "convex_lower_bound": 4,
+        "regime": "Regime I"
+      }
+    },
+    "marseille_fixed": {
+      "display_name": "Marseilles '13",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/marseille_fixed.json",
+      "input_sha256": "cd241230e59ae91f342b1a46da0944363003e46ee78ec8a39e4860d0ff1f7aa9",
+      "vertex_count": 137,
+      "hyperedge_count": 126,
+      "face_count": 126,
+      "duplicate_coord_count": 0,
+      "overlap_count": 2243,
+      "nonsharing_overlap_count": 1881,
+      "init_omega": 34,
+      "k_ref": 34,
+      "delta_vis": 0.022727272727272728,
+      "triple_bounds_init": {
+        "n_faces": 126,
+        "k_ang": 2,
+        "k_ang_regular": 3,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 117,
+        "max_face_degree": 13,
+        "top_angular_hubs": [
+          {
+            "node_id": 117,
+            "face_degree": 13,
+            "k_ang": 2,
+            "k_ang_regular": 3,
+            "angle_sum_rad": 9.896016858807851,
+            "angle_sum_regular_rad": 14.137166941154074
+          },
+          {
+            "node_id": 210,
+            "face_degree": 13,
+            "k_ang": 2,
+            "k_ang_regular": 3,
+            "angle_sum_rad": 9.896016858807851,
+            "angle_sum_regular_rad": 14.137166941154074
+          },
+          {
+            "node_id": 285,
+            "face_degree": 10,
+            "k_ang": 2,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 8.063421144213804,
+            "angle_sum_regular_rad": 11.519173063162578
+          },
+          {
+            "node_id": 120,
+            "face_degree": 7,
+            "k_ang": 1,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 5.8643062867009474,
+            "angle_sum_regular_rad": 8.377580409572783
+          },
+          {
+            "node_id": 488,
+            "face_degree": 7,
+            "k_ang": 1,
+            "k_ang_regular": 2,
+            "angle_sum_rad": 5.8643062867009474,
+            "angle_sum_regular_rad": 8.377580409572783
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 1,
+        "total_current_area": 0.5664529573329015,
+        "total_target_area": 0.8498457051849363,
+        "omega_sh_conv": 3,
+        "omega_sh_pair_count": 10,
+        "omega_sh_is_exact": true,
+        "omega_sh_witness": [
+          100,
+          101,
+          106
+        ],
+        "omega_0": 34,
+        "simple_lower_bound": 2,
+        "convex_lower_bound": 3,
+        "regime": "Regime I"
+      }
+    },
+    "dblp_thms_2023": {
+      "display_name": "DBLP-THMS+ '13-'23",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/dblp_thms_2023.json",
+      "input_sha256": "4ecc31a0b8ff62b8f7ead894b896d4e3a4283054f24f2cd56db9f5edef84e4ba",
+      "vertex_count": 1754,
+      "hyperedge_count": 635,
+      "face_count": 571,
+      "duplicate_coord_count": 0,
+      "overlap_count": 1160,
+      "nonsharing_overlap_count": 378,
+      "init_omega": 17,
+      "k_ref": 17,
+      "delta_vis": 0.032,
+      "triple_bounds_init": {
+        "n_faces": 571,
+        "k_ang": 5,
+        "k_ang_regular": 7,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 1552,
+        "max_face_degree": 21,
+        "top_angular_hubs": [
+          {
+            "node_id": 1552,
+            "face_degree": 21,
+            "k_ang": 5,
+            "k_ang_regular": 7,
+            "angle_sum_rad": 28.583257159911142,
+            "angle_sum_regular_rad": 40.83322451415878
+          },
+          {
+            "node_id": 1554,
+            "face_degree": 21,
+            "k_ang": 5,
+            "k_ang_regular": 7,
+            "angle_sum_rad": 28.583257159911142,
+            "angle_sum_regular_rad": 40.83322451415878
+          },
+          {
+            "node_id": 969,
+            "face_degree": 20,
+            "k_ang": 4,
+            "k_ang_regular": 6,
+            "angle_sum_rad": 23.23207767329652,
+            "angle_sum_regular_rad": 33.1886823904236
+          },
+          {
+            "node_id": 1053,
+            "face_degree": 16,
+            "k_ang": 4,
+            "k_ang_regular": 5,
+            "angle_sum_rad": 21.13070125389535,
+            "angle_sum_regular_rad": 30.186716076993356
+          },
+          {
+            "node_id": 13,
+            "face_degree": 16,
+            "k_ang": 4,
+            "k_ang_regular": 5,
+            "angle_sum_rad": 19.90198946049134,
+            "angle_sum_regular_rad": 28.431413514987632
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 1,
+        "total_current_area": 0.01848165307347469,
+        "total_target_area": 0.837317242492757,
+        "omega_sh_conv": 7,
+        "omega_sh_pair_count": 155,
+        "omega_sh_is_exact": false,
+        "omega_sh_witness": [
+          45,
+          111,
+          248,
+          402,
+          447,
+          492,
+          533
+        ],
+        "omega_0": 17,
+        "simple_lower_bound": 5,
+        "convex_lower_bound": 7,
+        "regime": "Regime I"
+      }
+    },
+    "dblp_tpami_2020": {
+      "display_name": "DBLP-TPAMI '13-'20",
+      "tier": "public6",
+      "path": "experiments/visnotes_revision_01/data/dblp_tpami_2020.json",
+      "input_sha256": "9b4a28bcd600b0619ba8b0d9d8a6e536863638e4ff7010c43641fb839fd7a360",
+      "vertex_count": 2054,
+      "hyperedge_count": 947,
+      "face_count": 815,
+      "duplicate_coord_count": 0,
+      "overlap_count": 21105,
+      "nonsharing_overlap_count": 19837,
+      "init_omega": 45,
+      "k_ref": 46,
+      "delta_vis": 0.016666666666666666,
+      "triple_bounds_init": {
+        "n_faces": 815,
+        "k_ang": 6,
+        "k_ang_regular": 9,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 285,
+        "max_face_degree": 26,
+        "top_angular_hubs": [
+          {
+            "node_id": 285,
+            "face_degree": 26,
+            "k_ang": 6,
+            "k_ang_regular": 9,
+            "angle_sum_rad": 35.64136865497619,
+            "angle_sum_regular_rad": 50.91624093568028
+          },
+          {
+            "node_id": 689,
+            "face_degree": 23,
+            "k_ang": 5,
+            "k_ang_regular": 6,
+            "angle_sum_rad": 25.211281045058094,
+            "angle_sum_regular_rad": 36.016115778654424
+          },
+          {
+            "node_id": 765,
+            "face_degree": 15,
+            "k_ang": 3,
+            "k_ang_regular": 4,
+            "angle_sum_rad": 17.441075215179335,
+            "angle_sum_regular_rad": 24.915821735970482
+          },
+          {
+            "node_id": 510,
+            "face_degree": 15,
+            "k_ang": 3,
+            "k_ang_regular": 4,
+            "angle_sum_rad": 16.231562043547264,
+            "angle_sum_regular_rad": 23.187945776496093
+          },
+          {
+            "node_id": 394,
+            "face_degree": 13,
+            "k_ang": 3,
+            "k_ang_regular": 4,
+            "angle_sum_rad": 16.004669240788,
+            "angle_sum_regular_rad": 22.863813201125716
+          }
+        ],
+        "k_pack": 3,
+        "k_pack_min": 1,
+        "k_pack_target": 2,
+        "total_current_area": 2.1110504938119576,
+        "total_target_area": 1.051263694465412,
+        "omega_sh_conv": 5,
+        "omega_sh_pair_count": 195,
+        "omega_sh_is_exact": false,
+        "omega_sh_witness": [
+          254,
+          266,
+          273,
+          274,
+          276
+        ],
+        "omega_0": 45,
+        "simple_lower_bound": 6,
+        "convex_lower_bound": 6,
+        "regime": "Regime II"
+      }
+    },
+    "vispubdata_2010_2021_lcc": {
+      "display_name": "Vispubdata '10-'21 LCC",
+      "tier": "scale1k",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/vispubdata_2010_2021_lcc.json",
+      "input_sha256": "7376d37182469e1ded89c74a891394cf1ac6938da70e7f67a6d938256e46fdc0",
+      "vertex_count": 2988,
+      "hyperedge_count": 1419,
+      "face_count": 1228,
+      "duplicate_coord_count": 0,
+      "overlap_count": 20849,
+      "nonsharing_overlap_count": 15581,
+      "init_omega": 38,
+      "k_ref": 38,
+      "delta_vis": 0.02027027027027027,
+      "triple_bounds_init": {
+        "n_faces": 1228,
+        "k_ang": 12,
+        "k_ang_regular": 17,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 1037,
+        "max_face_degree": 52,
+        "top_angular_hubs": [
+          {
+            "node_id": 1037,
+            "face_degree": 52,
+            "k_ang": 12,
+            "k_ang_regular": 17,
+            "angle_sum_rad": 74.28121296487863,
+            "angle_sum_regular_rad": 106.1160185212552
+          },
+          {
+            "node_id": 956,
+            "face_degree": 42,
+            "k_ang": 10,
+            "k_ang_regular": 14,
+            "angle_sum_rad": 60.57541086115978,
+            "angle_sum_regular_rad": 86.53630123022826
+          },
+          {
+            "node_id": 2662,
+            "face_degree": 32,
+            "k_ang": 8,
+            "k_ang_regular": 12,
+            "angle_sum_rad": 50.13981875129309,
+            "angle_sum_regular_rad": 71.62831250184728
+          },
+          {
+            "node_id": 2832,
+            "face_degree": 32,
+            "k_ang": 8,
+            "k_ang_regular": 11,
+            "angle_sum_rad": 47.83772946791256,
+            "angle_sum_regular_rad": 68.33961352558937
+          },
+          {
+            "node_id": 1605,
+            "face_degree": 34,
+            "k_ang": 8,
+            "k_ang_regular": 11,
+            "angle_sum_rad": 46.56014845545271,
+            "angle_sum_regular_rad": 66.51449779350388
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 2,
+        "total_current_area": 0.5272335668045688,
+        "total_target_area": 1.581498895758155,
+        "omega_sh_conv": 9,
+        "omega_sh_pair_count": 722,
+        "omega_sh_is_exact": false,
+        "omega_sh_witness": [
+          652,
+          663,
+          917,
+          1023,
+          1051,
+          1103,
+          1251,
+          1264,
+          1363
+        ],
+        "omega_0": 38,
+        "simple_lower_bound": 12,
+        "convex_lower_bound": 12,
+        "regime": "Regime II"
+      }
+    },
+    "dblp_tvcg_2013_2020": {
+      "display_name": "DBLP-TVCG '13-'20 Primal",
+      "tier": "scale1k",
+      "path": "experiments/visnotes_scale_1k_bench_01/data/dblp_tvcg_2013_2020.json",
+      "input_sha256": "d5e89a14c29caa04392ce9f4170dc77095f68cb8fb5b252bbf5af05b188978b8",
+      "vertex_count": 3460,
+      "hyperedge_count": 1570,
+      "face_count": 1326,
+      "duplicate_coord_count": 0,
+      "overlap_count": 26550,
+      "nonsharing_overlap_count": 22866,
+      "init_omega": 39,
+      "k_ref": 42,
+      "delta_vis": 0.018292682926829267,
+      "triple_bounds_init": {
+        "n_faces": 1326,
+        "k_ang": 9,
+        "k_ang_regular": 12,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 69,
+        "max_face_degree": 37,
+        "top_angular_hubs": [
+          {
+            "node_id": 69,
+            "face_degree": 37,
+            "k_ang": 9,
+            "k_ang_regular": 12,
+            "angle_sum_rad": 52.08411553801477,
+            "angle_sum_regular_rad": 74.4058793400211
+          },
+          {
+            "node_id": 507,
+            "face_degree": 34,
+            "k_ang": 8,
+            "k_ang_regular": 12,
+            "angle_sum_rad": 48.750536666705585,
+            "angle_sum_regular_rad": 69.64362380957941
+          },
+          {
+            "node_id": 195,
+            "face_degree": 31,
+            "k_ang": 6,
+            "k_ang_regular": 8,
+            "angle_sum_rad": 33.665655941718605,
+            "angle_sum_regular_rad": 48.09379420245516
+          },
+          {
+            "node_id": 145,
+            "face_degree": 22,
+            "k_ang": 6,
+            "k_ang_regular": 8,
+            "angle_sum_rad": 32.96054292391291,
+            "angle_sum_regular_rad": 47.08648989130416
+          },
+          {
+            "node_id": 39,
+            "face_degree": 22,
+            "k_ang": 5,
+            "k_ang_regular": 7,
+            "angle_sum_rad": 30.17674276698195,
+            "angle_sum_regular_rad": 43.10963252425993
+          }
+        ],
+        "k_pack": 2,
+        "k_pack_min": 1,
+        "k_pack_target": 2,
+        "total_current_area": 1.3626390565030904,
+        "total_target_area": 1.5860557964768052,
+        "omega_sh_conv": 8,
+        "omega_sh_pair_count": 493,
+        "omega_sh_is_exact": false,
+        "omega_sh_witness": [
+          32,
+          33,
+          34,
+          35,
+          36,
+          217,
+          350,
+          352
+        ],
+        "omega_0": 39,
+        "simple_lower_bound": 9,
+        "convex_lower_bound": 9,
+        "regime": "Regime II"
+      }
+    }
+  }
+}

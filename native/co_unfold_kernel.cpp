@@ -10,6 +10,7 @@
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+constexpr double kRegEpsSq = 1e-12; // (1e-6)^2 regularization for smooth distance/norm
 constexpr std::array<double, 4> kAzimuthsDeg = {45.0, 135.0, 225.0, 315.0};
 
 struct Vec2 {
@@ -59,11 +60,26 @@ struct CoUnfoldContext {
     std::vector<double> init_sign;     // [n_faces] +1.0 or -1.0
     std::vector<double> reg_sin_factor;// [n_faces] k * sin(2*pi/k)
 
+    // ABI v2 target-scale geometry cache (synchronized by co_unfold_update_rings)
+    std::vector<double> target_area;         // [n_faces] A_f*
+    std::vector<double> target_radius;       // [n_faces] r_f* = sqrt(A_f* / pi)
+    std::vector<double> face_tau_target;     // [n_faces] max(0.01 * r_f*, 1e-9)
+    std::vector<double> face_lse_pad_target; // [n_faces] tau_f* * log(k_f)
+
     // Precomputed unit direction axes on [0, pi) (each axis covers +u and -u -> 2 * n_axes directions)
     std::vector<Vec2> axes_2d;
     std::vector<Vec2> axes_proj;
 
     // Reusable evaluation scratch buffers (zero heap allocations in hot path)
+    std::vector<double> eval_t_area;
+    std::vector<double> eval_t_rad;
+    std::vector<double> eval_t_tau;
+    std::vector<double> eval_t_pad;
+    std::vector<double> face_mean_x;
+    std::vector<double> face_mean_y;
+    std::vector<double> face_mean_gx;
+    std::vector<double> face_mean_gy;
+
     std::vector<std::uint8_t> aabb_mark_2d;
     std::vector<int> aabb_faces_2d;
     std::vector<double> f_xmin, f_xmax, f_ymin, f_ymax;
@@ -112,6 +128,18 @@ struct CoUnfoldContext {
           ref_abs_area(n_faces_, 0.0),
           init_sign(n_faces_, 1.0),
           reg_sin_factor(n_faces_, 1.0),
+          target_area(n_faces_, 0.0),
+          target_radius(n_faces_, 1.0),
+          face_tau_target(n_faces_, 1e-6),
+          face_lse_pad_target(n_faces_, 0.0),
+          eval_t_area(n_faces_, 0.0),
+          eval_t_rad(n_faces_, 1.0),
+          eval_t_tau(n_faces_, 1e-6),
+          eval_t_pad(n_faces_, 0.0),
+          face_mean_x(n_faces_, 0.0),
+          face_mean_y(n_faces_, 0.0),
+          face_mean_gx(n_faces_, 0.0),
+          face_mean_gy(n_faces_, 0.0),
           aabb_mark_2d(n_faces_, 0),
           f_xmin(n_faces_, 0.0),
           f_xmax(n_faces_, 0.0),
@@ -188,6 +216,16 @@ struct CoUnfoldContext {
                     unit_reg_y[start + i] = init_sign[f] * std::sin(ang);
                 }
             }
+
+            // Initialize target-scale geometry cache from reference area (fallback to ref_radius)
+            const double init_ta = (ref_abs_area[f] > 1e-12)
+                ? ref_abs_area[f]
+                : (kPi * rad * rad);
+            target_area[f] = init_ta;
+            const double init_tr = std::max(std::sqrt(init_ta / kPi), 1e-6 * s_ref);
+            target_radius[f] = init_tr;
+            face_tau_target[f] = std::max(0.01 * init_tr, 1e-9);
+            face_lse_pad_target[f] = face_tau_target[f] * std::log(static_cast<double>(k));
         }
 
         const std::size_t f2d = static_cast<std::size_t>(n_faces) * static_cast<std::size_t>(n_axes_2d);
@@ -219,8 +257,102 @@ struct CoUnfoldContext {
         tmp_gap_w.assign(max_dirs, 0.0);
     }
 
+    int update_rings(
+        const std::int32_t* new_face_nodes,
+        const double* face_target_area
+    ) {
+        // Validate all inputs before mutating state (atomic on error).
+        if (new_face_nodes) {
+            for (int i = 0; i < total_inc; ++i) {
+                if (new_face_nodes[i] < 0 || new_face_nodes[i] >= n_nodes) {
+                    return 1;
+                }
+            }
+        }
+        if (face_target_area) {
+            for (int f = 0; f < n_faces; ++f) {
+                const double ta = face_target_area[f];
+                if (!std::isfinite(ta) || ta < 0.0) {
+                    return 1;
+                }
+            }
+        }
+
+        // Invariant (i): overwrite cyclic face_nodes
+        if (new_face_nodes) {
+            for (int i = 0; i < total_inc; ++i) {
+                face_nodes[i] = new_face_nodes[i];
+            }
+        }
+
+        // Invariants (ii)-(v): synchronize init_sign (+1 CCW), unit_reg_y (+sin),
+        // ref_cx/ref_cy (so ARAP stays vertex-aligned when reg_blend < 1),
+        // target_area / target_radius / face_tau_target, and face_lse_pad_target.
+        for (int f = 0; f < n_faces; ++f) {
+            const int start = face_offsets[f];
+            const int k = face_offsets[f + 1] - start;
+            if (new_face_nodes && k >= 2) {
+                Vec2 mean{};
+                for (int i = 0; i < k; ++i) {
+                    mean += get_pt(ref_xy.data(), face_nodes[start + i]);
+                }
+                mean = mean * (1.0 / static_cast<double>(k));
+                double scale = 0.0;
+                for (int i = 0; i < k; ++i) {
+                    const Vec2 d = get_pt(ref_xy.data(), face_nodes[start + i]) - mean;
+                    ref_cx[start + i] = d.x;
+                    ref_cy[start + i] = d.y;
+                    scale += dot2(d, d);
+                }
+                ref_scale[f] = std::max(scale, 1e-12);
+                if (k >= 3) {
+                    init_sign[f] = 1.0;
+                    for (int i = 0; i < k; ++i) {
+                        const double ang = 2.0 * kPi * static_cast<double>(i) / static_cast<double>(k);
+                        unit_reg_x[start + i] = std::cos(ang);
+                        unit_reg_y[start + i] = std::sin(ang);
+                    }
+                }
+            }
+            if (face_target_area && face_target_area[f] > 0.0) {
+                target_area[f] = face_target_area[f];
+            }
+            if (k >= 2) {
+                const double ta = target_area[f];
+                const double tr = (ta > 0.0)
+                    ? std::max(std::sqrt(ta / kPi), 1e-6 * s_ref)
+                    : std::max(ref_radius[f], 1e-6 * s_ref);
+                target_radius[f] = tr;
+                face_tau_target[f] = std::max(0.01 * tr, 1e-9);
+                face_lse_pad_target[f] = face_tau_target[f] * std::log(static_cast<double>(k));
+            } else {
+                face_lse_pad_target[f] = 0.0;
+            }
+        }
+        return 0;
+    }
+
     int evaluate(
         const CoUnfoldEvalInput& in,
+        double* out_energy,
+        double* out_grad,
+        double* out_terms
+    ) {
+        return evaluate_core(in, nullptr, out_energy, out_grad, out_terms);
+    }
+
+    int evaluate_v2(
+        const CoUnfoldEvalInputV2& in_v2,
+        double* out_energy,
+        double* out_grad,
+        double* out_terms
+    ) {
+        return evaluate_core(in_v2.base, &in_v2, out_energy, out_grad, out_terms);
+    }
+
+    int evaluate_core(
+        const CoUnfoldEvalInput& in,
+        const CoUnfoldEvalInputV2* v2,
         double* out_energy,
         double* out_grad,
         double* out_terms
@@ -236,12 +368,78 @@ struct CoUnfoldContext {
             (!in.prox_a || !in.prox_b)) {
             return 1;
         }
+        if (v2) {
+            if (v2->goldi_pair_count < 0 || v2->wedge_count < 0 ||
+                v2->dih_count < 0 || v2->fan_count < 0 || v2->stag_count < 0) {
+                return 1;
+            }
+            if (v2->goldi_pair_count > 0 && v2->w_goldi > 0.0 &&
+                (!v2->goldi_u || !v2->goldi_v || !v2->goldi_dlo || !v2->goldi_dhi)) {
+                return 1;
+            }
+            if (v2->wedge_count > 0 && v2->w_wedge > 0.0 &&
+                (!v2->wedge_v || !v2->wedge_fa || !v2->wedge_fb || !v2->wedge_cos_thr)) {
+                return 1;
+            }
+            if (v2->dih_count > 0 && v2->w_dih > 0.0 &&
+                (!v2->dih_u || !v2->dih_w || !v2->dih_fa || !v2->dih_fb)) {
+                return 1;
+            }
+            if (v2->fan_count > 0 && v2->w_fan > 0.0 &&
+                (!v2->fan_f || !v2->fan_v || !v2->fan_ex || !v2->fan_ey)) {
+                return 1;
+            }
+            if (v2->stag_count > 0 && v2->w_stag > 0.0 &&
+                (!v2->stag_u || !v2->stag_v || !in.face_z)) {
+                return 1;
+            }
+        }
 
         if (out_grad) {
             std::fill(out_grad, out_grad + 2 * n_nodes, 0.0);
         }
-        std::array<double, 8> terms = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        std::array<double, 11> terms = {
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        };
         const double* xy = in.xy;
+        const bool need_grad = (out_grad != nullptr);
+
+        // Select scale-normalization tables (ABI v1 ref-scale vs ABI v2 target-scale).
+        const bool use_ts = (v2 != nullptr && v2->use_target_scale_norm != 0);
+        const double* rad_arr = ref_radius.data();
+        const double* tau_arr = face_tau.data();
+        const double* pad_arr = face_lse_pad.data();
+        const double* area_arr = ref_abs_area.data();
+        if (use_ts) {
+            if (in.face_target_area) {
+                for (int f = 0; f < n_faces; ++f) {
+                    const int k = face_offsets[f + 1] - face_offsets[f];
+                    const double ta = (in.face_target_area[f] > 0.0)
+                        ? in.face_target_area[f]
+                        : target_area[f];
+                    eval_t_area[f] = ta;
+                    const double tr = (ta > 0.0)
+                        ? std::max(std::sqrt(ta / kPi), 1e-6 * s_ref)
+                        : target_radius[f];
+                    eval_t_rad[f] = tr;
+                    const double tt = std::max(0.01 * tr, 1e-9);
+                    eval_t_tau[f] = tt;
+                    eval_t_pad[f] = (k >= 2) ? (tt * std::log(static_cast<double>(k))) : 0.0;
+                }
+                rad_arr = eval_t_rad.data();
+                tau_arr = eval_t_tau.data();
+                pad_arr = eval_t_pad.data();
+                area_arr = eval_t_area.data();
+            } else {
+                rad_arr = target_radius.data();
+                tau_arr = face_tau_target.data();
+                pad_arr = face_lse_pad_target.data();
+                area_arr = target_area.data();
+            }
+        }
+        const double r_base_eff = (use_ts && v2->r_base > 0.0) ? v2->r_base : s_ref;
+        const double inv_r_base = 1.0 / r_base_eff;
+        const double inv_r_base_sq = inv_r_base * inv_r_base;
 
         // ------------------------------------------------------------------
         // Term (1): Dynamic sparse active-pair 64-dir support separation
@@ -300,7 +498,7 @@ struct CoUnfoldContext {
                 const int b = in.pair_b[p];
                 if (!aabb_mark_2d[a] || !aabb_mark_2d[b]) continue;
                 const double margin = in.pair_margin ? in.pair_margin[p] : 0.0;
-                const double pad = margin + face_lse_pad[a] + face_lse_pad[b];
+                const double pad = margin + pad_arr[a] + pad_arr[b];
                 if (f_xmin[b] - f_xmax[a] >= pad || f_xmin[a] - f_xmax[b] >= pad) continue;
                 if (has_y_axis_2d && (f_ymin[b] - f_ymax[a] >= pad || f_ymin[a] - f_ymax[b] >= pad)) continue;
                 cand_pairs_2d.push_back(p);
@@ -317,11 +515,10 @@ struct CoUnfoldContext {
 
             const int K2 = n_axes_2d;
             const int n_dir_2d = 2 * K2;
-            const bool need_grad = (out_grad != nullptr);
             for (int f : active_faces_2d) {
                 const int start = face_offsets[f];
                 const int k = face_offsets[f + 1] - start;
-                const double tau = face_tau[f];
+                const double tau = tau_arr[f];
                 const double inv_tau = 1.0 / tau;
                 for (int i = 0; i < k; ++i) {
                     const int vid = face_nodes[start + i];
@@ -354,8 +551,8 @@ struct CoUnfoldContext {
                         for (int i = 0; i < k; ++i) {
                             const double dl = (pmin - tmp_proj[i]) * inv_tau;
                             const double dh = (tmp_proj[i] - pmax) * inv_tau;
-                            const double wl = (dl > -36.0) ? std::exp(dl) : 0.0;
-                            const double wh = (dh > -36.0) ? std::exp(dh) : 0.0;
+                            const double wl = (dl == 0.0) ? 1.0 : ((dl > -36.0) ? std::exp(dl) : 0.0);
+                            const double wh = (dh == 0.0) ? 1.0 : ((dh > -36.0) ? std::exp(dh) : 0.0);
                             lw[i] = wl;
                             hw[i] = wh;
                             sl += wl;
@@ -371,8 +568,10 @@ struct CoUnfoldContext {
                         for (int i = 0; i < k; ++i) {
                             const double dl = (pmin - tmp_proj[i]) * inv_tau;
                             const double dh = (tmp_proj[i] - pmax) * inv_tau;
-                            if (dl > -36.0) sl += std::exp(dl);
-                            if (dh > -36.0) sh += std::exp(dh);
+                            if (dl == 0.0) sl += 1.0;
+                            else if (dl > -36.0) sl += std::exp(dl);
+                            if (dh == 0.0) sh += 1.0;
+                            else if (dh > -36.0) sh += std::exp(dh);
                         }
                     }
                     low_2d[f_base + axis] = pmin - tau * std::log(sl);
@@ -401,14 +600,14 @@ struct CoUnfoldContext {
                 const double margin = in.pair_margin ? in.pair_margin[p] : 0.0;
                 if (best >= margin) continue;
 
-                const double ra = ref_radius[a], rb = ref_radius[b];
+                const double ra = rad_arr[a], rb = rad_arr[b];
                 const double denom = std::max(ra * ra + rb * rb, 1e-12);
                 const double tau_ax = std::max(0.01 * std::sqrt(denom), 1e-9);
                 const double inv_tau_ax = 1.0 / tau_ax;
                 double sum_w = 0.0;
                 for (int d = 0; d < n_dir_2d; ++d) {
                     const double diff = (tmp_gaps[d] - best) * inv_tau_ax;
-                    const double wd = (diff > -36.0) ? std::exp(diff) : 0.0;
+                    const double wd = (diff == 0.0) ? 1.0 : ((diff > -36.0) ? std::exp(diff) : 0.0);
                     tmp_gap_w[d] = wd;
                     sum_w += wd;
                 }
@@ -499,10 +698,17 @@ struct CoUnfoldContext {
                     if (use_tgt && in.has_target[f]) {
                         const double dx = mean.x - in.face_target_xy[2 * f];
                         const double dy = mean.y - in.face_target_xy[2 * f + 1];
-                        const double wt = w_f * in.w_tgt * inv_s_ref_sq;
-                        e_tgt += 0.5 * wt * (dx * dx + dy * dy);
-                        g_mean.x += wt * dx;
-                        g_mean.y += wt * dy;
+                        if (use_ts) {
+                            const double wt = w_f * in.w_tgt * inv_r_base;
+                            e_tgt += wt * (dx * dx + dy * dy);
+                            g_mean.x += 2.0 * wt * dx;
+                            g_mean.y += 2.0 * wt * dy;
+                        } else {
+                            const double wt = w_f * in.w_tgt * inv_s_ref_sq;
+                            e_tgt += 0.5 * wt * (dx * dx + dy * dy);
+                            g_mean.x += wt * dx;
+                            g_mean.y += wt * dy;
+                        }
                     }
 
                     if (use_grid) {
@@ -538,7 +744,7 @@ struct CoUnfoldContext {
                             + s * t * r11;
                         const double drho_dx = ((1.0 - t) * (r10 - r00) + t * (r11 - r01)) * du_dx;
                         const double drho_dy = ((1.0 - s) * (r01 - r00) + s * (r11 - r10)) * dv_dy;
-                        const double wg = w_f * in.w_grid;
+                        const double wg = use_ts ? (w_f * in.w_grid * inv_r_base) : (w_f * in.w_grid);
                         e_grid += wg * rho_val;
                         g_mean.x += wg * drho_dx;
                         g_mean.y += wg * drho_dy;
@@ -585,7 +791,6 @@ struct CoUnfoldContext {
             if (!active_faces_can.empty()) {
                 const int Kp = n_axes_proj;
                 const int n_dir_proj = 2 * Kp;
-                const bool need_grad = (out_grad != nullptr);
                 const double elev_deg = (in.elevation_deg > 0.0) ? in.elevation_deg : 35.0;
                 const double pitch = elev_deg * (kPi / 180.0);
                 const double sin_p = std::sin(pitch);
@@ -613,7 +818,7 @@ struct CoUnfoldContext {
                         const int start = face_offsets[f];
                         const int k = face_offsets[f + 1] - start;
                         const double zf = in.face_z[f];
-                        const double tau = face_tau[f];
+                        const double tau = tau_arr[f];
                         const double inv_tau = 1.0 / tau;
                         for (int i = 0; i < k; ++i) {
                             const int vid = face_nodes[start + i];
@@ -647,8 +852,8 @@ struct CoUnfoldContext {
                                 for (int i = 0; i < k; ++i) {
                                     const double dl = (pmin - tmp_proj[i]) * inv_tau;
                                     const double dh = (tmp_proj[i] - pmax) * inv_tau;
-                                    const double wl = (dl > -36.0) ? std::exp(dl) : 0.0;
-                                    const double wh = (dh > -36.0) ? std::exp(dh) : 0.0;
+                                    const double wl = (dl == 0.0) ? 1.0 : ((dl > -36.0) ? std::exp(dl) : 0.0);
+                                    const double wh = (dh == 0.0) ? 1.0 : ((dh > -36.0) ? std::exp(dh) : 0.0);
                                     lw[i] = wl;
                                     hw[i] = wh;
                                     sl += wl;
@@ -664,8 +869,10 @@ struct CoUnfoldContext {
                                 for (int i = 0; i < k; ++i) {
                                     const double dl = (pmin - tmp_proj[i]) * inv_tau;
                                     const double dh = (tmp_proj[i] - pmax) * inv_tau;
-                                    if (dl > -36.0) sl += std::exp(dl);
-                                    if (dh > -36.0) sh += std::exp(dh);
+                                    if (dl == 0.0) sl += 1.0;
+                                    else if (dl > -36.0) sl += std::exp(dl);
+                                    if (dh == 0.0) sh += 1.0;
+                                    else if (dh > -36.0) sh += std::exp(dh);
                                 }
                             }
                             low_proj[f_base + axis] = pmin - tau * std::log(sl);
@@ -694,14 +901,14 @@ struct CoUnfoldContext {
                         }
                         if (best >= 0.0) continue;
 
-                        const double ru = ref_radius[u], rv = ref_radius[v];
+                        const double ru = rad_arr[u], rv = rad_arr[v];
                         const double denom = std::max(ru * ru + rv * rv, 1e-12);
                         const double tau_ax = std::max(0.01 * std::sqrt(denom), 1e-9);
                         const double inv_tau_ax = 1.0 / tau_ax;
                         double sum_w = 0.0;
                         for (int d = 0; d < n_dir_proj; ++d) {
                             const double diff = (tmp_gaps[d] - best) * inv_tau_ax;
-                            const double wd = (diff > -36.0) ? std::exp(diff) : 0.0;
+                            const double wd = (diff == 0.0) ? 1.0 : ((diff > -36.0) ? std::exp(diff) : 0.0);
                             tmp_gap_w[d] = wd;
                             sum_w += wd;
                         }
@@ -815,11 +1022,13 @@ struct CoUnfoldContext {
 
                 const double reg_w = in.w_rigid * blend;
                 if (k >= 3 && reg_w > 0.0) {
-                    const double target_area = (in.face_target_area && in.face_target_area[f] > 0.0)
-                        ? in.face_target_area[f]
-                        : ref_abs_area[f];
-                    if (target_area > 1e-12 && reg_sin_factor[f] > 1e-12) {
-                        const double r_reg = std::sqrt(2.0 * target_area / reg_sin_factor[f]);
+                    const double target_area_f = use_ts
+                        ? area_arr[f]
+                        : ((in.face_target_area && in.face_target_area[f] > 0.0)
+                            ? in.face_target_area[f]
+                            : ref_abs_area[f]);
+                    if (target_area_f > 1e-12 && reg_sin_factor[f] > 1e-12) {
+                        const double r_reg = std::sqrt(2.0 * target_area_f / reg_sin_factor[f]);
                         const double s_reg = static_cast<double>(k) * r_reg * r_reg;
                         double a = 0.0, b = 0.0;
                         for (int i = 0; i < k; ++i) {
@@ -865,7 +1074,8 @@ struct CoUnfoldContext {
             for (int f = 0; f < n_faces; ++f) {
                 const int start = face_offsets[f];
                 const int k = face_offsets[f + 1] - start;
-                if (k < 3 || ref_abs_area[f] <= 1e-12) continue;
+                const double a_norm = area_arr[f];
+                if (k < 3 || a_norm <= 1e-12) continue;
 
                 double twice_area = 0.0;
                 for (int i = 0; i < k; ++i) {
@@ -875,28 +1085,29 @@ struct CoUnfoldContext {
                 }
                 const double s0 = init_sign[f];
                 const double a_ori = 0.5 * s0 * twice_area;
-                const double a_ref = ref_abs_area[f];
                 const double a_min = (in.face_area_min && in.face_area_min[f] > 0.0)
-                    ? in.face_area_min[f] : (0.55 * a_ref);
+                    ? in.face_area_min[f]
+                    : (use_ts ? (0.2025 * a_norm) : (0.55 * a_norm));
                 const double a_max = (in.face_area_max && in.face_area_max[f] > 0.0)
-                    ? in.face_area_max[f] : (1.55 * a_ref);
+                    ? in.face_area_max[f]
+                    : (use_ts ? (4.0 * a_norm) : (1.55 * a_norm));
 
                 double dE_dA = 0.0;
                 if (a_ori < a_min) {
-                    const double u = (a_min - a_ori) / a_ref;
+                    const double u = (a_min - a_ori) / a_norm;
                     e_guard += wg * u * u;
-                    dE_dA -= 2.0 * wg * u / a_ref;
+                    dE_dA -= 2.0 * wg * u / a_norm;
                 }
                 if (a_ori > a_max) {
-                    const double u = (a_ori - a_max) / a_ref;
+                    const double u = (a_ori - a_max) / a_norm;
                     e_guard += wg * u * u;
-                    dE_dA += 2.0 * wg * u / a_ref;
+                    dE_dA += 2.0 * wg * u / a_norm;
                 }
-                const double a_flip = 0.05 * a_ref;
+                const double a_flip = use_ts ? (0.05 * a_min) : (0.05 * a_norm);
                 if (flip_mult > 0.0 && a_ori < a_flip) {
-                    const double u = (a_flip - a_ori) / a_ref;
+                    const double u = (a_flip - a_ori) / a_norm;
                     e_guard += wg * flip_mult * u * u;
-                    dE_dA -= 2.0 * wg * flip_mult * u / a_ref;
+                    dE_dA -= 2.0 * wg * flip_mult * u / a_norm;
                 }
                 if (out_grad && dE_dA != 0.0) {
                     const double c_area = 0.5 * s0 * dE_dA;
@@ -956,11 +1167,11 @@ struct CoUnfoldContext {
         }
 
         // ------------------------------------------------------------------
-        // Term (5): Fixed canvas box barrier D_pad (normalized by S_ref^2)
+        // Term (5): Fixed canvas box barrier D_pad (normalized by S_ref^2 or r_base^2)
         // ------------------------------------------------------------------
         if (in.w_box > 0.0 && in.box_xmax >= in.box_xmin && in.box_ymax >= in.box_ymin) {
             double e_box = 0.0;
-            const double wb = in.w_box * inv_s_ref_sq;
+            const double wb = in.w_box * (use_ts ? inv_r_base_sq : inv_s_ref_sq);
             for (int v = 0; v < n_nodes; ++v) {
                 const double px = xy[2 * v];
                 const double py = xy[2 * v + 1];
@@ -987,11 +1198,11 @@ struct CoUnfoldContext {
         }
 
         // ------------------------------------------------------------------
-        // Term (6): Unfolding freedom anchor to ref_xy (normalized by S_ref^2)
+        // Term (6): Unfolding freedom anchor to ref_xy (normalized by S_ref^2 or r_base^2)
         // ------------------------------------------------------------------
         if (in.w_anc > 0.0) {
             double e_anc = 0.0;
-            const double wa = in.w_anc * inv_s_ref_sq;
+            const double wa = in.w_anc * (use_ts ? inv_r_base_sq : inv_s_ref_sq);
             for (int v = 0; v < n_nodes; ++v) {
                 const double dx = xy[2 * v] - ref_xy[2 * v];
                 const double dy = xy[2 * v + 1] - ref_xy[2 * v + 1];
@@ -1004,6 +1215,309 @@ struct CoUnfoldContext {
             terms[7] = e_anc;
         }
 
+        // ------------------------------------------------------------------
+        // ABI v2 Extended Terms (8, 9, 10)
+        // ------------------------------------------------------------------
+        if (v2) {
+            // Term (8): Goldilocks band-tolerance distance potential psi_GL
+            if (v2->w_goldi > 0.0 && v2->goldi_pair_count > 0) {
+                double e_goldi = 0.0;
+                const double wg = v2->w_goldi;
+                for (int p = 0; p < v2->goldi_pair_count; ++p) {
+                    const int u = v2->goldi_u[p];
+                    const int v = v2->goldi_v[p];
+                    if (u < 0 || u >= n_nodes || v < 0 || v >= n_nodes) return 1;
+                    if (u == v) continue;
+                    const double wp = v2->goldi_w ? v2->goldi_w[p] : 1.0;
+                    if (wp <= 0.0) continue;
+                    const double dlo = v2->goldi_dlo[p];
+                    const double dhi = v2->goldi_dhi[p];
+                    const double dx = xy[2 * u] - xy[2 * v];
+                    const double dy = xy[2 * u + 1] - xy[2 * v + 1];
+                    const double d = std::sqrt(dx * dx + dy * dy + kRegEpsSq);
+                    const double w_eff = wg * wp;
+                    if (dlo > 0.0 && d < dlo) {
+                        const double u_val = (dlo - d) / dlo;
+                        e_goldi += w_eff * u_val * u_val;
+                        if (need_grad) {
+                            const double coef = -2.0 * w_eff * u_val / (dlo * d);
+                            out_grad[2 * u] += coef * dx;
+                            out_grad[2 * u + 1] += coef * dy;
+                            out_grad[2 * v] -= coef * dx;
+                            out_grad[2 * v + 1] -= coef * dy;
+                        }
+                    }
+                    if (dhi > 0.0 && d > dhi) {
+                        const double u_val = (d - dhi) / dhi;
+                        e_goldi += w_eff * u_val * u_val;
+                        if (need_grad) {
+                            const double coef = 2.0 * w_eff * u_val / (dhi * d);
+                            out_grad[2 * u] += coef * dx;
+                            out_grad[2 * u + 1] += coef * dy;
+                            out_grad[2 * v] -= coef * dx;
+                            out_grad[2 * v + 1] -= coef * dy;
+                        }
+                    }
+                }
+                terms[8] = e_goldi;
+            }
+
+            // Precompute face arithmetic means once if needed by Term 9a, 9c, or 10.
+            const bool need_wedge = (v2->w_wedge > 0.0 && v2->wedge_count > 0);
+            const bool need_dih = (v2->w_dih > 0.0 && v2->dih_count > 0);
+            const bool need_fan = (v2->w_fan > 0.0 && v2->fan_count > 0);
+            const bool need_stag = (v2->w_stag > 0.0 && v2->stag_count > 0 && v2->stag_sigma > 0.0);
+            const bool need_means = (need_wedge || need_fan || need_stag);
+
+            if (need_means) {
+                for (int f = 0; f < n_faces; ++f) {
+                    const int start = face_offsets[f];
+                    const int k = face_offsets[f + 1] - start;
+                    if (k < 1) {
+                        face_mean_x[f] = 0.0;
+                        face_mean_y[f] = 0.0;
+                    } else {
+                        double mx = 0.0, my = 0.0;
+                        for (int i = 0; i < k; ++i) {
+                            const int vid = face_nodes[start + i];
+                            mx += xy[2 * vid];
+                            my += xy[2 * vid + 1];
+                        }
+                        const double inv_k = 1.0 / static_cast<double>(k);
+                        face_mean_x[f] = mx * inv_k;
+                        face_mean_y[f] = my * inv_k;
+                    }
+                }
+                if (need_grad) {
+                    std::fill(face_mean_gx.begin(), face_mean_gx.end(), 0.0);
+                    std::fill(face_mean_gy.begin(), face_mean_gy.end(), 0.0);
+                }
+            }
+
+            // Term (9): Shared-vertex wedge + dihedral edge flip + target fan
+            double e_hinge = 0.0;
+
+            // (9a) Shared-1-vertex angular wedge fan repulsion
+            if (need_wedge) {
+                for (int m = 0; m < v2->wedge_count; ++m) {
+                    const int v = v2->wedge_v[m];
+                    const int fa = v2->wedge_fa[m];
+                    const int fb = v2->wedge_fb[m];
+                    if (v < 0 || v >= n_nodes || fa < 0 || fa >= n_faces || fb < 0 || fb >= n_faces) {
+                        return 1;
+                    }
+                    const double wm = v2->wedge_w ? v2->wedge_w[m] : 1.0;
+                    if (wm <= 0.0) continue;
+                    const int ka = face_offsets[fa + 1] - face_offsets[fa];
+                    const int kb = face_offsets[fb + 1] - face_offsets[fb];
+                    if (ka < 1 || kb < 1) continue;
+
+                    const double vx = xy[2 * v];
+                    const double vy = xy[2 * v + 1];
+                    const double dax = face_mean_x[fa] - vx;
+                    const double day = face_mean_y[fa] - vy;
+                    const double dbx = face_mean_x[fb] - vx;
+                    const double dby = face_mean_y[fb] - vy;
+                    const double la = std::sqrt(dax * dax + day * day + kRegEpsSq);
+                    const double lb = std::sqrt(dbx * dbx + dby * dby + kRegEpsSq);
+                    const double bax = dax / la;
+                    const double bay = day / la;
+                    const double bbx = dbx / lb;
+                    const double bby = dby / lb;
+                    const double s = bax * bbx + bay * bby;
+                    const double u_val = s - v2->wedge_cos_thr[m];
+                    if (u_val > 0.0) {
+                        const double w_eff = v2->w_wedge * wm;
+                        e_hinge += w_eff * u_val * u_val;
+                        if (need_grad) {
+                            const double ca = (2.0 * w_eff * u_val) / la;
+                            const double cb = (2.0 * w_eff * u_val) / lb;
+                            const double gax = ca * (bbx - s * bax);
+                            const double gay = ca * (bby - s * bay);
+                            const double gbx = cb * (bax - s * bbx);
+                            const double gby = cb * (bay - s * bby);
+                            face_mean_gx[fa] += gax;
+                            face_mean_gy[fa] += gay;
+                            face_mean_gx[fb] += gbx;
+                            face_mean_gy[fb] += gby;
+                            out_grad[2 * v] -= (gax + gbx);
+                            out_grad[2 * v + 1] -= (gay + gby);
+                        }
+                    }
+                }
+            }
+
+            // (9b) Shared-edge dihedral reflection energy (full quotient-rule gradient)
+            if (need_dih) {
+                const double eps_h = v2->dih_eps_h;
+                const double wd = v2->w_dih;
+                for (int m = 0; m < v2->dih_count; ++m) {
+                    const int u = v2->dih_u[m];
+                    const int w = v2->dih_w[m];
+                    const int fa = v2->dih_fa[m];
+                    const int fb = v2->dih_fb[m];
+                    if (u < 0 || u >= n_nodes || w < 0 || w >= n_nodes ||
+                        fa < 0 || fa >= n_faces || fb < 0 || fb >= n_faces) {
+                        return 1;
+                    }
+                    if (u == w) continue;
+                    const double s_ab = v2->dih_sign ? v2->dih_sign[m] : 1.0;
+                    const double ux = xy[2 * u], uy = xy[2 * u + 1];
+                    const double ex = xy[2 * w] - ux;
+                    const double ey = xy[2 * w + 1] - uy;
+                    const double l2 = ex * ex + ey * ey + kRegEpsSq;
+                    const double inv_l2 = 1.0 / l2;
+
+                    const int pair_faces[2] = {fa, fb};
+                    const double pair_signs[2] = {-s_ab, +s_ab};
+                    for (int side = 0; side < 2; ++side) {
+                        const int f = pair_faces[side];
+                        const double sigma_q = pair_signs[side];
+                        const int start = face_offsets[f];
+                        const int stop = face_offsets[f + 1];
+                        for (int idx = start; idx < stop; ++idx) {
+                            const int q = face_nodes[idx];
+                            if (q == u || q == w) continue;
+                            const double rx = xy[2 * q] - ux;
+                            const double ry = xy[2 * q + 1] - uy;
+                            const double h = (ex * ry - ey * rx) * inv_l2;
+                            const double t = sigma_q * h + eps_h;
+                            if (t > 0.0) {
+                                e_hinge += wd * t * t;
+                                if (need_grad) {
+                                    const double cq_l2 = (2.0 * wd * t * sigma_q) * inv_l2;
+                                    const double gqx = cq_l2 * (-ey);
+                                    const double gqy = cq_l2 * (ex);
+                                    const double gwx = cq_l2 * (ry - 2.0 * h * ex);
+                                    const double gwy = cq_l2 * (-rx - 2.0 * h * ey);
+                                    out_grad[2 * q] += gqx;
+                                    out_grad[2 * q + 1] += gqy;
+                                    out_grad[2 * w] += gwx;
+                                    out_grad[2 * w + 1] += gwy;
+                                    out_grad[2 * u] -= (gqx + gwx);
+                                    out_grad[2 * u + 1] -= (gqy + gwy);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // (9c) Move H2-A target angular wedge guidance E_fan
+            if (need_fan) {
+                const double cos_tol = v2->fan_cos_tol;
+                const double wf = v2->w_fan;
+                for (int m = 0; m < v2->fan_count; ++m) {
+                    const int f = v2->fan_f[m];
+                    const int v = v2->fan_v[m];
+                    if (f < 0 || f >= n_faces || v < 0 || v >= n_nodes) return 1;
+                    const int kf = face_offsets[f + 1] - face_offsets[f];
+                    if (kf < 1) continue;
+                    const double dx = face_mean_x[f] - xy[2 * v];
+                    const double dy = face_mean_y[f] - xy[2 * v + 1];
+                    const double lf = std::sqrt(dx * dx + dy * dy + kRegEpsSq);
+                    const double bx = dx / lf;
+                    const double by = dy / lf;
+                    const double ex_t = v2->fan_ex[m];
+                    const double ey_t = v2->fan_ey[m];
+                    const double s = bx * ex_t + by * ey_t;
+                    const double u_val = cos_tol - s;
+                    if (u_val > 0.0) {
+                        e_hinge += wf * u_val * u_val;
+                        if (need_grad) {
+                            const double c = (-2.0 * wf * u_val) / lf;
+                            const double gx = c * (ex_t - s * bx);
+                            const double gy = c * (ey_t - s * by);
+                            face_mean_gx[f] += gx;
+                            face_mean_gy[f] += gy;
+                            out_grad[2 * v] -= gx;
+                            out_grad[2 * v + 1] -= gy;
+                        }
+                    }
+                }
+            }
+            terms[9] = e_hinge;
+
+            // Term (10): 4-azimuth oblique-projection centroid staggering (M_theta^T chain rule)
+            if (need_stag) {
+                double e_stag = 0.0;
+                const double elev_deg = (in.elevation_deg > 0.0) ? in.elevation_deg : 35.0;
+                const double pitch = elev_deg * (kPi / 180.0);
+                const double sin_p = std::sin(pitch);
+                const double z_scale = std::cos(pitch) * in.delta_vis * s_ref;
+                const double ws = v2->w_stag;
+                const double sigma = v2->stag_sigma;
+
+                double ma[4], mb[4], md[4], me[4];
+                for (int az = 0; az < 4; ++az) {
+                    const double yaw = kAzimuthsDeg[az] * (kPi / 180.0);
+                    ma[az] = -std::sin(yaw);
+                    mb[az] = std::cos(yaw);
+                    md[az] = -std::cos(yaw) * sin_p;
+                    me[az] = -std::sin(yaw) * sin_p;
+                }
+
+                for (int m = 0; m < v2->stag_count; ++m) {
+                    const int u = v2->stag_u[m];
+                    const int v = v2->stag_v[m];
+                    if (u < 0 || u >= n_faces || v < 0 || v >= n_faces) return 1;
+                    const int ku = face_offsets[u + 1] - face_offsets[u];
+                    const int kv = face_offsets[v + 1] - face_offsets[v];
+                    if (ku < 1 || kv < 1) continue;
+                    const double rmin = (v2->stag_rmin && v2->stag_rmin[m] > 0.0)
+                        ? v2->stag_rmin[m]
+                        : std::min(rad_arr[u], rad_arr[v]);
+                    const double r_stag = sigma * rmin;
+                    if (r_stag <= 1e-12) continue;
+                    const double inv_r_stag = 1.0 / r_stag;
+
+                    const double dx = face_mean_x[u] - face_mean_x[v];
+                    const double dy = face_mean_y[u] - face_mean_y[v];
+                    const double z_shift = z_scale * (in.face_z[u] - in.face_z[v]);
+
+                    for (int az = 0; az < 4; ++az) {
+                        const double qx = ma[az] * dx + mb[az] * dy;
+                        const double qy = md[az] * dx + me[az] * dy + z_shift;
+                        const double rho = std::sqrt(qx * qx + qy * qy + kRegEpsSq);
+                        const double t = 1.0 - rho * inv_r_stag;
+                        if (t > 0.0) {
+                            e_stag += 0.25 * ws * t * t;
+                            if (need_grad) {
+                                const double c = -0.5 * ws * t * inv_r_stag / rho;
+                                const double fx = c * (ma[az] * qx + md[az] * qy);
+                                const double fy = c * (mb[az] * qx + me[az] * qy);
+                                face_mean_gx[u] += fx;
+                                face_mean_gy[u] += fy;
+                                face_mean_gx[v] -= fx;
+                                face_mean_gy[v] -= fy;
+                            }
+                        }
+                    }
+                }
+                terms[10] = e_stag;
+            }
+
+            // Scatter accumulated face-centroid gradients to incident vertices (1 / k_f).
+            if (need_means && need_grad) {
+                for (int f = 0; f < n_faces; ++f) {
+                    const double gx = face_mean_gx[f];
+                    const double gy = face_mean_gy[f];
+                    if (gx == 0.0 && gy == 0.0) continue;
+                    const int start = face_offsets[f];
+                    const int k = face_offsets[f + 1] - start;
+                    if (k < 1) continue;
+                    const double inv_k = 1.0 / static_cast<double>(k);
+                    const double vx = gx * inv_k;
+                    const double vy = gy * inv_k;
+                    for (int i = 0; i < k; ++i) {
+                        const int vid = face_nodes[start + i];
+                        out_grad[2 * vid] += vx;
+                        out_grad[2 * vid + 1] += vy;
+                    }
+                }
+            }
+        }
+
         // Enforce strictly zero gradient on all frozen vertices.
         if (out_grad) {
             for (int v = 0; v < n_nodes; ++v) {
@@ -1014,8 +1528,9 @@ struct CoUnfoldContext {
             }
         }
 
+        const int n_terms_out = v2 ? 11 : 8;
         double total = 0.0;
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < n_terms_out; ++i) {
             total += terms[i];
             if (out_terms) out_terms[i] = terms[i];
         }
@@ -1029,7 +1544,7 @@ struct CoUnfoldContext {
 extern "C" {
 
 CO_UNFOLD_EXPORT int co_unfold_abi_version() noexcept {
-    return 1;
+    return 2;
 }
 
 CO_UNFOLD_EXPORT void* co_unfold_create(
@@ -1081,6 +1596,38 @@ CO_UNFOLD_EXPORT int co_unfold_evaluate(
     if (!handle || !input) return 1;
     try {
         return static_cast<CoUnfoldContext*>(handle)->evaluate(
+            *input, out_energy, out_grad, out_terms
+        );
+    } catch (...) {
+        return 2;
+    }
+}
+
+CO_UNFOLD_EXPORT int co_unfold_update_rings(
+    void* handle,
+    const std::int32_t* new_face_nodes,
+    const double* face_target_area
+) noexcept {
+    if (!handle) return 1;
+    try {
+        return static_cast<CoUnfoldContext*>(handle)->update_rings(
+            new_face_nodes, face_target_area
+        );
+    } catch (...) {
+        return 2;
+    }
+}
+
+CO_UNFOLD_EXPORT int co_unfold_evaluate_v2(
+    void* handle,
+    const CoUnfoldEvalInputV2* input,
+    double* out_energy,
+    double* out_grad,
+    double* out_terms
+) noexcept {
+    if (!handle || !input) return 1;
+    try {
+        return static_cast<CoUnfoldContext*>(handle)->evaluate_v2(
             *input, out_energy, out_grad, out_terms
         );
     } catch (...) {

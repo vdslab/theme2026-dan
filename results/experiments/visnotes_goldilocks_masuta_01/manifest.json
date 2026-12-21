@@ -1,0 +1,282 @@
+{
+  "experiment_id": "visnotes_goldilocks_masuta_01",
+  "started_utc": "2026-12-19T02:30:39.959596+00:00",
+  "git_branch": "feat/visnotes-layer-conditioned-goldilocks",
+  "git_commit": "13cb42cf135008d6ab1c59d5dafc82ef07e6067f",
+  "git_dirty": false,
+  "git_dirty_files": [],
+  "own_output_untracked_ignored": [],
+  "masuta_csv_sha256": "224b266a32463dbd5dec9f1d9c691df48b741d905822606ed75369a9d1b25379",
+  "original_json_sha256": "bc21935cccb75e36b17c92e7164032eed8f278606f5767a14efd9d212c82bd7b",
+  "cleaned_masuta_sha256": "619cb195bf7ca3ccc0d9065937975a742594ce0e4aa69d6072fb2a31c5284b89",
+  "compact_search_library": "native/build/compact_search.dll",
+  "compact_search_sha256": "7ec8c9fbd4f10cc1f5c8c38ad73f9183a442524fddfaec04f358c64ede5d513b",
+  "co_unfold_kernel_library": "native/build/co_unfold_kernel.dll",
+  "co_unfold_kernel_sha256": "91f7222ee6583cdb905515ebbf0a16a19c52543179ec1d913d46a5e5505fbfb4",
+  "environment": {
+    "python": "3.11.5",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "shapely": "2.1.2",
+    "geos": "3.13.1",
+    "thread_limits": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "BLIS_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1"
+    }
+  },
+  "command": [
+    "experiments/visnotes_goldilocks_masuta_01/run_experiment.py",
+    "--resume"
+  ],
+  "parameters": {
+    "datasets": [
+      "masuta_cleaned",
+      "masuta_raw_full"
+    ],
+    "methods": [
+      "greedy_firstfit",
+      "legacy_4dir",
+      "proposed_fixedxy",
+      "qu2022_style_reg",
+      "blind_goldilocks_2d",
+      "proposed_anchored_025",
+      "proposed_free"
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "z_budget_final": 8000,
+    "t_outer": 3,
+    "qu2022_timeout_sec": 600.0,
+    "qu2022_xy_cache_enabled": true
+  },
+  "estimated_timing": {
+    "total_runs": 38,
+    "per_ds_1seed_sec": {
+      "masuta_cleaned": 381.1,
+      "masuta_raw_full": 516.8
+    },
+    "per_ds_nseed_cached_sec": {
+      "masuta_cleaned": 952.1,
+      "masuta_raw_full": 1268.8
+    },
+    "per_ds_nseed_uncached_sec": {
+      "masuta_cleaned": 1142.1,
+      "masuta_raw_full": 1548.8
+    },
+    "total_1seed_sec": 897.9,
+    "total_nseed_cached_sec": 2220.9,
+    "total_nseed_uncached_sec": 2690.8999999999996
+  },
+  "datasets": {
+    "masuta_cleaned": {
+      "display_name": "Masuta Pathology (Cleaned Biomarkers)",
+      "path": "experiments/visnotes_revision_01/data/cleaned_masuta_separated.json",
+      "input_sha256": "619cb195bf7ca3ccc0d9065937975a742594ce0e4aa69d6072fb2a31c5284b89",
+      "build_info": {
+        "source_csv": "masuta.csv",
+        "source_csv_sha256": "224b266a32463dbd5dec9f1d9c691df48b741d905822606ed75369a9d1b25379",
+        "cleaned_json": "experiments/visnotes_revision_01/data/cleaned_masuta_separated.json",
+        "cleaned_json_sha256": "619cb195bf7ca3ccc0d9065937975a742594ce0e4aa69d6072fb2a31c5284b89"
+      },
+      "vertex_count": 454,
+      "hyperedge_count": 375,
+      "face_count": 159,
+      "arity_min": 1,
+      "arity_median": 2,
+      "arity_max": 75,
+      "arity_ge50_count": 8,
+      "duplicate_coord_count": 0,
+      "overlap_count": 4318,
+      "nonsharing_overlap_count": 2382,
+      "init_omega": 39,
+      "k_ref": 40,
+      "delta_vis": 0.019230769230769232,
+      "triple_bounds_init": {
+        "n_faces": 159,
+        "k_ang": 7,
+        "k_ang_regular": 10,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 90,
+        "max_face_degree": 24,
+        "top_angular_hubs": [
+          {
+            "node_id": 90,
+            "face_degree": 24,
+            "k_ang": 7,
+            "k_ang_regular": 10,
+            "angle_sum_rad": 43.35883137696846,
+            "angle_sum_regular_rad": 61.94118768138352
+          },
+          {
+            "node_id": 181,
+            "face_degree": 22,
+            "k_ang": 7,
+            "k_ang_regular": 10,
+            "angle_sum_rad": 41.77462237659921,
+            "angle_sum_regular_rad": 59.67803196657031
+          },
+          {
+            "node_id": 190,
+            "face_degree": 18,
+            "k_ang": 6,
+            "k_ang_regular": 9,
+            "angle_sum_rad": 36.19213744889535,
+            "angle_sum_regular_rad": 51.70305349842193
+          },
+          {
+            "node_id": 182,
+            "face_degree": 16,
+            "k_ang": 5,
+            "k_ang_regular": 8,
+            "angle_sum_rad": 31.358708955757894,
+            "angle_sum_regular_rad": 44.79815565108271
+          },
+          {
+            "node_id": 2,
+            "face_degree": 15,
+            "k_ang": 5,
+            "k_ang_regular": 7,
+            "angle_sum_rad": 29.15280088070174,
+            "angle_sum_regular_rad": 41.64685840100249
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 1,
+        "total_current_area": 0.8265188754707121,
+        "total_target_area": 0.7893820120471883,
+        "omega_sh_conv": 10,
+        "omega_sh_pair_count": 755,
+        "omega_sh_is_exact": true,
+        "omega_sh_witness": [
+          17,
+          28,
+          30,
+          33,
+          37,
+          42,
+          48,
+          49,
+          51,
+          74
+        ],
+        "omega_0": 39,
+        "simple_lower_bound": 7,
+        "convex_lower_bound": 10,
+        "regime": "Regime II"
+      }
+    },
+    "masuta_raw_full": {
+      "display_name": "Masuta Pathology (Raw CSV Full 381 Rows)",
+      "path": "results/experiments/visnotes_goldilocks_masuta_01/data/masuta_input.json",
+      "input_sha256": "dc9e2a2055e18391327b85fd3da0d80513830fdf7ecde18b8dc3ab70f3f0c39b",
+      "build_info": {
+        "source_csv": "masuta.csv",
+        "source_csv_sha256": "224b266a32463dbd5dec9f1d9c691df48b741d905822606ed75369a9d1b25379",
+        "anchor_json": "original.json",
+        "anchor_json_sha256": "bc21935cccb75e36b17c92e7164032eed8f278606f5767a14efd9d212c82bd7b",
+        "anchored_vertex_count": 551,
+        "deterministically_placed_vertex_count": 58,
+        "duplicate_coords_separated": 2,
+        "zero_member_rows_omitted": [
+          "RCC・・Acquired cystic disease-associated renal cell carcinoma"
+        ],
+        "in_row_dedup_count": 0
+      },
+      "vertex_count": 609,
+      "hyperedge_count": 381,
+      "face_count": 162,
+      "arity_min": 1,
+      "arity_median": 2,
+      "arity_max": 156,
+      "arity_ge50_count": 9,
+      "duplicate_coord_count": 0,
+      "overlap_count": 4394,
+      "nonsharing_overlap_count": 2447,
+      "init_omega": 40,
+      "k_ref": 41,
+      "delta_vis": 0.01875,
+      "triple_bounds_init": {
+        "n_faces": 162,
+        "k_ang": 7,
+        "k_ang_regular": 10,
+        "rho_theta": 0.7,
+        "bottleneck_vertex_id": 277,
+        "max_face_degree": 22,
+        "top_angular_hubs": [
+          {
+            "node_id": 277,
+            "face_degree": 22,
+            "k_ang": 7,
+            "k_ang_regular": 10,
+            "angle_sum_rad": 41.79569555462163,
+            "angle_sum_regular_rad": 59.70813650660233
+          },
+          {
+            "node_id": 108,
+            "face_degree": 21,
+            "k_ang": 6,
+            "k_ang_regular": 9,
+            "angle_sum_rad": 37.029858553477084,
+            "angle_sum_regular_rad": 52.89979793353869
+          },
+          {
+            "node_id": 58,
+            "face_degree": 18,
+            "k_ang": 6,
+            "k_ang_regular": 9,
+            "angle_sum_rad": 36.24738449988924,
+            "angle_sum_regular_rad": 51.78197785698463
+          },
+          {
+            "node_id": 275,
+            "face_degree": 17,
+            "k_ang": 6,
+            "k_ang_regular": 8,
+            "angle_sum_rad": 33.55070321106865,
+            "angle_sum_regular_rad": 47.92957601581236
+          },
+          {
+            "node_id": 543,
+            "face_degree": 15,
+            "k_ang": 5,
+            "k_ang_regular": 7,
+            "angle_sum_rad": 30.50044351287318,
+            "angle_sum_regular_rad": 43.5720621612474
+          }
+        ],
+        "k_pack": 1,
+        "k_pack_min": 1,
+        "k_pack_target": 1,
+        "total_current_area": 0.8552147925342525,
+        "total_target_area": 0.780959601380694,
+        "omega_sh_conv": 10,
+        "omega_sh_pair_count": 763,
+        "omega_sh_is_exact": true,
+        "omega_sh_witness": [
+          17,
+          29,
+          31,
+          34,
+          38,
+          43,
+          49,
+          50,
+          52,
+          75
+        ],
+        "omega_0": 40,
+        "simple_lower_bound": 7,
+        "convex_lower_bound": 10,
+        "regime": "Regime II"
+      }
+    }
+  }
+}

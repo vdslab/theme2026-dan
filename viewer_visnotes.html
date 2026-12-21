@@ -431,11 +431,13 @@
                 <div class="field">
                     <span id="label-color-mode" class="sub-label">ポリゴン色</span>
                     <div id="color-mode" class="mode-group" role="group" aria-label="ポリゴン配色モード">
-                        <button type="button" class="mode-btn" data-color="mono_blue" aria-pressed="true">単色ブルー</button>
-                        <button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="false">層別ソフト多色</button>
+                        <button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="true">層別ソフト多色</button>
+                        <button type="button" class="mode-btn" data-color="mono_blue" aria-pressed="false">単色ブルー</button>
                     </div>
                 </div>
                 <div class="chip-grid">
+                    <label class="toggle-chip" id="chip-pillars" title="2 層以上に跨る共有頂点を奥行きソート細線スレート柱で常時接続表示"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">共有柱</span></label>
+                    <label class="toggle-chip" id="chip-fillet" title="ポリゴン角を凸安全フィレット（最大 14%）で滑らかに丸め、元頂点にマーカーを表示"><input id="fillet-toggle" type="checkbox" checked><span id="label-fillet">角丸輪郭</span></label>
                     <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox" checked><span id="label-pierce">貫通リング</span></label>
                     <label class="toggle-chip" id="chip-zghost" title="Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z 帯ゴースト</span></label>
                     <label class="toggle-chip" id="chip-dispghost" title="有界 XY 緩和による初期位置から緩和後位置への変位ベクトルを底面 z=0 に表示"><input id="dispghost-toggle" type="checkbox" disabled><span id="label-dispghost">XY 変位線</span></label>
@@ -500,9 +502,9 @@
                 <div class="pane-foot">
                     <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 A の XY マップ"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">ポリゴン面（統一青）</h3><span class="gradient"></span><span class="muted legend-degree-scale">青色一色・濃青輪郭</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">ティール → 青 → 藍 → アンバー</span></div>
                         <div class="swatch-row">
-                            <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（統一青・濃青輪郭）</span></span>
+                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡青）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
@@ -522,9 +524,9 @@
                 <div class="pane-foot">
                     <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 B の XY マップ"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">ポリゴン面（統一青）</h3><span class="gradient"></span><span class="muted legend-degree-scale">青色一色・濃青輪郭</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">ティール → 青 → 藍 → アンバー</span></div>
                         <div class="swatch-row">
-                            <span class="swatch"><span class="swatch-line"></span><span class="legend-focus">Focus 辺（統一青・濃青輪郭）</span></span>
+                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡青）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
