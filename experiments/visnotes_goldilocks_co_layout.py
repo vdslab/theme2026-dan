@@ -30,14 +30,16 @@ Z-layer conditioning (cross-layer masking), Hinge Unfolder, Z-fixed polish,
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 import json
 import math
 import os
 from pathlib import Path
 import sys
+import threading
 import time
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 # Guard against OpenBLAS/OMP thread oversubscription during standalone CLI runs
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -174,6 +176,7 @@ class GoldilocksCoLayoutConfig:
     use_native_z: bool = True
     library_path: str | None = None
     verbose: bool = False
+    skip_final_eval: bool = False
 
     def validate(self) -> None:
         if self.mode not in ("free", "anchored", "fixed"):
@@ -3012,6 +3015,26 @@ def _make_hinge_scales(target_scales: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_CROSSING_TABLE_PATCH_LOCK = threading.Lock()
+
+
+@contextmanager
+def _use_crossing_table_fn(crossing_table_fn: Callable[..., dict[str, Any]] | None):
+    """Opt-in hook to inject a fast window crossing table builder without changing defaults."""
+    if crossing_table_fn is None:
+        yield
+        return
+    import experiments.visnotes_readability_metrics as _rm
+
+    with _CROSSING_TABLE_PATCH_LOCK:
+        orig_fn = _rm.compute_window_crossing_table
+        _rm.compute_window_crossing_table = crossing_table_fn
+        try:
+            yield
+        finally:
+            _rm.compute_window_crossing_table = orig_fn
+
+
 def _solve_z_layers(
     data: dict[str, Any],
     *,
@@ -3028,25 +3051,27 @@ def _solve_z_layers(
     use_ccs: bool = True,
     layer_cap: int | None = None,
     initial_layers: Sequence[int] | np.ndarray | None = None,
+    crossing_table_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], np.ndarray, dict[str, Any]]:
     az_kwargs = {"w_xing": float(adaptive_w_xing)} if adaptive_z else None
-    out, rep = solve_z_with_canopy_and_crossings(
-        data,
-        delta_vis=delta_vis,
-        budget=int(budget),
-        lambda_canopy=float(lambda_canopy),
-        lambda_xing=float(lambda_xing),
-        w_vis=int(w_vis),
-        seed=int(seed),
-        backend="auto" if use_native else "python",
-        adaptive_z=adaptive_z,
-        adaptive_z_kwargs=az_kwargs,
-        k_ref=k_ref,
-        normalize_canvas="never",
-        use_ccs=use_ccs,
-        layer_cap=layer_cap,
-        initial_layers=initial_layers,
-    )
+    with _use_crossing_table_fn(crossing_table_fn):
+        out, rep = solve_z_with_canopy_and_crossings(
+            data,
+            delta_vis=delta_vis,
+            budget=int(budget),
+            lambda_canopy=float(lambda_canopy),
+            lambda_xing=float(lambda_xing),
+            w_vis=int(w_vis),
+            seed=int(seed),
+            backend="auto" if use_native else "python",
+            adaptive_z=adaptive_z,
+            adaptive_z_kwargs=az_kwargs,
+            k_ref=k_ref,
+            normalize_canvas="never",
+            use_ccs=use_ccs,
+            layer_cap=layer_cap,
+            initial_layers=initial_layers,
+        )
     layers = compact(np.asarray(rep["layers"], dtype=np.int64))
     return out, layers, rep
 
@@ -3062,11 +3087,14 @@ def solve_goldilocks_co_layout(
     *,
     k_ref: int | None = None,
     delta_vis: float | None = None,
+    skip_final_eval: bool | None = None,
+    crossing_table_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the full 4-phase Layer-Conditioned Goldilocks 2.5D Co-Layout pipeline."""
     t_start = time.perf_counter()
     cfg = cfg if cfg is not None else GoldilocksCoLayoutConfig()
     cfg.validate()
+    do_skip_final_eval = cfg.skip_final_eval if skip_final_eval is None else bool(skip_final_eval)
 
     ref_clean, ref_xy, ref_rings = _clean_unit_hypergraph(input_data)
     n_nodes = len(ref_clean["nodes"])
@@ -3095,6 +3123,7 @@ def solve_goldilocks_co_layout(
             k_ref=k_ref_val,
             use_native=cfg.use_native_z,
             adaptive_w_xing=adap_w_xing,
+            crossing_table_fn=crossing_table_fn,
         )
         overlaps = extract_overlaps_independent(ref_clean)
         _vlog(cfg, t_start, "Fixed_Z", t_step=t_fz, layers=fixed_layers, overlaps_cnt=len(overlaps))
@@ -3110,21 +3139,26 @@ def solve_goldilocks_co_layout(
         else:
             final_layout["layer_heights"] = [float(i) for i in range(int(fixed_layers.max()) + 1 if len(fixed_layers) else 0)]
         t_fev = time.perf_counter()
-        ref_read = evaluate_readability_metrics(
-            ref_clean, fixed_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
-        )
-        final_eval = evaluate_candidate_full(
-            ref_clean, final_layout, fixed_layers,
-            delta_vis=dv, k_ref=k_ref_val, mode="fixed", tau=0.0,
-            ref_x25d_w5=float(ref_read["contour_crossings_25d_window"]),
-            layer_heights=final_layout.get("layer_heights"),
-            w_vis=cfg.w_vis,
-        )
-        _vlog(
-            cfg, t_start, "Fixed_eval", t_step=t_fev, layers=fixed_layers, overlaps_cnt=len(overlaps),
-            extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
-        )
-        bounds_info = compute_triple_geometric_bounds(final_layout)
+        if do_skip_final_eval:
+            final_eval: dict[str, Any] = {"skipped": True, "skip_final_eval": True}
+            bounds_info: dict[str, Any] = {"skipped": True}
+            _vlog(cfg, t_start, "Fixed_eval", t_step=t_fev, layers=fixed_layers, overlaps_cnt=len(overlaps), extra="skipped=True")
+        else:
+            ref_read = evaluate_readability_metrics(
+                ref_clean, fixed_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
+            )
+            final_eval = evaluate_candidate_full(
+                ref_clean, final_layout, fixed_layers,
+                delta_vis=dv, k_ref=k_ref_val, mode="fixed", tau=0.0,
+                ref_x25d_w5=float(ref_read["contour_crossings_25d_window"]),
+                layer_heights=final_layout.get("layer_heights"),
+                w_vis=cfg.w_vis,
+            )
+            _vlog(
+                cfg, t_start, "Fixed_eval", t_step=t_fev, layers=fixed_layers, overlaps_cnt=len(overlaps),
+                extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
+            )
+            bounds_info = compute_triple_geometric_bounds(final_layout)
         return final_layout, {
             "solver": "goldilocks_co_layout",
             "mode": "fixed",
@@ -3779,6 +3813,7 @@ def solve_goldilocks_co_layout(
             use_ccs=False,
             layer_cap=k_best_cap,
             initial_layers=best_layers,
+            crossing_table_fn=crossing_table_fn,
         )
         # Phase 4A evaluation: on large graphs (n_faces >= 600), compare same-XY uniform visibility
         # (~3s) and defer full evaluate_candidate_full() to the single final audit at the end (-100s!).
@@ -3996,14 +4031,15 @@ def solve_goldilocks_co_layout(
             spacing_res = cached_spacing
             reused_spacing = True
         else:
-            spacing_res = solve_adaptive_z_spacing_with_crossings(
-                final_layout,
-                best_layers,
-                delta_vis=dv,
-                w_vis=cfg.w_vis,
-                w_xing=adap_w_xing,
-                normalize_canvas="never",
-            )
+            with _use_crossing_table_fn(crossing_table_fn):
+                spacing_res = solve_adaptive_z_spacing_with_crossings(
+                    final_layout,
+                    best_layers,
+                    delta_vis=dv,
+                    w_vis=cfg.w_vis,
+                    w_xing=adap_w_xing,
+                    normalize_canvas="never",
+                )
         final_layout = attach_z_spacing_to_layout(
             final_layout,
             spacing_res,
@@ -4022,18 +4058,23 @@ def solve_goldilocks_co_layout(
     )
 
     t_fev = time.perf_counter()
-    final_eval = evaluate_candidate_full(
-        ref_clean, final_layout, best_layers,
-        delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-        ref_x25d_w5=ref_x25d_w5,
-        layer_heights=final_layout.get("layer_heights"),
-        w_vis=cfg.w_vis,
-    )
-    _vlog(
-        cfg, t_start, "Final_eval", t_step=t_fev, layers=best_layers, overlaps_cnt=len(final_overlaps),
-        extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
-    )
-    bounds_info = compute_triple_geometric_bounds(final_layout)
+    if do_skip_final_eval:
+        final_eval = {"skipped": True, "skip_final_eval": True}
+        bounds_info = {"skipped": True}
+        _vlog(cfg, t_start, "Final_eval", t_step=t_fev, layers=best_layers, overlaps_cnt=len(final_overlaps), extra="skipped=True")
+    else:
+        final_eval = evaluate_candidate_full(
+            ref_clean, final_layout, best_layers,
+            delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
+            ref_x25d_w5=ref_x25d_w5,
+            layer_heights=final_layout.get("layer_heights"),
+            w_vis=cfg.w_vis,
+        )
+        _vlog(
+            cfg, t_start, "Final_eval", t_step=t_fev, layers=best_layers, overlaps_cnt=len(final_overlaps),
+            extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
+        )
+        bounds_info = compute_triple_geometric_bounds(final_layout)
     disp = np.linalg.norm(best_xy - ref_xy, axis=1) if len(best_xy) else np.zeros(0)
 
     report = {
@@ -4088,6 +4129,8 @@ def solve_blind_goldilocks_2d(
     *,
     k_ref: int | None = None,
     delta_vis: float | None = None,
+    skip_final_eval: bool | None = None,
+    crossing_table_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Strongest non-strawman 2D-first control (Blind-Goldilocks-2D).
 
@@ -4105,6 +4148,7 @@ def solve_blind_goldilocks_2d(
     t_start = time.perf_counter()
     cfg = cfg if cfg is not None else GoldilocksCoLayoutConfig()
     cfg.validate()
+    do_skip_final_eval = cfg.skip_final_eval if skip_final_eval is None else bool(skip_final_eval)
 
     ref_clean, ref_xy, ref_rings = _clean_unit_hypergraph(input_data)
     n_nodes = len(ref_clean["nodes"])
@@ -4305,6 +4349,7 @@ def solve_blind_goldilocks_2d(
         k_ref=k_ref_val,
         use_native=cfg.use_native_z,
         adaptive_w_xing=0.0,
+        crossing_table_fn=crossing_table_fn,
     )
     z_layers_pre_rep = z_layers.copy()
     _vlog(cfg, t_start, "Blind_solve_z", t_step=t_bz, layers=z_layers)
@@ -4350,14 +4395,15 @@ def solve_blind_goldilocks_2d(
             spacing_res = z_rep["spacing"]
             reused_blind_sp = True
         else:
-            spacing_res = solve_adaptive_z_spacing_with_crossings(
-                final_layout,
-                z_layers,
-                delta_vis=dv,
-                w_vis=cfg.w_vis,
-                w_xing=0.0,  # Blind-2D control: no crossing density in adaptive Z
-                normalize_canvas="never",
-            )
+            with _use_crossing_table_fn(crossing_table_fn):
+                spacing_res = solve_adaptive_z_spacing_with_crossings(
+                    final_layout,
+                    z_layers,
+                    delta_vis=dv,
+                    w_vis=cfg.w_vis,
+                    w_xing=0.0,  # Blind-2D control: no crossing density in adaptive Z
+                    normalize_canvas="never",
+                )
         final_layout = attach_z_spacing_to_layout(
             final_layout,
             spacing_res,
@@ -4377,23 +4423,28 @@ def solve_blind_goldilocks_2d(
 
     # Reference X_{2.5D,w=5} on input for consistent Q_read (lightweight single-function call)
     t_bfev = time.perf_counter()
-    ref_x25d_blind = float(
-        count_25d_contour_crossings(
-            ref_clean, z_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
-        )["contour_crossings_25d_window"]
-    )
-    final_eval = evaluate_candidate_full(
-        ref_clean, final_layout, z_layers,
-        delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
-        ref_x25d_w5=ref_x25d_blind,
-        layer_heights=final_layout.get("layer_heights"),
-        w_vis=cfg.w_vis,
-    )
-    _vlog(
-        cfg, t_start, "Blind_final_eval", t_step=t_bfev, layers=z_layers, overlaps_cnt=len(final_overlaps),
-        extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
-    )
-    bounds_info = compute_triple_geometric_bounds(final_layout)
+    if do_skip_final_eval:
+        final_eval = {"skipped": True, "skip_final_eval": True}
+        bounds_info = {"skipped": True}
+        _vlog(cfg, t_start, "Blind_final_eval", t_step=t_bfev, layers=z_layers, overlaps_cnt=len(final_overlaps), extra="skipped=True")
+    else:
+        ref_x25d_blind = float(
+            count_25d_contour_crossings(
+                ref_clean, z_layers, None, delta_vis=dv, w_vis=cfg.w_vis, normalize_canvas="never",
+            )["contour_crossings_25d_window"]
+        )
+        final_eval = evaluate_candidate_full(
+            ref_clean, final_layout, z_layers,
+            delta_vis=dv, k_ref=k_ref_val, mode=cfg.mode, tau=cfg.tau,
+            ref_x25d_w5=ref_x25d_blind,
+            layer_heights=final_layout.get("layer_heights"),
+            w_vis=cfg.w_vis,
+        )
+        _vlog(
+            cfg, t_start, "Blind_final_eval", t_step=t_bfev, layers=z_layers, overlaps_cnt=len(final_overlaps),
+            extra=f"fair={final_eval['fairness']['passed']} viol={final_eval['overlap_violation_count']} SI={final_eval['self_intersection_count']}",
+        )
+        bounds_info = compute_triple_geometric_bounds(final_layout)
     disp = np.linalg.norm(cur_xy - ref_xy, axis=1) if len(cur_xy) else np.zeros(0)
 
     report = {

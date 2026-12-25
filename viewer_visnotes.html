@@ -244,7 +244,6 @@
         .row { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
         .selected { color: var(--accent); overflow-wrap: anywhere; margin-bottom: .18rem; }
         .detail-summary { font-size: .72rem; line-height: 1.42; color: var(--muted); margin: .08rem 0; }
-        .detail-oblique { font-size: .69rem; line-height: 1.38; color: var(--muted); margin: 0 0 .14rem .22rem; font-variant-numeric: tabular-nums; }
         .memberships {
             margin: .16rem 0 .2rem;
             padding-left: 1.1rem;
@@ -386,14 +385,6 @@
             display: inline-block;
             background: #64748b;
         }
-        .swatch-pillar-obq {
-            width: .82rem;
-            height: .22rem;
-            border-radius: .12rem;
-            display: inline-block;
-            background: #1d4ed8;
-            box-shadow: 0 0 0 1.5px #ffffff, 0 0 0 2px #cbd5e1;
-        }
         .swatch-disp {
             width: .82rem;
             height: .16rem;
@@ -479,7 +470,7 @@
                     </div>
                 </div>
                 <div class="chip-grid">
-                    <label class="toggle-chip" id="chip-pillars" title="2 層以上に跨る共有頂点を陰影付き円柱 InstancedMesh（垂直スレート #64748b／斜め予約青 #1d4ed8＋白ハロ）で接続表示"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">共有柱</span></label>
+                    <label class="toggle-chip" id="chip-pillars" title="2 層以上に跨る共有頂点を陰影付き円柱 InstancedMesh（垂直スレート #64748b）で接続表示"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">共有柱</span></label>
                     <label class="toggle-chip" id="chip-hubpillars" title="全範囲表示で上位ハブ頂点 8 本の共有柱を強調表示（共有柱トグルから独立動作）"><input id="hubpillars-toggle" type="checkbox"><span id="label-hubpillars">上位ハブ柱</span></label>
                     <label class="toggle-chip" id="chip-cues" title="層平面スラブ・基準枠・Z 軸目盛り・床投影ガイドを表示"><input id="cues-toggle" type="checkbox" checked><span id="label-cues">基準スラブ・枠</span></label>
                     <label class="toggle-chip" id="chip-fillet" title="ポリゴン角を凸安全フィレット（最大 7%）で丸め、元頂点に円形マーカーを表示"><input id="fillet-toggle" type="checkbox" checked><span id="label-fillet">角丸輪郭</span></label>
@@ -552,7 +543,6 @@
                             <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡スレート）</span></span>
                             <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">垂直共有柱（スレート）</span></span>
-                            <span class="swatch"><span class="swatch-pillar-obq"></span><span class="legend-pillar-obq">斜め柱（淡青／強調束は予約青＋白ハロ）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                             <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>
@@ -576,7 +566,6 @@
                             <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
                             <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡スレート）</span></span>
                             <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">垂直共有柱（スレート）</span></span>
-                            <span class="swatch"><span class="swatch-pillar-obq"></span><span class="legend-pillar-obq">斜め柱（淡青／強調束は予約青＋白ハロ）</span></span>
                             <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
                             <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
                             <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>

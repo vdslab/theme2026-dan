@@ -69,7 +69,7 @@ const I18N = {
         fillet: "角丸輪郭",
         filletTitle: "ポリゴン角を凸安全フィレット（最大 7%）で丸め、元頂点に円形マーカーを表示",
         pillars: "共有柱",
-        pillarsTitle: "2 層以上に跨る共有頂点を陰影付き円柱 InstancedMesh（垂直スレート #64748b／斜め予約青 #1d4ed8＋白ハロ）で接続表示",
+        pillarsTitle: "2 層以上に跨る共有頂点を陰影付き円柱 InstancedMesh（垂直スレート #64748b）で接続表示",
         hubPillars: "上位ハブ柱",
         hubPillarsTitle: "全範囲表示で上位ハブ頂点 8 本の共有柱を強調表示（共有柱トグルから独立動作）",
         cues: "基準スラブ・枠",
@@ -121,14 +121,12 @@ const I18N = {
         legendFocusLayerMulti: "Focus 辺（層別ソフト多色・濃色輪郭）",
         legendCtx: "Context 辺（淡スレート）",
         legendPillarVert: "垂直共有柱（スレート）",
-        legendPillarObq: "斜め柱（淡青／強調束は予約青＋白ハロ）",
         legendSocket: "接地ソケット",
         legendPierce: "貫通警告リング",
         legendDisp: "XY 変位線",
-        tooltipVertex: (label, id, deg, layers, maxTilt, obqCount, segCount) =>
+        tooltipVertex: (label, id, deg, layers) =>
             "頂点: " + label + " (ID " + id + ")\n"
-            + "次数: " + deg + " · 所属層数: " + layers + "\n"
-            + "最大傾き角: " + maxTilt + "° (斜め " + obqCount + "/" + segCount + ")",
+            + "次数: " + deg + " · 所属層数: " + layers,
         tooltipEdge: (label, id, layer, card, preview) =>
             "辺: " + label + " (ID " + id + ")\n"
             + "層: L" + layer + " · 頂点数: " + card + "\n"
@@ -156,8 +154,6 @@ const I18N = {
             "配置 " + slot + " · " + count + " 辺 · スパン " + span
             + (physSpan ? " (Z " + physSpan + ")" : "")
             + (rangeText ? " (" + rangeText + ")" : ""),
-        detailObliqueStats: (maxTilt, obqCount, totalSegs, pierceCount) =>
-            "傾き最大 " + maxTilt + "° · 斜め区間 " + obqCount + "/" + totalSegs + " · 3D 貫通 " + pierceCount,
         detailEdgesToggle: (slot, count) => "配置 " + slot + " の所属辺 (" + count + ")",
         memberPosInt: (h) => h + " 層",
         memberPosFloat: (h) => "高さ " + h,
@@ -199,7 +195,7 @@ const I18N = {
         fillet: "Rounded",
         filletTitle: "Apply convex-safe rounded corner fillets (up to 7% inset) with circular markers on original vertices",
         pillars: "Shared Pillars",
-        pillarsTitle: "Show depth-tested InstancedMesh cylinders (neutral slate #64748b vertical, reserved blue #1d4ed8 oblique + white halo)",
+        pillarsTitle: "Show depth-tested InstancedMesh cylinders (neutral slate #64748b vertical)",
         hubPillars: "Top Hubs",
         hubPillarsTitle: "Highlight top 8 hub pillars in overview (independent of the Shared Pillars toggle)",
         cues: "Slabs & Guides",
@@ -251,14 +247,12 @@ const I18N = {
         legendFocusLayerMulti: "Focus edges (layer soft multi)",
         legendCtx: "Context edges (pale slate)",
         legendPillarVert: "Vertical pillar (slate)",
-        legendPillarObq: "Oblique pillar (pale blue; hero = blue + halo)",
         legendSocket: "Contact socket",
         legendPierce: "Pierce warning ring",
         legendDisp: "XY displacement",
-        tooltipVertex: (label, id, deg, layers, maxTilt, obqCount, segCount) =>
+        tooltipVertex: (label, id, deg, layers) =>
             "Vertex: " + label + " (ID " + id + ")\n"
-            + "Degree: " + deg + " · Layers: " + layers + "\n"
-            + "Max tilt: " + maxTilt + "° (oblique " + obqCount + "/" + segCount + ")",
+            + "Degree: " + deg + " · Layers: " + layers,
         tooltipEdge: (label, id, layer, card, preview) =>
             "Edge: " + label + " (ID " + id + ")\n"
             + "Layer: L" + layer + " · Size: " + card + "\n"
@@ -286,8 +280,6 @@ const I18N = {
             "Layout " + slot + " · " + count + " edges · Span " + span
             + (physSpan ? " (Z " + physSpan + ")" : "")
             + (rangeText ? " (" + rangeText + ")" : ""),
-        detailObliqueStats: (maxTilt, obqCount, totalSegs, pierceCount) =>
-            "Max tilt " + maxTilt + "° · Oblique " + obqCount + "/" + totalSegs + " · 3D pierce " + pierceCount,
         detailEdgesToggle: (slot, count) => "Layout " + slot + " edges (" + count + ")",
         memberPosInt: (h) => "Layer " + h,
         memberPosFloat: (h) => "Height " + h,
@@ -442,7 +434,6 @@ function computeSharedPillarOpacity(sharedCount, isSelectedContext = false, isGh
 }
 
 // Blue-free CVD-safe fixed polygon palette (Soft Sage -> Olive Sand -> Warm Sand -> Terracotta).
-// Royal blue (#1d4ed8 / #0284c7) is strictly reserved for oblique shared pillars.
 const LAYER_MULTI_STOPS = [
     "#4f8f7d",
     "#a3a86b",
@@ -4606,19 +4597,11 @@ class View {
             const node = hit.node;
             const occ = this.nodeHeightsMap?.get(node)
                 ?? Array.from(new Set(node.edges.map((e) => e.height)));
-            const stats = this.computeNodeObliqueStats(node, 0, this.state) ?? {
-                maxTiltDeg: 0,
-                obliqueSegmentCount: 0,
-                segmentCount: 0,
-            };
             text = L.tooltipVertex(
                 node.label,
                 String(node.id),
                 fmt(node.edges.length),
                 fmt(occ.length),
-                fmt(Number(stats.maxTiltDeg.toFixed(1))),
-                fmt(stats.obliqueSegmentCount),
-                fmt(stats.segmentCount),
             );
         } else if (hit.kind === "edge") {
             const edge = hit.edge;
@@ -4889,8 +4872,6 @@ async function launch() {
             if (lc) lc.textContent = L.legendCtx;
             const lpv = pane.querySelector(".legend-pillar-vert");
             if (lpv) lpv.textContent = L.legendPillarVert;
-            const lpo = pane.querySelector(".legend-pillar-obq");
-            if (lpo) lpo.textContent = L.legendPillarObq;
             const ls = pane.querySelector(".legend-socket");
             if (ls) ls.textContent = L.legendSocket;
             const lp = pane.querySelector(".legend-pierce");
@@ -5294,25 +5275,13 @@ async function launch() {
             const rangeText = heights.length
                 ? (minH === maxH ? "L" + fmt(minH) : "L" + fmt(minH) + "–L" + fmt(maxH))
                 : "";
-            const obliqueStats = view.selectedObliqueStats ?? view.computeNodeObliqueStats(candidate, 0);
-            return { view, edges, span, physSpan, rangeText, obliqueStats };
+            return { view, edges, span, physSpan, rangeText };
         });
-        for (const { view, edges, span, physSpan, rangeText, obliqueStats } of perView) {
+        for (const { view, edges, span, physSpan, rangeText } of perView) {
             const heading = document.createElement("p");
             heading.className = "detail-summary";
             heading.textContent = L.detailHeading(view.slot.toUpperCase(), edges.length, fmt(span), rangeText, physSpan);
             UI.details.append(heading);
-            if (obliqueStats && (obliqueStats.segmentCount > 0 || obliqueStats.piercingCount > 0)) {
-                const statsEl = document.createElement("p");
-                statsEl.className = "detail-oblique muted";
-                statsEl.textContent = L.detailObliqueStats(
-                    fmt(Number(obliqueStats.maxTiltDeg.toFixed(1))),
-                    fmt(obliqueStats.obliqueSegmentCount),
-                    fmt(obliqueStats.segmentCount),
-                    fmt(obliqueStats.piercingCount),
-                );
-                UI.details.append(statsEl);
-            }
         }
         for (const { view, edges } of perView) {
             if (!edges.length) continue;

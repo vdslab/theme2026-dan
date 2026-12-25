@@ -241,7 +241,7 @@ def build_co_unfold_library(
     out = Path(output_path) if output_path is not None else DEFAULT_LIBRARY
     out.parent.mkdir(parents=True, exist_ok=True)
     cxx = _find_compiler(compiler)
-    cmd = [cxx, "-O3", "-DNDEBUG", "-std=c++17", "-Wall", "-Wextra"]
+    cmd = [cxx, "-O3", "-DNDEBUG", "-fno-math-errno", "-ffp-contract=off", "-std=c++17", "-Wall", "-Wextra"]
     if sys.platform == "win32":
         cmd.extend(["-shared", "-static-libstdc++", "-static-libgcc"])
     elif sys.platform == "darwin":
