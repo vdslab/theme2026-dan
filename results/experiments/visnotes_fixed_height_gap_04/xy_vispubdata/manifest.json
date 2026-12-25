@@ -1,0 +1,120 @@
+{
+  "experiment_id": "visnotes_fixed_height_gap_04",
+  "sub_task": "xy_vispubdata",
+  "started_utc": "2026-12-25T05:57:18.198166+00:00",
+  "command": "experiments/visnotes_fixed_height_gap_04/run_xy_vispubdata.py",
+  "git_branch": "feat/visnotes-fixed-height-gap-04",
+  "git_commit": "25d7e548f276971fd12b46dfa80382c1383cd4af",
+  "git_dirty": true,
+  "git_dirty_files": [
+    "M experiments/visnotes_visibility.py",
+    "?? experiments/visnotes_fixed_height_gap_01/",
+    "?? experiments/visnotes_fixed_height_gap_03/",
+    "?? experiments/visnotes_fixed_height_gap_04/",
+    "?? results/experiments/visnotes_fixed_height_gap_01/",
+    "?? results/experiments/visnotes_fixed_height_gap_03/",
+    "?? results/experiments/visnotes_fixed_height_gap_04/",
+    "?? tests/test_fixed_height_gap.py",
+    "?? tests/test_fixed_height_gap_03.py"
+  ],
+  "environment": {
+    "python": "3.11.5 (tags/v3.11.5:cce6ba9, Aug 24 2023, 14:38:34) [MSC v.1936 64 bit (AMD64)]",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "cpu_count": 8,
+    "numpy": "1.26.1",
+    "scipy": "1.11.3",
+    "shapely": "2.1.2",
+    "thread_limits": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "BLIS_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1"
+    },
+    "kernel_library": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\native\\build\\co_unfold_kernel.dll",
+    "kernel_library_sha256": "3e597f2db33ce3c2e3a004e3ace517293d13467a45cc6af7a88587096b74ff5a",
+    "baseline_bench01_kernel_sha256": "91f7222ee6583cdb905515ebbf0a16a19c52543179ec1d913d46a5e5505fbfb4"
+  },
+  "parameters": {
+    "dataset": "vispubdata_2010_2021_lcc",
+    "variant": "free_aref_cap",
+    "omitted_variant_note": "free_aref_rebal omitted per coordinator #627 (equivalent/worse NO-GO in gap_03).",
+    "seed": 0,
+    "t_outer": 3,
+    "z_budget_final": 8000,
+    "kappa": 1.5,
+    "max_workers": 1,
+    "a_max_formula": "np.minimum(3.80 * area_star, np.maximum(a_ref * kappa, a_min * 1.15))",
+    "weights": {
+      "c1_w_void": 1.6,
+      "c1_w_sep": 2.5,
+      "c1_w_reg": 2.0,
+      "c3_w_sep": 18.0,
+      "c3_w_reg": 8.0
+    },
+    "wf_profiles": [
+      {
+        "wf_profile": "wf_ctrl",
+        "beta_pil": 0.25,
+        "beta_reg": 0.0,
+        "alpha_min": 0.45,
+        "alpha_max": 2.25
+      },
+      {
+        "wf_profile": "wf_best",
+        "beta_pil": 0.25,
+        "beta_reg": 2.0,
+        "alpha_min": 0.45,
+        "alpha_max": 2.25
+      }
+    ]
+  },
+  "dataset_info": {
+    "display_name": "Vispubdata '10-'21 LCC",
+    "input_path": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\experiments\\visnotes_scale_1k_bench_01\\data\\vispubdata_2010_2021_lcc.json",
+    "input_sha256": "7376d37182469e1ded89c74a891394cf1ac6938da70e7f67a6d938256e46fdc0",
+    "k_ref": 38,
+    "delta_ref": 0.02027027027027027,
+    "h_ref": 0.75,
+    "baseline_paths": {
+      "greedy_firstfit": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\results\\experiments\\visnotes_goldilocks_bench_01\\layouts\\vispubdata_2010_2021_lcc\\greedy_firstfit_seed0.json",
+      "proposed_fixedxy": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\results\\experiments\\visnotes_goldilocks_bench_01\\layouts\\vispubdata_2010_2021_lcc\\proposed_fixedxy_seed0.json",
+      "proposed_free": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\results\\experiments\\visnotes_goldilocks_bench_01\\layouts\\vispubdata_2010_2021_lcc\\proposed_free_seed0.json"
+    },
+    "baseline_sha256": {
+      "greedy_firstfit": "5d27e2d0173a80192ff6e5c3bcc5c7762b3605cdf8caff4fb584208669cf7d0f",
+      "proposed_fixedxy": "f8a04cf1428dc9912acc85fc6049e45e28cf49f6e64d8331fe97a75bb985ff00",
+      "proposed_free": "20833b009f6cc883960e90faed258d0cf34587acdbcdeef4e0552f71a5e8aec7"
+    },
+    "aref_cap_diagnostics": {
+      "n_valid_faces": 1228,
+      "eta_fill": 1.5963999999999998,
+      "r_base": 0.020342144725641095,
+      "r_star_med_pt": 2.284881498213439,
+      "a_ref_med": 0.00022009406197199752,
+      "a_star_med": 0.0012844593004473603,
+      "med_aref_over_astar": 0.16323363492775772,
+      "p90_aref_over_astar": 0.7312207071927386,
+      "med_cap_over_astar": 0.25875,
+      "cap_tighter_count": 1222,
+      "clamped_tiny_count": 630,
+      "aref_gt_38astar_count": 2,
+      "raw_self_intersecting_faces": 0,
+      "free_med_lb": 0.0008348985452907842,
+      "free_sum_lb": 0.8698243926669853,
+      "cap_med": 0.00038454370206281283,
+      "cap_sum": 0.8689050268764819,
+      "cap_med_over_med_lb": 0.4605873422966395,
+      "cap_sum_over_sum_lb": 0.9989430443682034,
+      "agg_feasible": false
+    }
+  },
+  "solve_elapsed_sec": 733.5708242999972,
+  "pilot_layout_path": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\results\\experiments\\visnotes_fixed_height_gap_04\\xy_vispubdata\\layouts\\vispubdata_2010_2021_lcc_free_aref_cap_seed0.json",
+  "pilot_layout_sha256": "e9225eba06241394d34c970e44678eb760688dd67c357086dfb964b4cfbdd80b",
+  "completed_utc": "2026-12-25T06:17:59.521554+00:00",
+  "total_wall_sec": 1241.3239578999928,
+  "scored_row_count": 8,
+  "summary_csv": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\results\\experiments\\visnotes_fixed_height_gap_04\\xy_vispubdata\\xy_vispubdata_summary.csv",
+  "summary_json": "C:\\Users\\shink\\evico\\layered-hyper-graph-visualization\\results\\experiments\\visnotes_fixed_height_gap_04\\xy_vispubdata\\xy_vispubdata_summary.json"
+}

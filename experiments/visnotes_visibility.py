@@ -1548,7 +1548,7 @@ def solve_water_filling(
         nu_mid = 0.5 * (nu_lo + nu_hi)
         dh_list = eval_delta(nu_mid)
         s_val = math.fsum(dh_list)
-        if abs(s_val - h_total) <= eq_tol or (nu_hi - nu_lo) <= 1e-15 * max(1.0, abs(nu_mid)):
+        if abs(s_val - h_total) <= eq_tol or (nu_hi - nu_lo) <= 4.0 * math.ulp(max(abs(nu_lo), abs(nu_hi))):
             break
         if s_val > h_total:
             nu_lo = nu_mid

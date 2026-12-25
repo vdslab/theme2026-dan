@@ -1,0 +1,363 @@
+{
+  "experiment_id": "visnotes_fixed_height_gap_01",
+  "phase": "exp_a",
+  "started_utc": "2026-12-24T06:53:36.759526+00:00",
+  "finished_utc": "2026-12-24T08:01:18.545887+00:00",
+  "total_elapsed_seconds": 4061.786756800022,
+  "source_benchmark": {
+    "manifest_path": "results/experiments/visnotes_goldilocks_bench_01/manifest.json",
+    "manifest_sha256": "750bfef503ce4793de066971beb93ff11522922dcf313ff198fe8ef6739e8ce1",
+    "bench_git_commit": "db66102ba9ec5226f4d5d1fa022d3a3286bffee8",
+    "bench_git_dirty": false
+  },
+  "git_commit": "25d7e548f276971fd12b46dfa80382c1383cd4af",
+  "git_branch": "feat/visnotes-fixed-height-gap-study",
+  "git_dirty": true,
+  "git_dirty_files": [
+    "?? experiments/visnotes_fixed_height_gap_01/",
+    "?? results/experiments/visnotes_fixed_height_gap_01/",
+    "?? tests/test_fixed_height_gap.py"
+  ],
+  "environment": {
+    "python": "3.11.5",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "shapely": "2.1.2",
+    "geos": "3.13.1",
+    "thread_limits": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "BLIS_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1"
+    }
+  },
+  "command": [
+    "experiments/visnotes_fixed_height_gap_01/run_exp_a.py",
+    "--resume"
+  ],
+  "parameters": {
+    "datasets_requested": [
+      "dblp_tpami",
+      "dblp_tor_2020",
+      "dblp_tvcg",
+      "marseille_fixed",
+      "dblp_thms_2023",
+      "dblp_tpami_2020",
+      "vispubdata_2010_2021_lcc",
+      "dblp_tvcg_2013_2020"
+    ],
+    "methods": [
+      "greedy_firstfit",
+      "proposed_fixedxy",
+      "proposed_anchored_025",
+      "proposed_free"
+    ],
+    "seed": 0,
+    "alpha_min": 0.45,
+    "alpha_max": 2.25,
+    "beta_pil_grid": [
+      0.0,
+      0.25,
+      0.5,
+      1.0,
+      2.0
+    ],
+    "beta_reg_grid": [
+      0.0,
+      0.5,
+      1.0,
+      2.0
+    ],
+    "wf_grid_full_eval_points": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.25,
+        0.0
+      ],
+      [
+        0.25,
+        1.0
+      ],
+      [
+        1.0,
+        0.5
+      ],
+      [
+        2.0,
+        2.0
+      ]
+    ],
+    "wf_grid_design": "Full MVAR@35/CVR80/SOP50/MVAR_aw on 5 representative (beta_pil, beta_reg) points; exact normalized WF + KKT + B_int/B_phys/inkRat fast_probe on remaining 15 points.",
+    "h_floor_definition": "max(0, max_method_K - 1) * canonical_z_step(k_ref) (ensures s >= 1.0 for all methods)",
+    "skip_sweep": false,
+    "skip_wf_grid": false,
+    "skip_band_in_sweep": false
+  },
+  "audit_summary": {
+    "total_checked": 384,
+    "total_passed": 384,
+    "total_failed": 0
+  },
+  "counts": {
+    "per_case_rows": 384,
+    "wf_grid_rows": 1920,
+    "sweep_rows": 218
+  },
+  "timings_seconds": {
+    "dblp_tpami": 9.013260800013086,
+    "dblp_tor_2020": 25.621807399991667,
+    "dblp_tvcg": 65.71270550001645,
+    "marseille_fixed": 55.04030120000243,
+    "dblp_thms_2023": 92.01611559998128,
+    "dblp_tpami_2020": 1231.5051847999857,
+    "vispubdata_2010_2021_lcc": 1136.854042299994,
+    "dblp_tvcg_2013_2020": 1442.040574099985
+  },
+  "datasets": {
+    "dblp_tpami": {
+      "k_ref": 3,
+      "refs": {
+        "k_ref": 3,
+        "k_greedy": 3,
+        "k_max": 4,
+        "delta_ref": 0.055,
+        "H_ref": 0.11,
+        "H_greedy": 0.11,
+        "H_floor": 0.165
+      },
+      "method_ks": {
+        "greedy_firstfit": 3,
+        "proposed_fixedxy": 3,
+        "proposed_anchored_025": 4,
+        "proposed_free": 4
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "6c6e6e77a5d5b3b9fd41e3e5e4bdec15093fb4c20c31a1e42e7c6bc28430815b",
+        "proposed_fixedxy": "e844e9779fbddcc2735b41e79d0ca182e724eaa58080e7abc364d9bb8d1b73e4",
+        "proposed_anchored_025": "0f1abc3bce71359d53f997d0d131c1317d7526ef6f09b39773429317d2249bd7",
+        "proposed_free": "39cf0def594fd6b1aa7ccf31c5882f9c3b8eb1f61bde78f459114ee7223d5886"
+      }
+    },
+    "dblp_tor_2020": {
+      "k_ref": 3,
+      "refs": {
+        "k_ref": 3,
+        "k_greedy": 3,
+        "k_max": 8,
+        "delta_ref": 0.055,
+        "H_ref": 0.11,
+        "H_greedy": 0.11,
+        "H_floor": 0.385
+      },
+      "method_ks": {
+        "greedy_firstfit": 3,
+        "proposed_fixedxy": 3,
+        "proposed_anchored_025": 5,
+        "proposed_free": 8
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tor_2020/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tor_2020/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tor_2020/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tor_2020/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "4740672bddeaacfbcc900e923985e15bdb71401b87d3b25c490b5535ac76ba44",
+        "proposed_fixedxy": "343c54700ad2540152c4c6c7995e5c1abf522787e05a84bb0b4cd56ae13c500a",
+        "proposed_anchored_025": "cdab47476c6ccf4dd5449642179d73568c439ec037b04ef78e318ab4d10b285e",
+        "proposed_free": "d00fcaee009d8d3a0a8861a4c3e35ac15ae0811ff6b5038231ea405f60fec021"
+      }
+    },
+    "dblp_tvcg": {
+      "k_ref": 10,
+      "refs": {
+        "k_ref": 10,
+        "k_greedy": 10,
+        "k_max": 10,
+        "delta_ref": 0.05333333333333333,
+        "H_ref": 0.48,
+        "H_greedy": 0.48,
+        "H_floor": 0.48
+      },
+      "method_ks": {
+        "greedy_firstfit": 10,
+        "proposed_fixedxy": 10,
+        "proposed_anchored_025": 9,
+        "proposed_free": 9
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "1200dbc2c795b7f2aab1499896210d62594078083e10ec3e6b5c76f432415753",
+        "proposed_fixedxy": "ab5fce2b7b08d16533cdb2a086bd5a38d14666a5d8ef51a52f8e61e738193614",
+        "proposed_anchored_025": "9c1fd17d334927dfa39459dc6d97c965294a331f0ec5d08e06b66ec5b9e3422a",
+        "proposed_free": "a11ff4d931332ad09e9960f711143ad2689deddc07d8541b4be2c3efb3194afb"
+      }
+    },
+    "marseille_fixed": {
+      "k_ref": 34,
+      "refs": {
+        "k_ref": 34,
+        "k_greedy": 36,
+        "k_max": 36,
+        "delta_ref": 0.022727272727272728,
+        "H_ref": 0.75,
+        "H_greedy": 0.7954545454545455,
+        "H_floor": 0.7954545454545455
+      },
+      "method_ks": {
+        "greedy_firstfit": 36,
+        "proposed_fixedxy": 34,
+        "proposed_anchored_025": 11,
+        "proposed_free": 8
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/marseille_fixed/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/marseille_fixed/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/marseille_fixed/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/marseille_fixed/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "0d9e0657dcdac054d023e227dd74a89a1967e34eb3989c2f5ad158c0c8935814",
+        "proposed_fixedxy": "9a0e89bed1dd457473837ef774c703568004dbac845c6750f0471a5f26940ccf",
+        "proposed_anchored_025": "68acbe9bf9f401523b63ad49240b535ab77c9b1f7fdf9aea7c83d849093615f1",
+        "proposed_free": "9f0af32cafa1817e9cdafc932d4367b39f79ab89ec36b810bf41f12993a41801"
+      }
+    },
+    "dblp_thms_2023": {
+      "k_ref": 17,
+      "refs": {
+        "k_ref": 17,
+        "k_greedy": 17,
+        "k_max": 20,
+        "delta_ref": 0.032,
+        "H_ref": 0.512,
+        "H_greedy": 0.512,
+        "H_floor": 0.608
+      },
+      "method_ks": {
+        "greedy_firstfit": 17,
+        "proposed_fixedxy": 17,
+        "proposed_anchored_025": 17,
+        "proposed_free": 20
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_thms_2023/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_thms_2023/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_thms_2023/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_thms_2023/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "df67144a488120a8d41198d6bc28dee08f9ae7747cd2de7d6ccebd4152562cdb",
+        "proposed_fixedxy": "3966733500fbbe910ddc5f77642b968694d6362c8e4f84a457181aee13266cb0",
+        "proposed_anchored_025": "b5feaf073d95d5d8d25243be0bcbcb7ed5f35fc79438a18665fd3c1ef7bab43c",
+        "proposed_free": "feafc76a144ea207fd1206d711711727b2ad185ec75aa61fe2c078a0ad94a496"
+      }
+    },
+    "dblp_tpami_2020": {
+      "k_ref": 46,
+      "refs": {
+        "k_ref": 46,
+        "k_greedy": 58,
+        "k_max": 58,
+        "delta_ref": 0.016666666666666666,
+        "H_ref": 0.75,
+        "H_greedy": 0.95,
+        "H_floor": 0.95
+      },
+      "method_ks": {
+        "greedy_firstfit": 58,
+        "proposed_fixedxy": 45,
+        "proposed_anchored_025": 43,
+        "proposed_free": 30
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami_2020/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami_2020/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami_2020/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tpami_2020/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "977cfccdcd899944fb4621b2dee5c2383918ff774e5644541c7f89720493b7ba",
+        "proposed_fixedxy": "b105f1f4b66a1047364707f4ba6993f85f500d3dfd19261f852756ddf5177c23",
+        "proposed_anchored_025": "9065442b4b8f90897f99d5f89af0bed22da2bdec5b3a6749ed6c5b4956994f20",
+        "proposed_free": "9d2b321314aebd773ed2355a1952f87306106418edb4fe555555ebed356963fe"
+      }
+    },
+    "vispubdata_2010_2021_lcc": {
+      "k_ref": 38,
+      "refs": {
+        "k_ref": 38,
+        "k_greedy": 47,
+        "k_max": 47,
+        "delta_ref": 0.02027027027027027,
+        "H_ref": 0.75,
+        "H_greedy": 0.9324324324324325,
+        "H_floor": 0.9324324324324325
+      },
+      "method_ks": {
+        "greedy_firstfit": 47,
+        "proposed_fixedxy": 39,
+        "proposed_anchored_025": 40,
+        "proposed_free": 43
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/vispubdata_2010_2021_lcc/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/vispubdata_2010_2021_lcc/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/vispubdata_2010_2021_lcc/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/vispubdata_2010_2021_lcc/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "5d27e2d0173a80192ff6e5c3bcc5c7762b3605cdf8caff4fb584208669cf7d0f",
+        "proposed_fixedxy": "f8a04cf1428dc9912acc85fc6049e45e28cf49f6e64d8331fe97a75bb985ff00",
+        "proposed_anchored_025": "fb18778de232c25e32ac67916bcd3e43b795b529e683066ec83c5dca29eb0b8d",
+        "proposed_free": "20833b009f6cc883960e90faed258d0cf34587acdbcdeef4e0552f71a5e8aec7"
+      }
+    },
+    "dblp_tvcg_2013_2020": {
+      "k_ref": 42,
+      "refs": {
+        "k_ref": 42,
+        "k_greedy": 50,
+        "k_max": 50,
+        "delta_ref": 0.018292682926829267,
+        "H_ref": 0.75,
+        "H_greedy": 0.896341463414634,
+        "H_floor": 0.896341463414634
+      },
+      "method_ks": {
+        "greedy_firstfit": 50,
+        "proposed_fixedxy": 41,
+        "proposed_anchored_025": 42,
+        "proposed_free": 41
+      },
+      "input_paths": {
+        "greedy_firstfit": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg_2013_2020/greedy_firstfit_seed0.json",
+        "proposed_fixedxy": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg_2013_2020/proposed_fixedxy_seed0.json",
+        "proposed_anchored_025": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg_2013_2020/proposed_anchored_025_seed0.json",
+        "proposed_free": "results/experiments/visnotes_goldilocks_bench_01/layouts/dblp_tvcg_2013_2020/proposed_free_seed0.json"
+      },
+      "input_sha256": {
+        "greedy_firstfit": "7af03f317700e6bf4fbc19a8c97e3e04e066dc32caa547f486abe29308aca1c6",
+        "proposed_fixedxy": "1170b4968c40712a046c6f9c8b08ab833f99dcd2915c9344c4a985f35dad87dd",
+        "proposed_anchored_025": "2f2ad3cb19bedbf72d3823868ca8c9d859605984cc9203880fde7651874cce4b",
+        "proposed_free": "a5ef925840c273926e24c5b6c68d9e47603f3006172ed580a03ac3b2251bf45b"
+      }
+    }
+  }
+}
