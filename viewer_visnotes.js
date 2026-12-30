@@ -1946,7 +1946,7 @@ function mergeColorizedBuffers(THREE, items) {
     return geometry;
 }
 
-function buildEdgeBatchData(THREE, edge, xy, useFillet = true) {
+function buildEdgeBatchData(THREE, edge, xy, useFillet = true, outlineScale = 1.0) {
     const sourcePoints = edge.renderCoords && edge.members.length > 2
         ? edge.renderCoords.map((pt) => new THREE.Vector3(...xy(pt, edge.level), 0))
         : edge.boundary.map((node) => new THREE.Vector3(...xy(node, edge.level), 0));
@@ -1962,14 +1962,14 @@ function buildEdgeBatchData(THREE, edge, xy, useFillet = true) {
     }
     if (sourcePoints.length === 2) {
         const [a, b] = sourcePoints;
-        const g = makeBinaryEdgeGeometry(THREE, a, b, 0.0011, 0);
+        const g = makeBinaryEdgeGeometry(THREE, a, b, 0.0011 * outlineScale, 0);
         const outlineBuf = extractIndexedTriBuffer(g, 0, 0, 0.00018);
         g.dispose?.();
         return { fillBuf: null, outlineBuf, outlineOnly: false, ring: sourcePoints, rawRing: sourcePoints, bbox: computeRingBBox2D(sourcePoints, 0.0045), kind: "binary" };
     }
     const rawRing = cleanRing(sourcePoints);
     const ring = useFillet ? buildFilletedRing(THREE, rawRing, FILLET_RATIO, 2) : rawRing;
-    const outlineGeom = makePolygonRibbonGeometry(THREE, ring, 0.00105, 0);
+    const outlineGeom = makePolygonRibbonGeometry(THREE, ring, 0.00105 * outlineScale, 0);
     const outlineBuf = extractIndexedTriBuffer(outlineGeom, 0, 0, 0);
     outlineGeom.dispose?.();
 
@@ -2760,7 +2760,7 @@ class View {
             const baseColor = polygonFillColor.clone();
             const outlineColor = polygonOutlineColor.clone();
             const { fillBuf, outlineBuf, outlineOnly, ring, rawRing, bbox, kind } = buildEdgeBatchData(
-                THREE, edge, this.xy, useFillet,
+                THREE, edge, this.xy, useFillet, this.outlineScaleOverride ?? 1.0,
             );
             const rank = this.ranks.get(edge.height) ?? 0;
             const entry = {
@@ -2803,7 +2803,7 @@ class View {
                 pointsByHeight.get(height).push(vertex);
             }
         }
-        const dotRadius = this.entries.length <= 450 ? 0.0032 : 0.0021;
+        const dotRadius = (this.entries.length <= 450 ? 0.0032 : 0.0021) * (this.dotScaleOverride ?? 1.0);
         for (const [height, vertices] of pointsByHeight) {
             const dots = createInstancedCircleDots(
                 THREE,
@@ -2942,104 +2942,107 @@ class View {
         const showCueLabels = state.cueLabels !== false;
         const isMinimalCage = cageMode === "minimal";
         const isRulerCage = cageMode === "ruler";
-        const plinthOpacity = isMinimalCage ? 0.34 : (theme.clear === "#ffffff" ? 0.56 : 0.68);
-        const plinthMat = makeStandardMaterial(THREE, {
-            color: theme.plinthFill,
-            emissive: theme.plinthFill,
-            emissiveIntensity: theme.clear === "#ffffff" ? 0.34 : 0.08,
-            roughness: 0.92,
-            metalness: 0.0,
-            transparent: true,
-            opacity: plinthOpacity,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-        });
-        const plinthMesh = new THREE.Mesh(plinthGeom, plinthMat);
-        plinthMesh.position.z = plinthZ;
-        plinthMesh.userData.role = "layer_plate";
-        this.cues.add(plinthMesh);
-        this.plinthObjects.push(plinthMesh);
+        const isNoneCage = cageMode === "none";
+        if (!isNoneCage) {
+            const plinthOpacity = isMinimalCage ? 0.34 : (theme.clear === "#ffffff" ? 0.56 : 0.68);
+            const plinthMat = makeStandardMaterial(THREE, {
+                color: theme.plinthFill,
+                emissive: theme.plinthFill,
+                emissiveIntensity: theme.clear === "#ffffff" ? 0.34 : 0.08,
+                roughness: 0.92,
+                metalness: 0.0,
+                transparent: true,
+                opacity: plinthOpacity,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+            });
+            const plinthMesh = new THREE.Mesh(plinthGeom, plinthMat);
+            plinthMesh.position.z = plinthZ;
+            plinthMesh.userData.role = "layer_plate";
+            this.cues.add(plinthMesh);
+            this.plinthObjects.push(plinthMesh);
 
-        const borderPts = rectPoints(px0, px1, py0, py1, plinthZ + 0.0002);
-        const borderSegs = borderPts.map((p, idx) => ({ p0: p, p1: borderPts[(idx + 1) % borderPts.length] }));
-        const baseBorder = createInstancedCylinderObject(
-            THREE,
-            borderSegs,
-            0.00085,
-            { color: theme.plinthBorder, roughness: 0.72, metalness: 0.02, transparent: true, opacity: 0.80, depthWrite: false },
-            "layer_plate",
-            { radialSegments: 6 },
-        );
-        if (baseBorder) {
-            this.cues.add(baseBorder);
-            this.plinthObjects.push(baseBorder);
-        }
-
-        // Background hairline crosshair grid (allowed to remain LineSegments/makeLine).
-        const midX = (px0 + px1) / 2;
-        const midY = (py0 + py1) / 2;
-        for (const seg of [
-            [new THREE.Vector3(midX, py0, plinthZ + 0.0003), new THREE.Vector3(midX, py1, plinthZ + 0.0003)],
-            [new THREE.Vector3(px0, midY, plinthZ + 0.0003), new THREE.Vector3(px1, midY, plinthZ + 0.0003)],
-        ]) {
-            const grid = makeLine(THREE, seg, theme.cueFrame, 0.28, false, false, "layer_plate");
-            this.cues.add(grid);
-            this.plinthObjects.push(grid);
-        }
-
-        // 2. Focus 2D footprints projected onto z=0 plinth (InstancedMesh cylinders, dashed when selected).
-        const footSegBuckets = new Map();
-        const pushFootSegs = (colorVal, opacity, radius, rawSegs, dashed) => {
-            const colorHex = typeof colorVal === "string"
-                ? colorVal
-                : (typeof colorVal?.getHexString === "function" ? "#" + colorVal.getHexString() : theme.cueFootprint);
-            const key = colorHex + "|" + String(opacity) + "|" + String(radius);
-            let bucket = footSegBuckets.get(key);
-            if (!bucket) {
-                bucket = { colorHex, opacity, radius, segs: [] };
-                footSegBuckets.set(key, bucket);
-            }
-            for (const s of rawSegs) {
-                if (dashed) bucket.segs.push(...subdivideDashedSegments(s.p0, s.p1, 0.011, 0.007));
-                else bucket.segs.push(s);
-            }
-        };
-        for (const { edge, ring, kind } of this.entries) {
-            if (!this.visible(edge.height) || ring.length < 2) continue;
-            const isFocus = focusSet.has(edge);
-            if (node && !isFocus) continue;
-            if (!node && this.entries.length > 160) continue;
-            const proj = ring.map((pt) => ({ x: pt.x, y: pt.y, z: -0.0012 }));
-            if (node && isFocus && kind === "polygon") {
-                const shadowGeom = makeFlatFaceGeometry(THREE, ring);
-                const shadowFill = makeMesh(THREE, shadowGeom, theme.cueFootprint, 0.08, false, "footprint");
-                shadowFill.position.z = -0.0015;
-                this.cues.add(shadowFill);
-                this.footprintObjects.push(shadowFill);
-            }
-            const footColor = (node && isFocus && focusColors.has(edge))
-                ? focusColors.get(edge)
-                : (node ? theme.cueFootprint : theme.cueFrame);
-            const rawSegs = [];
-            const closed = ring.length > 2;
-            const limit = closed ? proj.length : proj.length - 1;
-            for (let i = 0; i < limit; i++) {
-                rawSegs.push({ p0: proj[i], p1: proj[(i + 1) % proj.length] });
-            }
-            pushFootSegs(footColor, node ? 0.50 : 0.16, node ? 0.00082 : 0.00048, rawSegs, Boolean(node));
-        }
-        for (const { colorHex, opacity, radius, segs } of footSegBuckets.values()) {
-            const obj = createInstancedCylinderObject(
+            const borderPts = rectPoints(px0, px1, py0, py1, plinthZ + 0.0002);
+            const borderSegs = borderPts.map((p, idx) => ({ p0: p, p1: borderPts[(idx + 1) % borderPts.length] }));
+            const baseBorder = createInstancedCylinderObject(
                 THREE,
-                segs,
-                radius,
-                { color: colorHex, roughness: 0.68, metalness: 0.02, transparent: true, opacity, depthWrite: false },
-                "footprint",
+                borderSegs,
+                0.00085,
+                { color: theme.plinthBorder, roughness: 0.72, metalness: 0.02, transparent: true, opacity: 0.80, depthWrite: false },
+                "layer_plate",
                 { radialSegments: 6 },
             );
-            if (obj) {
-                this.cues.add(obj);
-                this.footprintObjects.push(obj);
+            if (baseBorder) {
+                this.cues.add(baseBorder);
+                this.plinthObjects.push(baseBorder);
+            }
+
+            // Background hairline crosshair grid (allowed to remain LineSegments/makeLine).
+            const midX = (px0 + px1) / 2;
+            const midY = (py0 + py1) / 2;
+            for (const seg of [
+                [new THREE.Vector3(midX, py0, plinthZ + 0.0003), new THREE.Vector3(midX, py1, plinthZ + 0.0003)],
+                [new THREE.Vector3(px0, midY, plinthZ + 0.0003), new THREE.Vector3(px1, midY, plinthZ + 0.0003)],
+            ]) {
+                const grid = makeLine(THREE, seg, theme.cueFrame, 0.28, false, false, "layer_plate");
+                this.cues.add(grid);
+                this.plinthObjects.push(grid);
+            }
+
+            // 2. Focus 2D footprints projected onto z=0 plinth (InstancedMesh cylinders, dashed when selected).
+            const footSegBuckets = new Map();
+            const pushFootSegs = (colorVal, opacity, radius, rawSegs, dashed) => {
+                const colorHex = typeof colorVal === "string"
+                    ? colorVal
+                    : (typeof colorVal?.getHexString === "function" ? "#" + colorVal.getHexString() : theme.cueFootprint);
+                const key = colorHex + "|" + String(opacity) + "|" + String(radius);
+                let bucket = footSegBuckets.get(key);
+                if (!bucket) {
+                    bucket = { colorHex, opacity, radius, segs: [] };
+                    footSegBuckets.set(key, bucket);
+                }
+                for (const s of rawSegs) {
+                    if (dashed) bucket.segs.push(...subdivideDashedSegments(s.p0, s.p1, 0.011, 0.007));
+                    else bucket.segs.push(s);
+                }
+            };
+            for (const { edge, ring, kind } of this.entries) {
+                if (!this.visible(edge.height) || ring.length < 2) continue;
+                const isFocus = focusSet.has(edge);
+                if (node && !isFocus) continue;
+                if (!node && this.entries.length > 160) continue;
+                const proj = ring.map((pt) => ({ x: pt.x, y: pt.y, z: -0.0012 }));
+                if (node && isFocus && kind === "polygon") {
+                    const shadowGeom = makeFlatFaceGeometry(THREE, ring);
+                    const shadowFill = makeMesh(THREE, shadowGeom, theme.cueFootprint, 0.08, false, "footprint");
+                    shadowFill.position.z = -0.0015;
+                    this.cues.add(shadowFill);
+                    this.footprintObjects.push(shadowFill);
+                }
+                const footColor = (node && isFocus && focusColors.has(edge))
+                    ? focusColors.get(edge)
+                    : (node ? theme.cueFootprint : theme.cueFrame);
+                const rawSegs = [];
+                const closed = ring.length > 2;
+                const limit = closed ? proj.length : proj.length - 1;
+                for (let i = 0; i < limit; i++) {
+                    rawSegs.push({ p0: proj[i], p1: proj[(i + 1) % proj.length] });
+                }
+                pushFootSegs(footColor, node ? 0.50 : 0.16, node ? 0.00082 : 0.00048, rawSegs, Boolean(node));
+            }
+            for (const { colorHex, opacity, radius, segs } of footSegBuckets.values()) {
+                const obj = createInstancedCylinderObject(
+                    THREE,
+                    segs,
+                    radius,
+                    { color: colorHex, roughness: 0.68, metalness: 0.02, transparent: true, opacity, depthWrite: false },
+                    "footprint",
+                    { radialSegments: 6 },
+                );
+                if (obj) {
+                    this.cues.add(obj);
+                    this.footprintObjects.push(obj);
+                }
             }
         }
 
@@ -3111,7 +3114,9 @@ class View {
             }
         };
 
-        if (isRulerCage && visibleHeights.length) {
+        if (isNoneCage) {
+            // Pure white figure mode (no floor/ceiling diamond frames or plinth).
+        } else if (isRulerCage && visibleHeights.length) {
             // Ultra-clean publication ruler mode: only floor plinth (already drawn) + faint top H_ref frame.
             const topH = visibleHeights.at(-1);
             addLayerFrame(topH, frameMinX, frameMaxX, frameMinY, frameMaxY, theme.layerSlabBorder, 0.34, {
@@ -3208,7 +3213,7 @@ class View {
         }
 
         // 4. Right-side Z-axis scale ticks & crimson Focus span bracket (synchronized with heightToZ).
-        if (visibleHeights.length) {
+        if (visibleHeights.length && (!isNoneCage || Boolean(node))) {
             const axisX = useLocalCompact ? locMinX : frameMinX;
             const axisY = useLocalCompact ? locMaxY : frameMaxY;
             const axisHeights = useLocalCompact && focusHeights.size
@@ -4172,7 +4177,7 @@ class View {
                 if (stateBucket === "ghost") return isFill ? 0.03 : 0.05;
                 if (stateBucket === "pierced") return isFill ? 0.14 : 0.58;
                 if (stateBucket === "context") {
-                    if (state.cageMode === "minimal") {
+                    if (state.cageMode === "minimal" || state.cageMode === "none") {
                         return isFill ? 0.025 : 0.085;
                     }
                     if (focusMode) {
@@ -4202,6 +4207,9 @@ class View {
                 }
                 if (isCoolWcag && !isFill && stateBucket !== "hero_ctx") {
                     alpha = Math.max(COOL_WCAG_MIN_EDGE_ALPHA, alpha);
+                }
+                if (isFill && stateBucket === "normal" && Number.isFinite(state.fillBoost) && state.fillBoost !== 1.0) {
+                    alpha = Math.min(0.60, Math.max(0.10, alpha * state.fillBoost));
                 }
                 if (stateBucket === "hero") return Math.min(0.92, alpha * (isFill ? 1.9 : 1.15));
                 if (stateBucket === "hero_ctx") return alpha * (isFill ? 0.36 : 0.30);
@@ -5432,6 +5440,9 @@ async function launch() {
     let cueLabelsParam = true;
     let focusColorParam = "default";
     let focusGroupMapParam = new Map();
+    let outlineScaleParam = 1.0;
+    let dotScaleParam = 1.0;
+    let fillBoostParam = 1.0;
     let heroSpec = "";
     let heroCount = 6;
     let ghostEnabled = false;
@@ -5482,6 +5493,9 @@ async function launch() {
             cueLabels: cueLabelsParam,
             focusColor: focusColorParam,
             focusGroupMap: focusGroupMapParam,
+            outlineScale: outlineScaleParam,
+            dotScale: dotScaleParam,
+            fillBoost: fillBoostParam,
         };
     }
 
@@ -6358,8 +6372,16 @@ async function launch() {
         zSpacingMode = zSpacingParam;
     }
     const cageParam = params.get("cagemode");
-    if (cageParam === "minimal" || cageParam === "ruler" || cageParam === "full") {
+    if (cageParam === "minimal" || cageParam === "ruler" || cageParam === "full" || cageParam === "none") {
         cageModeParam = cageParam;
+    }
+    const clampScale = (v, lo = 0.5, hi = 3.0) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 1.0);
+    if (params.has("outlinescale")) outlineScaleParam = clampScale(Number.parseFloat(params.get("outlinescale")));
+    if (params.has("dotscale")) dotScaleParam = clampScale(Number.parseFloat(params.get("dotscale")));
+    if (params.has("fillboost")) fillBoostParam = clampScale(Number.parseFloat(params.get("fillboost")), 0.4, 2.5);
+    for (const view of views) {
+        view.outlineScaleOverride = outlineScaleParam;
+        view.dotScaleOverride = dotScaleParam;
     }
     if (params.get("cuelabels") === "0") cueLabelsParam = false;
     else if (params.get("cuelabels") === "1") cueLabelsParam = true;

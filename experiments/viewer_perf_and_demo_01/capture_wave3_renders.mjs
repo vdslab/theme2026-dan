@@ -304,19 +304,19 @@ async function main() {
         };
 
         // ---- 1. TPAMI '13-'20 ----
-        const qBaseOverview = { cues: 1, cagemode: "ruler", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const qBaseOverview = { cues: 1, cagemode: "none", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, color: "cool_wcag", outlinescale: 1.15, dotscale: 1.15, chromeless: 1, lang: "en" };
         await loadPage("/_l/tpami_qu.json", { ...qBaseOverview, zspacing: "uniform" }, 1100, 900, 2);
         await snap("tpami_qu_uniform_overview", "tpami_qu_uniform_overview.png", LAYOUTS.tpami_qu, { ...qBaseOverview, zspacing: "uniform" }, 1100, 900, 2);
 
         await loadPage("/_l/tpami_s4.json", { ...qBaseOverview, zspacing: "adaptive" }, 1100, 900, 2);
         await snap("tpami_free_seed4_overview", "tpami_free_seed4_overview.png", LAYOUTS.tpami_s4, { ...qBaseOverview, zspacing: "adaptive" }, 1100, 900, 2);
 
-        const qTpamiSlice = { cues: 1, cagemode: "minimal", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zghost: 1, low: 1, high: 5, zoom: 1.22, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const qTpamiSlice = { cues: 1, cagemode: "none", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zghost: 1, low: 1, high: 5, zoom: 1.22, color: "cool_wcag", outlinescale: 1.15, dotscale: 1.15, chromeless: 1, lang: "en" };
         await loadPage("/_l/tpami_s4.json", qTpamiSlice, 1100, 900, 2);
         await snap("tpami_free_seed4_slice_l1_l5", "tpami_free_seed4_slice_l1_l5.png", LAYOUTS.tpami_s4, qTpamiSlice, 1100, 900, 2);
 
-        // Yan (285) minimal cage + category-colored ribbons + exact piercing & ribbon pixel anchors
-        const qYan = { style: "focus", vertex: 285, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: yanFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        // Yan (285) cage-free + thin blue Z bracket + category-colored ribbons + exact piercing & ribbon pixel anchors
+        const qYan = { style: "focus", vertex: 285, cues: 1, cagemode: "none", cuelabels: 0, focuscolor: "category", focusgroups: yanFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
         await loadPage("/_l/tpami_s4.json", qYan, 1100, 900, 2);
         await snap(
             "tpami_free_seed4_focus_yan",
@@ -355,21 +355,21 @@ async function main() {
             })()`,
         );
 
-        const qYang = { style: "focus", vertex: 689, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: yangFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const qYang = { style: "focus", vertex: 689, cues: 1, cagemode: "none", cuelabels: 0, focuscolor: "category", focusgroups: yangFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
         await loadPage("/_l/tpami_s4.json", qYang, 1100, 900, 2);
         await snap("tpami_free_seed4_focus_yang", "tpami_free_seed4_focus_yang.png", LAYOUTS.tpami_s4, { ...qYang, focusgroups: "<mapped>" }, 1100, 900, 2);
 
         // ---- 2. Vispubdata LCC ----
-        const qVisT1 = { compare_zspacing: 1, cues: 1, cagemode: "ruler", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zoom: 1.45, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const qVisT1 = { compare_zspacing: 1, cues: 1, cagemode: "none", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zoom: 1.45, color: "cool_wcag", chromeless: 1, lang: "en" };
         await loadPage("/_l/vispub_s0.json", qVisT1, 1600, 800, 2);
         await snap("vispub_fixedxy_uniform_vs_adaptive", "vispub_fixedxy_uniform_vs_adaptive.png", LAYOUTS.vispub_s0, qVisT1, 1600, 800, 2);
 
-        const qVisSlice = { cues: 1, cagemode: "minimal", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zghost: 1, low: 15, high: 19, zoom: 1.65, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const qVisSlice = { cues: 1, cagemode: "none", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zghost: 1, low: 15, high: 19, zoom: 1.65, color: "cool_wcag", outlinescale: 1.15, dotscale: 1.15, chromeless: 1, lang: "en" };
         await loadPage("/_l/vispub_s0.json", qVisSlice, 1100, 900, 2);
         await snap("vispub_fixedxy_seed0_slice_l15_l19", "vispub_fixedxy_seed0_slice_l15_l19.png", LAYOUTS.vispub_s0, qVisSlice, 1100, 900, 2);
 
-        // Pfister (956) minimal cage + category-colored bundles + exact pixel anchors
-        const qPfister = { style: "focus", vertex: 956, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: pfisterFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        // Pfister (956) cage-free + thin blue Z bracket + category-colored bundles + exact pixel anchors
+        const qPfister = { style: "focus", vertex: 956, cues: 1, cagemode: "none", cuelabels: 0, focuscolor: "category", focusgroups: pfisterFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
         await loadPage("/_l/vispub_s0.json", qPfister, 1100, 900, 2);
         await snap(
             "vispub_fixedxy_seed0_focus_pfister",
@@ -406,7 +406,7 @@ async function main() {
         );
 
         // ---- 2c. Qu / Wu / Liu EXACT 0.00-px LOCKED UNION CAMERA (focuszoom=0!) ----
-        const qQWL = { style: "focus", vertex: 1037, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: qwlCombinedFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 0, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const qQWL = { style: "focus", vertex: 1037, cues: 1, cagemode: "none", cuelabels: 0, focuscolor: "category", focusgroups: qwlCombinedFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 0, color: "cool_wcag", chromeless: 1, lang: "en" };
         await loadPage("/_l/vispub_s0.json", qQWL, 900, 960, 2);
 
         const lockInfo = await evaluate(`(() => {
@@ -512,9 +512,9 @@ async function main() {
             throw new Error(`Qu/Wu/Liu shared layer Y mismatch: ${maxYDiffPx} px`);
         }
 
-        // ---- 3. Marseilles '13 equal-height 3-panel (common locked H_ref ruler camera!) ----
+        // ---- 3. Marseilles '13 equal-height 3-panel (cage-free, balanced az=315 el=22, boosted ribbons/dots, exact H_ref lock!) ----
         // Force identical physical z_step_ratio across K=36/11/9 so all three share exact H_ref = 33.0 * 0.036 = 1.188.
-        const qMars = { cues: 1, cagemode: "ruler", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const qMars = { cues: 1, cagemode: "none", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, color: "cool_wcag", outlinescale: 1.5, dotscale: 1.5, fillboost: 1.45, chromeless: 1, lang: "en" };
         const marsCamExpr = `(() => {
             const v = globalThis.__audit.views[0];
             v.data.zSpacing = { z_step_ratio: 0.036 };
@@ -523,11 +523,11 @@ async function main() {
                 sp.dispatchEvent(new Event("input", { bubbles: true }));
                 sp.dispatchEvent(new Event("change", { bubbles: true }));
             }
-            const az = 45 * Math.PI / 180, el = 35 * Math.PI / 180;
+            const az = 315 * Math.PI / 180, el = 22 * Math.PI / 180;
             const maxZ = v.heightToZ(v.data.maxHeight);
             const cx = 0, cy = 0, cz = maxZ / 2;
             const dist = 2.4;
-            const half = 0.86;
+            const half = 0.94;
             v.controls.target.set(cx, cy, cz);
             v.camera.position.set(cx + dist * Math.cos(az) * Math.cos(el), cy + dist * Math.sin(az) * Math.cos(el), cz + dist * Math.sin(el));
             v.camera.left = -half;
@@ -544,7 +544,7 @@ async function main() {
                 const p = v.camera.position.clone().set(0, 0, z).project(v.camera);
                 return +((1 - p.y) * h / 2).toFixed(2);
             };
-            return { z0_px: proj(0), zTop_px: proj(maxZ), maxZ: +maxZ.toFixed(4), half, zoom: 1.0 };
+            return { z0_px: proj(0), zTop_px: proj(maxZ), maxZ: +maxZ.toFixed(4), half, zoom: 1.0, az_deg: 315, el_deg: 22 };
         })()`;
         const marsAnchors = {};
         for (const [key, sId, outName, zMode] of [
@@ -570,9 +570,9 @@ async function main() {
         }
 
         const manifest = {
-            version: "wave3_publication_minimal",
+            version: "wave4_visnotes_nocage",
             palette_overview: "cool_wcag",
-            palette_focus: "category_8hue_minimal_cage",
+            palette_focus: "category_8hue_nocage_zbracket",
             color_stops: ["#0e2a5c", "#1e5aa8", "#3385c6"],
             min_edge_alpha: 0.72,
             preserve_drawing_buffer: false,
@@ -589,7 +589,12 @@ async function main() {
             },
             marseilles_href_lock: {
                 z_step_ratio: 0.036,
-                frustum_half: 0.86,
+                frustum_half: 0.94,
+                az_deg: 315,
+                el_deg: 22,
+                outlinescale: 1.5,
+                dotscale: 1.5,
+                fillboost: 1.45,
                 max_z0_diff_px: +marsZ0Diff.toFixed(4),
                 max_ztop_diff_px: +marsZTopDiff.toFixed(4),
                 panels: marsAnchors,

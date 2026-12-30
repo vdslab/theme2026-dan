@@ -43,16 +43,16 @@ IEEE PacificVis 2027 VisNotes 改定方針（esa `#9742`）に従い、`viewer_v
 
 ※数値は SwiftShader CPU レンダリング下の実測値であり、ハードウェア GPU 環境ではさらに高速に動作する想定（未実測）。
 
-## 3. Wave 3 出版品質 `cool_wcag` / カテゴリ配色高 DPI 撮影（Track C 新 Fig. 1–3 連携）
+## 3. Wave 4（VisNotes 準拠枠なし再撮影）`cool_wcag` / カテゴリ配色高 DPI 撮影（Track C 新 Fig. 1–3 連携）
 
-- 出力先: `results/experiments/viewer_perf_and_demo_01/renders/`（`capture_manifest.json`、`version: "wave3_publication_minimal"`、全相対パス、`0` console error、全 14 枚 `blank=false`）。
-- Wave 3 主な改善・確認項目:
-  - **等間隔ラベル修正 & 内部識別子清掃**: `isNonUniformHeights` を実間隔差分判定（`diffs[i] - diffs[0] > 1e-4`）へ修正し、`tpami_qu_uniform_overview`（`58 / 58 layers · 947 / 947 edges · Uniform Z`）および `marseilles_qu_overview`（`36 / 36 layers · 126 / 126 edges · Uniform Z`）が `Uniform Z` を正確に表示するよう修正。`baseHeight` は `H_ref` 物理スケーリングに対応し、`"pillar_shared_oblique"` リテラルを `"pillar_shared_tilted"` へ清掃（35° 可視性計算ロジックは温存）。
-  - **最小ケージ・ラベル非表示・カテゴリ配色**: `cagemode=minimal|ruler`、`cuelabels=0`（`<3 pt` WebGL スプライト文字の抑止）、`focuscolor=category`＋`focusgroups`（8 色控えめカテゴリ配色、未指定辺はミュートスレート `#6e85a8`）を実装。
-  - `TPAMI '13-'20`: `Qu uniform` (`357` dc, `Uniform Z`) vs `Free seed 4` (`244` dc, `Adaptive Z`), `L1–L5` 5 層スライス (`256` dc, `zoom=1.22`, `cagemode=minimal`), `Shuicheng Yan` (`id=285`, `602` dc, 貫通警告リング 2 箇所: `L11` id=532 `[942.3, 1028.5]` / `L21` id=680 `[942.3, 614.1]`, 6/5 柱クリムゾン帯 `L0/L1/L2/L3/L9`、ローランク青紫、顔/GAN ティール、`NUS-PRO` 黄土橋), `Ming-Hsuan Yang` (`id=689`, `481` dc)。
-  - `Vispubdata LCC`: 等間隔 vs 適応間隔同期 2 画面 (`3200×1600`, `243` dc), `L15–L19` 5 層スライス (`254` dc), `Hanspeter Pfister` (`id=956`, `741` dc, ティール connectomics `L10/L11/L15`、プラム集合・経路 `UpSet L13`/`Domino L20`/`LineUp L25`、黄土ゲノム `HiPiler L4`、レンガ赤 ML `LSTMVis L15`)。
-  - **`Qu ↔ Wu ↔ Liu` 完全固定カメラ 0.000 px ジャンプ証明**: `focuszoom=0`＋統合バウンディングボックス固定カメラ（`union_zoom=1.7714`）で 3 者を撮影し、共有層 `L11_TopicComp`（`1157.569 px`）、`L25_OpinionSeer`（`688.733 px`）、`L26_LoyalTracker`（`657.882 px`）の垂直ズレ **`max_y_diff_px = 0`** を自動検証（`sharedQW=7, sharedQWL=3`）。
-  - **`Marseilles '13` 等高 `H_ref` 3 パネル**: `z_step_ratio=0.036`・直交視錐台 `±0.86` 固定により、`Qu` (`K=36`, `226` dc, `Uniform Z`) / `Anchored seed 2` (`K=11`, `77` dc, `Adaptive Z`) / `Free seed 4` (`K=9`, `65` dc, `Adaptive Z`) すべて `z0_px=1346.58`, `zTop_px=373.42`, `maxZ=1.188`（`max_z0_diff_px = 0`, `max_ztop_diff_px = 0`）。
+- 出力先: `results/experiments/viewer_perf_and_demo_01/renders/`（`capture_manifest.json`、`version: "wave4_visnotes_nocage"`、全相対パス、`0` console error、全 14 枚 `blank=false`）。
+- Wave 4 主な改善・確認項目（60 秒動画は Wave 3 のまま維持・再収録不要）:
+  - **枠なし白地スタイル（`cagemode=none`）**: *Qu et al. (2017) Fig. 1* 等の視覚文法にならい、床・天井・菱形ワイヤーフレーム枠・`z=0` 投影影を完全撤去（`Focus` モード `Yan`/`Yang`/`Pfister`/`Qu`/`Wu`/`Liu` の細い青い縦 Z ブラケットのみ維持）。`cuelabels=0`・`Uniform Z` 判定修正・`"pillar_shared_tilted"` 清掃も継続維持。
+  - **輪郭・頂点強調パラメータ**: `?outlinescale=`, `?dotscale=`, `?fillboost=` を追加（既定 `1.0`、`edge_alpha >= 0.72` 維持）。`TPAMI` / `Vispubdata` overview・slice は `1.15/1.15`、`Marseilles '13` は `1.5/1.5/1.45` を適用して小三角の視認性を大幅に改善。
+  - `TPAMI '13-'20`: `Qu uniform` (`347` dc, `Uniform Z`) vs `Free seed 4` (`233` dc, `Adaptive Z`), `L1–L5` 5 層スライス (`233` dc, `zoom=1.22`), `Shuicheng Yan` (`id=285`, `563` dc, 貫通警告リング 2 箇所・カテゴリ帯・アンカー再計測), `Ming-Hsuan Yang` (`id=689`, `449` dc)。
+  - `Vispubdata LCC`: 等間隔 vs 適応間隔同期 2 画面 (`3200×1600`, `233` dc), `L15–L19` 5 層スライス (`233` dc), `Hanspeter Pfister` (`id=956`, `686` dc, ティール connectomics・プラム集合/経路・黄土ゲノム・レンガ赤 ML・アンカー再計測)。
+  - **`Qu ↔ Wu ↔ Liu` 完全固定カメラ 0.000 px ジャンプ証明**: `focuszoom=0`＋統合バウンディングボックス固定カメラ（`union_zoom=1.7714`）で 3 者を枠なし再撮影し、共有層 `L11_TopicComp`（`1157.569 px`）、`L25_OpinionSeer`（`688.733 px`）、`L26_LoyalTracker`（`657.882 px`）の垂直ズレ **`max_y_diff_px = 0`** を自動検証（`sharedQW=7, sharedQWL=3`）。
+  - **`Marseilles '13` 等高 `H_ref` 3 パネル**: `45°/135°/225°/315°`・`el=22°/26°/35°` 比較から、3 パネルが中央で最も均衡し視差ズレも少ない共通 **`az=315°, el=22°`** を採用。`z_step_ratio=0.036`・直交視錐台 `±0.94` 固定により、`Qu` (`K=36`, `215` dc, `Uniform Z`) / `Anchored seed 2` (`K=11`, `65` dc, `Adaptive Z`) / `Free seed 4` (`K=9`, `53` dc, `Adaptive Z`) すべて `z0_px=1363.88`, `zTop_px=356.12`, `maxZ=1.188`（`max_z0_diff_px = 0`, `max_ztop_diff_px = 0`）。
 
 ## 4. Wave 3 60 秒デモ動画収録（匿名化・完全固定カメラ検証済み）
 
