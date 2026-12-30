@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ja" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ハイパーグラフ層配置ビューア</title>
+    <title>Layered Hypergraph Visualization Viewer</title>
     <script type="importmap">
     {
         "imports": {
@@ -335,6 +335,10 @@
             background: linear-gradient(90deg, #4f8f7d, #a3a86b, #d4a25e, #c97b5d);
             border-color: #64748b;
         }
+        .gradient[data-color-mode="cool_wcag"] {
+            background: linear-gradient(90deg, #0e2a5c, #1e5aa8, #3385c6);
+            border-color: #0e2a5c;
+        }
         .degree-legend .muted { font-size: .67rem; }
         .swatch-row {
             display: flex;
@@ -369,6 +373,10 @@
         .swatch-line[data-color-mode="layer_multi"] {
             background: linear-gradient(90deg, #4f8f7d, #a3a86b, #d4a25e, #c97b5d);
             border-color: #64748b;
+        }
+        .swatch-line[data-color-mode="cool_wcag"] {
+            background: linear-gradient(90deg, #0e2a5c, #1e5aa8, #3385c6);
+            border-color: #0e2a5c;
         }
         .swatch-ctx {
             width: .82rem;
@@ -433,60 +441,61 @@
 </head>
 <body>
     <header class="top">
-        <h1 id="app-title">ハイパーグラフ層配置ビューア</h1>
+        <h1 id="app-title">Layered Hypergraph Visualization Viewer</h1>
         <div class="actions">
-            <label class="file-button"><span id="label-file-a">配置 A を開く</span><input id="file-a" type="file" accept=".json,application/json" aria-label="配置 A の JSON" disabled></label>
-            <label class="file-button"><span id="label-file-b">配置 B を開く</span><input id="file-b" type="file" accept=".json,application/json" aria-label="配置 B の JSON" disabled></label>
-            <button id="remove-b" type="button" hidden>配置 B を閉じる</button>
+            <label class="file-button"><span id="label-file-a">Open Layout A</span><input id="file-a" type="file" accept=".json,application/json" aria-label="Layout A JSON" disabled></label>
+            <label class="file-button"><span id="label-file-b">Open Layout B</span><input id="file-b" type="file" accept=".json,application/json" aria-label="Layout B JSON" disabled></label>
+            <button id="remove-b" type="button" hidden>Close Layout B</button>
             <span class="divider" aria-hidden="true"></span>
-            <button id="reset-view" type="button">視点を戻す</button>
-            <button id="focus-zoom" type="button" disabled>1-hop 拡大</button>
-            <button id="export-png" type="button" disabled title="現在の WebGL ビューを高解像度 PNG（最大 4096 px）で保存">PNG 保存</button>
+            <button id="reset-view" type="button">Reset View</button>
+            <button id="focus-zoom" type="button" disabled>1-hop Zoom</button>
+            <button id="export-png" type="button" disabled title="Export the current WebGL view as a high-resolution PNG (up to 4096 px)">Save PNG</button>
             <span class="divider" aria-hidden="true"></span>
-            <label class="inline-control"><span id="label-lang">言語</span>
-                <select id="lang-mode" aria-label="表示言語">
-                    <option value="ja" selected>日本語</option>
-                    <option value="en">English</option>
+            <label class="inline-control"><span id="label-lang">Lang</span>
+                <select id="lang-mode" aria-label="Interface language">
+                    <option value="ja">Japanese</option>
+                    <option value="en" selected>English</option>
                 </select>
             </label>
         </div>
     </header>
-    <p id="status" class="status" role="status" aria-live="polite">ビューアを読み込み中…</p>
+    <p id="status" class="status" role="status" aria-live="polite">Loading viewer...</p>
     <noscript>JavaScript is required to run this viewer.</noscript>
     <main class="workspace">
-        <aside id="sidebar" aria-label="表示と選択">
+        <aside id="sidebar" aria-label="Display and selection">
             <section class="controls" aria-labelledby="style-title">
-                <h2 id="style-title">表示モード</h2>
-                <div id="global-style" class="mode-group three-col" role="group" aria-label="表示モード">
-                    <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">2.5D 全体</button>
-                    <button type="button" class="mode-btn" data-style="outline" aria-pressed="false">輪郭強調</button>
+                <h2 id="style-title">View Mode</h2>
+                <div id="global-style" class="mode-group three-col" role="group" aria-label="View mode">
+                    <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">2.5D Overview</button>
+                    <button type="button" class="mode-btn" data-style="outline" aria-pressed="false">Outline</button>
                     <button type="button" class="mode-btn" data-style="focus" aria-pressed="false">1-hop Focus</button>
                 </div>
                 <div class="field">
-                    <span id="label-color-mode" class="sub-label">ポリゴン色</span>
-                    <div id="color-mode" class="mode-group" role="group" aria-label="ポリゴン配色モード">
-                        <button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="true">層別ソフト多色</button>
-                        <button type="button" class="mode-btn" data-color="mono_blue" aria-pressed="false">単色ブルー</button>
+                    <span id="label-color-mode" class="sub-label">Polygon Color</span>
+                    <div id="color-mode" class="mode-group three-col" role="group" aria-label="Polygon color mode">
+                        <button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="true">Layer Multi</button>
+                        <button type="button" class="mode-btn" data-color="cool_wcag" aria-pressed="false">Cool WCAG</button>
+                        <button type="button" class="mode-btn" data-color="mono_blue" aria-pressed="false">Mono Blue</button>
                     </div>
                 </div>
                 <div class="chip-grid">
-                    <label class="toggle-chip" id="chip-pillars" title="2 層以上に跨る共有頂点を陰影付き円柱 InstancedMesh（垂直スレート #64748b）で接続表示"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">共有柱</span></label>
-                    <label class="toggle-chip" id="chip-hubpillars" title="全範囲表示で上位ハブ頂点 8 本の共有柱を強調表示（共有柱トグルから独立動作）"><input id="hubpillars-toggle" type="checkbox"><span id="label-hubpillars">上位ハブ柱</span></label>
-                    <label class="toggle-chip" id="chip-cues" title="層平面スラブ・基準枠・Z 軸目盛り・床投影ガイドを表示"><input id="cues-toggle" type="checkbox" checked><span id="label-cues">基準スラブ・枠</span></label>
-                    <label class="toggle-chip" id="chip-fillet" title="ポリゴン角を凸安全フィレット（最大 7%）で丸め、元頂点に円形マーカーを表示"><input id="fillet-toggle" type="checkbox" checked><span id="label-fillet">角丸輪郭</span></label>
-                    <label class="toggle-chip" id="chip-pierce" title="選択頂点の主柱が非所属ポリゴンを貫通する交点に警告リングを表示"><input id="pierce-toggle" type="checkbox" checked><span id="label-pierce">貫通リング</span></label>
-                    <label class="toggle-chip" id="chip-zghost" title="Z スライス範囲外の層を極薄ゴーストで残し範囲内を強調"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z 帯ゴースト</span></label>
-                    <label class="toggle-chip" id="chip-dispghost" title="有界 XY 緩和による初期位置から緩和後位置への変位ベクトルを底面 z=0 に表示"><input id="dispghost-toggle" type="checkbox" disabled><span id="label-dispghost">XY 変位線</span></label>
+                    <label class="toggle-chip" id="chip-pillars" title="Show depth-tested InstancedMesh cylinders connecting shared vertices across layers (slate #64748b)"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">Shared Pillars</span></label>
+                    <label class="toggle-chip" id="chip-hubpillars" title="Highlight top 8 hub pillars in overview (independent of the Shared Pillars toggle)"><input id="hubpillars-toggle" type="checkbox"><span id="label-hubpillars">Top Hubs</span></label>
+                    <label class="toggle-chip" id="chip-cues" title="Show translucent layer slabs, reference frames, Z-axis ticks, and floor drop guides"><input id="cues-toggle" type="checkbox" checked><span id="label-cues">Slabs &amp; Guides</span></label>
+                    <label class="toggle-chip" id="chip-fillet" title="Apply convex-safe rounded corner fillets (up to 7% inset) with circular markers on original vertices"><input id="fillet-toggle" type="checkbox" checked><span id="label-fillet">Rounded</span></label>
+                    <label class="toggle-chip" id="chip-pierce" title="Highlight intersections where the selected vertex pillar pierces non-member polygons"><input id="pierce-toggle" type="checkbox" checked><span id="label-pierce">Pierce Rings</span></label>
+                    <label class="toggle-chip" id="chip-zghost" title="Keep layers outside the active Z slice as faint ghosts while emphasizing the slice band"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z-Slice Ghost</span></label>
+                    <label class="toggle-chip" id="chip-dispghost" title="Show bounded XY relaxation displacement vectors from initial to relaxed positions on z=0"><input id="dispghost-toggle" type="checkbox" disabled><span id="label-dispghost">XY Displ.</span></label>
                 </div>
             </section>
             <section class="controls" aria-labelledby="camera-title">
-                <h2 id="camera-title">視点</h2>
-                <div id="elevation-presets" class="preset-row two-col" role="group" aria-label="仰角プリセット">
+                <h2 id="camera-title">Viewpoint</h2>
+                <div id="elevation-presets" class="preset-row two-col" role="group" aria-label="Elevation presets">
                     <button type="button" class="preset-btn" data-el="35" aria-pressed="true">2.5D (35°)</button>
                     <button type="button" class="preset-btn" data-el="90" aria-pressed="false">Top (2D)</button>
                 </div>
-                <span id="label-azimuth" class="sub-label">4方位 (35° 斜投影)</span>
-                <div id="azimuth-presets" class="preset-row" role="group" aria-label="方位プリセット">
+                <span id="label-azimuth" class="sub-label">4-Azimuth (35° View)</span>
+                <div id="azimuth-presets" class="preset-row" role="group" aria-label="Azimuth presets">
                     <button type="button" class="preset-btn" data-az="45" aria-pressed="true">45°</button>
                     <button type="button" class="preset-btn" data-az="135" aria-pressed="false">135°</button>
                     <button type="button" class="preset-btn" data-az="225" aria-pressed="false">225°</button>
@@ -494,81 +503,81 @@
                 </div>
             </section>
             <section class="controls" aria-labelledby="layers-title">
-                <h2 id="layers-title">レイヤー</h2>
+                <h2 id="layers-title">Layers</h2>
                 <div class="bounds">
-                    <label class="field"><span id="label-low">下限</span><input type="number" id="layer-low" step="any" value="0"></label>
-                    <label class="field"><span id="label-high">上限</span><input type="number" id="layer-high" step="any" value="0"></label>
-                    <button id="all-layers" type="button">全範囲</button>
+                    <label class="field"><span id="label-low">Min</span><input type="number" id="layer-low" step="any" value="0"></label>
+                    <label class="field"><span id="label-high">Max</span><input type="number" id="layer-high" step="any" value="0"></label>
+                    <button id="all-layers" type="button">All</button>
                 </div>
                 <label class="field">
-                    <span class="field-head"><span id="label-spacing">層の間隔</span><output id="spacing-value" for="spacing">1.0×</output></span>
+                    <span class="field-head"><span id="label-spacing">Layer Spacing</span><output id="spacing-value" for="spacing">1.0×</output></span>
                     <input id="spacing" type="range" min="0.4" max="5" step="0.1" value="1">
                 </label>
                 <label class="field">
-                    <span class="field-head"><span id="label-expand">Focus 帯 Z 展開</span><output id="expand-value" for="expand">1.0×</output></span>
+                    <span class="field-head"><span id="label-expand">Focus Z-Expand</span><output id="expand-value" for="expand">1.0×</output></span>
                     <input id="expand" type="range" min="1.0" max="2.5" step="0.1" value="1.0">
                 </label>
                 <div class="field">
-                    <span id="label-zspacing" class="sub-label">Z 間隔</span>
-                    <div id="zspacing-mode" class="mode-group" role="group" aria-label="Z 間隔モード">
-                        <button type="button" class="mode-btn" data-zspacing="uniform" aria-pressed="false">等間隔</button>
-                        <button type="button" class="mode-btn" data-zspacing="adaptive" aria-pressed="true">適応間隔</button>
+                    <span id="label-zspacing" class="sub-label">Z-Spacing</span>
+                    <div id="zspacing-mode" class="mode-group" role="group" aria-label="Z-spacing mode">
+                        <button type="button" class="mode-btn" data-zspacing="uniform" aria-pressed="false">Uniform</button>
+                        <button type="button" class="mode-btn" data-zspacing="adaptive" aria-pressed="true">Adaptive</button>
                     </div>
-                    <button id="compare-zspacing" type="button" class="preset-btn" disabled title="配置 A を等間隔・配置 B を適応間隔で 2 画面比較">A:等間隔 / B:適応間隔</button>
+                    <button id="compare-zspacing" type="button" class="preset-btn" disabled title="Side-by-side comparison: Layout A Uniform vs. Layout B Adaptive">Compare A:Uniform / B:Adaptive</button>
                     <p id="zspacing-info" class="muted" aria-live="polite"></p>
                 </div>
             </section>
             <section class="controls" aria-labelledby="vertex-title">
-                <div class="row"><h2 id="vertex-title">頂点を追跡</h2><button id="clear-node" type="button" disabled>解除</button></div>
-                <label class="field"><span id="label-query">名前・ID で検索</span><input id="node-query" type="search" autocomplete="off" placeholder="頂点名または ID…"></label>
-                <select id="node-results" size="4" aria-label="追跡する頂点"></select>
-                <p id="vertex-hint" class="muted">3D ステージや XY マップからも選択できます。</p>
+                <div class="row"><h2 id="vertex-title">Track Vertex</h2><button id="clear-node" type="button" disabled>Clear</button></div>
+                <label class="field"><span id="label-query">Search by name or ID</span><input id="node-query" type="search" autocomplete="off" placeholder="Vertex name or ID..."></label>
+                <select id="node-results" size="4" aria-label="Vertex to track"></select>
+                <p id="vertex-hint" class="muted">Click any vertex in the 3D stage or XY map to select.</p>
                 <div id="node-details" hidden></div>
             </section>
         </aside>
         <div id="panes" class="panes">
-            <section id="pane-a" class="pane" aria-label="配置 A">
+            <section id="pane-a" class="pane" aria-label="Layout A">
                 <div class="pane-head">
                     <div class="pane-title">
-                        <h2><span class="pane-name">配置 A</span> <span class="dataset"></span></h2>
+                        <h2><span class="pane-name">Layout A</span> <span class="dataset"></span></h2>
                         <p class="counts muted"></p>
                     </div>
                 </div>
                 <div class="stage"><div class="hover-tooltip" role="tooltip" hidden></div></div>
                 <div class="pane-foot">
-                    <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 A の XY マップ"></canvas></figure>
+                    <figure><figcaption class="overview-caption">XY Map</figcaption><canvas class="overview" aria-label="Layout A XY map"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">セージ → オリーブ → サンド → テラコッタ</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">Layer soft multi (low → high)</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">Sage → Olive → Sand → Terracotta</span></div>
                         <div class="swatch-row">
-                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
-                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡スレート）</span></span>
-                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">垂直共有柱（スレート）</span></span>
-                            <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
-                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
-                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>
+                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus edges (layer soft multi)</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context edges (pale slate)</span></span>
+                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">Vertical pillar (slate)</span></span>
+                            <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">Contact socket</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">Pierce warning ring</span></span>
+                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY displacement</span></span>
                         </div>
                     </div>
                 </div>
             </section>
-            <section id="pane-b" class="pane" aria-label="配置 B" hidden>
+            <section id="pane-b" class="pane" aria-label="Layout B" hidden>
                 <div class="pane-head">
                     <div class="pane-title">
-                        <h2><span class="pane-name">配置 B</span> <span class="dataset"></span></h2>
+                        <h2><span class="pane-name">Layout B</span> <span class="dataset"></span></h2>
                         <p class="counts muted"></p>
                     </div>
                 </div>
                 <div class="stage"><div class="hover-tooltip" role="tooltip" hidden></div></div>
                 <div class="pane-foot">
-                    <figure><figcaption class="overview-caption">XY マップ</figcaption><canvas class="overview" aria-label="配置 B の XY マップ"></canvas></figure>
+                    <figure><figcaption class="overview-caption">XY Map</figcaption><canvas class="overview" aria-label="Layout B XY map"></canvas></figure>
                     <div class="legend-stack">
-                        <div class="degree-legend"><h3 class="legend-degree-title">層別ソフト多色（下層 → 上層）</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">セージ → オリーブ → サンド → テラコッタ</span></div>
+                        <div class="degree-legend"><h3 class="legend-degree-title">Layer soft multi (low → high)</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">Sage → Olive → Sand → Terracotta</span></div>
                         <div class="swatch-row">
-                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus 辺（層別ソフト多色・濃色輪郭）</span></span>
-                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context 辺（淡スレート）</span></span>
-                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">垂直共有柱（スレート）</span></span>
-                            <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">接地ソケット</span></span>
-                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">貫通警告リング</span></span>
-                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY 変位線</span></span>
+                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus edges (layer soft multi)</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context edges (pale slate)</span></span>
+                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">Vertical pillar (slate)</span></span>
+                            <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">Contact socket</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">Pierce warning ring</span></span>
+                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY displacement</span></span>
                         </div>
                     </div>
                 </div>
