@@ -38,14 +38,14 @@ const AUDIT_SEAM = "    const params = new URLSearchParams(window.location.searc
 const DEFAULT_DATASETS = {
     tpami: {
         name: "DBLP-TPAMI '13-'20",
-        a: "results/experiments/visnotes_fixed_height_final_01/layouts/dblp_tpami_2020/proposed_free_seed0__H_ref__two_elev_wf_best.json",
-        b: "results/experiments/visnotes_fixed_height_final_01/layouts/dblp_tpami_2020/greedy_firstfit_seed0__H_ref__wf_best.json",
+        a: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/dblp_tpami_2020/proposed_free_seed4__H_ref__two_elev_wf_best.json",
+        b: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/dblp_tpami_2020/greedy_firstfit_seed0__H_ref__uniform.json",
         hubVertex: "285",
     },
     vispubdata: {
         name: "Vispubdata '10-'21 LCC",
-        a: "results/experiments/visnotes_fixed_height_final_01/layouts/vispubdata_2010_2021_lcc/proposed_fixedxy_seed0__H_ref__two_elev_wf_best.json",
-        b: "results/experiments/visnotes_fixed_height_final_01/layouts/vispubdata_2010_2021_lcc/greedy_firstfit_seed0__H_ref__wf_best.json",
+        a: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/vispubdata_2010_2021_lcc/proposed_fixedxy_seed0__H_ref__two_elev_wf_best.json",
+        b: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/vispubdata_2010_2021_lcc/greedy_firstfit_seed0__H_ref__uniform.json",
         hubVertex: "1037",
     },
     tvcg: {
@@ -74,10 +74,16 @@ function findBrowser() {
     throw new Error("Chrome or Edge executable not found. Set CHROME_BIN.");
 }
 
-function resolveDataPath(p, mainRepoRoot) {
+function resolveDataPath(p, mainRepoRoot, trackARoot = null) {
     if (isAbsolute(p)) return p;
-    const wt = resolve(root, p);
-    if (existsSync(wt)) return wt;
+    const candidates = [
+        resolve(root, p),
+        ...(trackARoot ? [resolve(trackARoot, p)] : []),
+        resolve(mainRepoRoot, p),
+    ];
+    for (const cand of candidates) {
+        if (existsSync(cand)) return cand;
+    }
     return resolve(mainRepoRoot, p);
 }
 
@@ -286,6 +292,8 @@ async function main() {
     const ref = getArg(argv, "--ref", null);
     const tag = getArg(argv, "--tag", ref ? `ref_${ref}` : "after_tier1");
     const mainRepoRoot = resolve(getArg(argv, "--main-repo", root));
+    const trackARoot = getArg(argv, "--track-a-root", null) ? resolve(getArg(argv, "--track-a-root")) : null;
+    const colorMode = getArg(argv, "--color", "cool_wcag");
     const datasetsArg = getArg(argv, "--datasets", "tpami,vispubdata,tvcg").split(",").map((s) => s.trim()).filter(Boolean);
     const frames = Number.parseInt(getArg(argv, "--frames", "24"), 10);
     const width = Number.parseInt(getArg(argv, "--width", "1280"), 10);
@@ -298,8 +306,8 @@ async function main() {
     const selected = datasetsArg.map((key) => {
         const meta = DEFAULT_DATASETS[key];
         if (!meta) throw new Error(`Unknown dataset key: ${key}`);
-        const aAbs = resolveDataPath(meta.a, mainRepoRoot);
-        const bAbs = resolveDataPath(meta.b, mainRepoRoot);
+        const aAbs = resolveDataPath(meta.a, mainRepoRoot, trackARoot);
+        const bAbs = resolveDataPath(meta.b, mainRepoRoot, trackARoot);
         return {
             key,
             ...meta,
@@ -461,10 +469,10 @@ async function main() {
 
         const results = [];
         for (const ds of selected) {
-            const singleUrl = `${base}/viewer_visnotes.html?a=/_data/${ds.key}_a.json&cues=1&anonymize=1&spacing=1.0&pierce=1`;
+            const singleUrl = `${base}/viewer_visnotes.html?a=/_data/${ds.key}_a.json&cues=1&anonymize=1&spacing=1.0&pierce=1&color=${encodeURIComponent(colorMode)}`;
             results.push(await runCase(send, evaluate, wait, singleUrl, frames, "single", ds));
             if (includeDual && routes.has(`/_data/${ds.key}_b.json`)) {
-                const dualUrl = `${base}/viewer_visnotes.html?a=/_data/${ds.key}_a.json&b=/_data/${ds.key}_b.json&cues=1&anonymize=1&spacing=1.0&pierce=1`;
+                const dualUrl = `${base}/viewer_visnotes.html?a=/_data/${ds.key}_a.json&b=/_data/${ds.key}_b.json&cues=1&anonymize=1&spacing=1.0&pierce=1&color=${encodeURIComponent(colorMode)}`;
                 results.push(await runCase(send, evaluate, wait, dualUrl, frames, "synced-dual", ds));
             }
         }

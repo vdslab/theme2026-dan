@@ -502,8 +502,8 @@ function sampleCoolWcagColor(tNorm, themeKey = "light") {
         const lift = 0.45 + 0.15 * u;
         outline = rgbToHex(r + (1 - r) * lift, g + (1 - g) * lift, bl + (1 - bl) * lift);
     } else {
-        // Darken contour to 0.82 so even alpha=0.72 on #ffffff stays WCAG >= 3.0:1 across the full ramp.
-        const dark = 0.82;
+        // Match Track C joint_layout_plot_style.py rim_scale so alpha=0.72 stays WCAG >= 3.48:1 on #ffffff.
+        const dark = 0.62 + 0.10 * u;
         outline = rgbToHex(r * dark, g * dark, bl * dark);
     }
     return { fill, outline, fillScale: 1.0, edgeScale: 1.0 };

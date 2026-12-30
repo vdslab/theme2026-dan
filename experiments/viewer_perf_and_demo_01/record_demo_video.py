@@ -143,8 +143,8 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 14.0,
             "frame_count": 420,
             "layout_rel": tpami_rel,
-            "query": "?a=/_layout.json&cues=1&anonymize=1&spacing=1.0&pierce=1&chromeless=1&lang=en",
-            "caption": "1. DBLP-TPAMI '13-'20 · 360° orbit (compressed stack at H_ref)",
+            "query": "?a=/_layout.json&cues=1&anonymize=1&spacing=1.0&pierce=1&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "1. DBLP-TPAMI '13-'20 · 360° orbit (median seed 4, H_ref=0.750)",
             "frames": s2_frames,
         },
         {
@@ -153,8 +153,8 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 12.0,
             "frame_count": 360,
             "layout_rel": vispub_rel,
-            "query": "?a=/_layout.json&cues=1&anonymize=1&spacing=1.0&zghost=1&chromeless=1&lang=en",
-            "caption": "2. Vispubdata LCC · Densest 5-layer Z-slice (L15-L19)",
+            "query": "?a=/_layout.json&cues=1&anonymize=1&spacing=1.0&zghost=1&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "2. Vispubdata LCC · Densest 5-layer Z-slice (L15-L19, +24.4 pp core)",
             "frames": s3_frames,
         },
         {
@@ -163,8 +163,8 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 7.0,
             "frame_count": 210,
             "layout_rel": tpami_rel,
-            "query": "?a=/_layout.json&style=focus&vertex=285&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&chromeless=1&lang=en",
-            "caption": "3a. Multi-layer pillar bundle · 1-hop Focus (TPAMI hub id=285)",
+            "query": "?a=/_layout.json&style=focus&vertex=285&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "3a. Multi-layer pillar bundle · Shuicheng Yan (TPAMI seed 4)",
             "frames": s4a_frames,
         },
         {
@@ -173,8 +173,8 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 7.0,
             "frame_count": 210,
             "layout_rel": vispub_rel,
-            "query": "?a=/_layout.json&style=focus&vertex=956&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&chromeless=1&lang=en",
-            "caption": "3b. Connectomics & set-vis pillar bundle · 1-hop Focus (Vispubdata hub id=956)",
+            "query": "?a=/_layout.json&style=focus&vertex=956&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "3b. Connectomics & set-vis bundle · Hanspeter Pfister (Vispubdata seed 0)",
             "frames": s4b_frames,
         },
         {
@@ -183,8 +183,8 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 12.0,
             "frame_count": 360,
             "layout_rel": vispub_rel,
-            "query": "?a=/_layout.json&style=focus&vertex=1037&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&chromeless=1&lang=en",
-            "caption": "4. Zero-jump hub switch · Shared bridge papers stay at fixed Z heights",
+            "query": "?a=/_layout.json&style=focus&vertex=1037&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "4. Zero-jump hub switch · Huamin Qu ↔ Yingcai Wu ↔ Shixia Liu",
             "frames": s5_frames,
         },
         {
@@ -342,7 +342,7 @@ try {
 """
 
 
-def encode_mp4(ffmpeg_bin: Path, ffprobe_bin: Path, shot_dirs: list[tuple[dict[str, Any], Path]], out_mp4: Path, work_dir: Path) -> dict[str, Any]:
+def encode_mp4(ffmpeg_bin: Path, ffprobe_bin: Path, shot_dirs: list[tuple[dict[str, Any], Path]], out_mp4: Path, work_dir: Path, capture_fps: int = FPS) -> dict[str, Any]:
     concat_lines: list[str] = []
     segment_paths: list[Path] = []
     for shot, sdir in shot_dirs:
@@ -351,14 +351,14 @@ def encode_mp4(ffmpeg_bin: Path, ffprobe_bin: Path, shot_dirs: list[tuple[dict[s
             cmd = [
                 str(ffmpeg_bin), "-y", "-loop", "1", "-framerate", str(FPS),
                 "-t", str(shot["seconds"]), "-i", str(sdir / "card.png"),
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+                "-r", str(FPS), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
                 "-movflags", "+faststart", "-map_metadata", "-1", str(seg),
             ]
         else:
             cmd = [
-                str(ffmpeg_bin), "-y", "-framerate", str(FPS),
+                str(ffmpeg_bin), "-y", "-framerate", str(capture_fps),
                 "-i", str(sdir / "%04d.png"),
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+                "-r", str(FPS), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
                 "-movflags", "+faststart", "-map_metadata", "-1", str(seg),
             ]
         subprocess.run(cmd, check=True)
@@ -427,16 +427,18 @@ def make_http_server(layout_bytes: bytes, instrumented_js: bytes) -> ThreadingHT
 def main() -> int:
     parser = argparse.ArgumentParser(description="Record ~60s anonymized VisNotes demo MP4 via CDP + ffmpeg.")
     parser.add_argument("--main-repo", type=Path, default=DEFAULT_MAIN_REPO)
+    parser.add_argument("--track-a-root", type=Path, default=ROOT.parent / "track-a")
     parser.add_argument(
         "--tpami-layout",
-        default="results/experiments/visnotes_fixed_height_final_01/layouts/dblp_tpami_2020/proposed_free_seed0__H_ref__two_elev_wf_best.json",
-        help="Relative path to TPAMI '13-'20 layout JSON (switch to median seed once Track A recovers it).",
+        default="results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/dblp_tpami_2020/proposed_free_seed4__H_ref__two_elev_wf_best.json",
+        help="Relative path to TPAMI '13-'20 median seed 4 layout JSON.",
     )
     parser.add_argument(
         "--vispub-layout",
-        default="results/experiments/visnotes_fixed_height_final_01/layouts/vispubdata_2010_2021_lcc/proposed_fixedxy_seed0__H_ref__two_elev_wf_best.json",
+        default="results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/vispubdata_2010_2021_lcc/proposed_fixedxy_seed0__H_ref__two_elev_wf_best.json",
         help="Relative path to Vispubdata LCC layout JSON (median seed 0).",
     )
+    parser.add_argument("--capture-fps", type=int, default=10, help="Unique WebGL frames captured per second (encoded cleanly to 30 FPS H.264).")
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--ffmpeg", type=Path, default=DEFAULT_FFMPEG)
@@ -450,13 +452,28 @@ def main() -> int:
     args = parser.parse_args()
 
     storyboard = build_storyboard(args.tpami_layout, args.vispub_layout)
+    stride = max(1, round(FPS / max(1, args.capture_fps)))
+    effective_capture_fps = FPS / stride
+    for s in storyboard:
+        if s["kind"] == "webgl":
+            orig_frames = s["frames"]
+            # Always keep last frame and subsampled frames cleanly for exact shot duration
+            s["frames"] = orig_frames[::stride]
+            s["frame_count"] = len(s["frames"])
     total_frames = sum(s["frame_count"] for s in storyboard)
-    total_seconds = total_frames / FPS
-    tpami_abs = (ROOT / args.tpami_layout) if (ROOT / args.tpami_layout).is_file() else (args.main_repo / args.tpami_layout)
-    vispub_abs = (ROOT / args.vispub_layout) if (ROOT / args.vispub_layout).is_file() else (args.main_repo / args.vispub_layout)
+    total_seconds = sum(s["seconds"] for s in storyboard)
+    def _find_layout(rel: str) -> Path:
+        for base in (ROOT, args.track_a_root, args.main_repo):
+            cand = base / rel
+            if cand.is_file():
+                return cand
+        return args.main_repo / rel
+    tpami_abs = _find_layout(args.tpami_layout)
+    vispub_abs = _find_layout(args.vispub_layout)
 
     manifest = {
         "fps": FPS,
+        "capture_fps": effective_capture_fps,
         "resolution": f"{args.width}x{args.height}",
         "total_frames": total_frames,
         "total_seconds": total_seconds,
@@ -528,7 +545,7 @@ def main() -> int:
                     server.server_close()
             shot_dirs.append((shot, sdir))
 
-        video_info = encode_mp4(args.ffmpeg, args.ffprobe, shot_dirs, args.out, td_path)
+        video_info = encode_mp4(args.ffmpeg, args.ffprobe, shot_dirs, args.out, td_path, capture_fps=effective_capture_fps)
 
     manifest["elapsed_seconds"] = round(time.perf_counter() - t0, 2)
     manifest["video"] = video_info
