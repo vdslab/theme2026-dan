@@ -378,11 +378,12 @@ async function main() {
             })()`,
         );
 
-        // S. Yan close-up (L0-L9 + ghosted L10-L24, ctxpillars=0, bracket=simple, el=32 deg)
+        // S. Yan close-up (L0-L9 + ghosted L10-L24, ctxpillars=0, bracket=simple, translucent glass fill)
         const qYanClose = {
             style: "focus", vertex: 285, cues: 1, cagemode: "none", cuelabels: 0,
             ctxpillars: 0, bracket: "simple",
             focuscolor: "category", focusgroups: yanFG, highlightedges: YAN_HIGHLIGHT,
+            focusalpha: 0.34, focussat: 0.72,
             low: 0, high: 9, zghost: 1,
             anonymize: 0, spacing: 1.0, pierce: 0, focuszoom: 0, color: "cool_wcag", chromeless: 1, lang: "en",
         };
@@ -459,6 +460,7 @@ async function main() {
             style: "focus", vertex: 956, cues: 1, cagemode: "none", cuelabels: 0,
             ctxpillars: 0, bracket: "simple",
             focuscolor: "category", focusgroups: pfisterFG, highlightedges: PFISTER_HIGHLIGHT,
+            focusalpha: 0.34, focussat: 0.72,
             low: 10, high: 25, zghost: 1,
             anonymize: 0, spacing: 1.0, pierce: 0, focuszoom: 0, color: "cool_wcag", chromeless: 1, lang: "en",
         };

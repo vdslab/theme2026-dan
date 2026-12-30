@@ -521,22 +521,37 @@ const FOCUS_CATEGORY_PALETTE = [
     "#b3623d", // terracotta
 ];
 
-function sampleFocusCategoryColor(edge, colorMap, themeKey = "light") {
-    let fillHex = colorMap?.get(String(edge?.id));
-    if (!fillHex) {
+function adjustFocusFillHex(hex, satScale = 1.0) {
+    if (!Number.isFinite(satScale) || satScale >= 0.999) return hex;
+    const s = Math.max(0, Math.min(1.5, satScale));
+    const { r, g, b } = parseHexRgb(hex);
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const lift = s < 1 ? (1 - s) * 0.52 : 0;
+    const mix = (c) => {
+        const desat = Math.min(1, Math.max(0, lum + (c - lum) * s));
+        return desat * (1 - lift) + lift;
+    };
+    return rgbToHex(mix(r), mix(g), mix(b));
+}
+
+function sampleFocusCategoryColor(edge, colorMap, themeKey = "light", satScale = 1.0) {
+    let rawHex = colorMap?.get(String(edge?.id));
+    if (!rawHex) {
         if (colorMap && colorMap.size > 0) {
-            fillHex = themeKey === "dark" ? "#5f7596" : "#6e85a8";
+            rawHex = themeKey === "dark" ? "#5f7596" : "#6e85a8";
         } else {
             const raw = String(edge?.id ?? "0");
             let hash = 0;
             for (let i = 0; i < raw.length; i++) hash = (hash * 31 + raw.charCodeAt(i)) >>> 0;
-            fillHex = FOCUS_CATEGORY_PALETTE[hash % FOCUS_CATEGORY_PALETTE.length];
+            rawHex = FOCUS_CATEGORY_PALETTE[hash % FOCUS_CATEGORY_PALETTE.length];
         }
     }
-    const { r, g, b } = parseHexRgb(fillHex);
+    const fillHex = adjustFocusFillHex(rawHex, satScale);
+    const outSrc = satScale < 1 ? adjustFocusFillHex(rawHex, 1 - (1 - Math.max(0, satScale)) * 0.25) : rawHex;
+    const { r, g, b } = parseHexRgb(outSrc);
     const outline = themeKey === "dark"
         ? rgbToHex(r + (1 - r) * 0.42, g + (1 - g) * 0.42, b + (1 - b) * 0.42)
-        : rgbToHex(r * 0.62, g * 0.62, b * 0.62);
+        : rgbToHex(r * 0.60, g * 0.60, b * 0.60);
     return { fill: fillHex, outline, fillScale: 1.0, edgeScale: 1.0 };
 }
 
@@ -2164,7 +2179,7 @@ function baseGlyphs(THREE, edge, xy, fillColor, outlineColor = fillColor, useFil
     return { objects: [outline], outlineOnly: true, ring, rawRing, kind: "outline" };
 }
 
-function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, outlineMode, zghostBand = false, highlightMode = "none") {
+function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, outlineMode, zghostBand = false, highlightMode = "none", focusAlphaOverride = null) {
     const { kind, ring, edge } = entry;
     if (kind === "empty" || !ring.length) return [];
     const edgeOutline = outlineColor ?? fillColor;
@@ -2213,19 +2228,22 @@ function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, out
     }
     const objects = [];
     const baseFillOpacity = opaqueSlab ? 1.0 : (zghostBand ? (outlineMode ? 0.22 : 0.62) : (outlineMode ? 0.12 : 0.42));
-    const fillOpacity = isHL ? 0.76 : (isDim ? 0.15 : baseFillOpacity);
+    const hasCustomAlpha = Number.isFinite(focusAlphaOverride);
+    const fillOpacity = hasCustomAlpha
+        ? (isDim ? Math.min(0.14, focusAlphaOverride * 0.42) : focusAlphaOverride)
+        : (isHL ? 0.76 : (isDim ? 0.15 : baseFillOpacity));
     if (kind === "polygon") {
         const slabGeom = makeExtrudedSlabGeometry(THREE, ring, FOCUS_SLAB_DEPTH);
         const slabMat = makeStandardMaterial(THREE, {
             color: fillColor,
             emissive: fillColor,
-            emissiveIntensity: isDim ? 0.02 : (isHL ? 0.14 : (opaqueSlab ? 0.06 : 0.08)),
-            roughness: 0.72,
-            metalness: 0.02,
-            transparent: !opaqueSlab || isHL || isDim,
+            emissiveIntensity: (isDim || hasCustomAlpha) ? 0.02 : (isHL ? 0.14 : (opaqueSlab ? 0.06 : 0.08)),
+            roughness: hasCustomAlpha ? 0.85 : 0.72,
+            metalness: 0.01,
+            transparent: !opaqueSlab || isHL || isDim || hasCustomAlpha,
             opacity: fillOpacity,
             side: THREE.DoubleSide,
-            depthWrite: opaqueSlab && !isDim,
+            depthWrite: opaqueSlab && !isDim && !hasCustomAlpha,
             polygonOffset: true,
             polygonOffsetFactor: 1,
             polygonOffsetUnits: 1,
@@ -2238,12 +2256,12 @@ function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, out
         objects.push(slab);
     }
     const ribbonZ = kind === "polygon" ? (FOCUS_SLAB_DEPTH / 2 + 0.00058) : 0.0002;
-    const ribbonWidth = isHL ? 0.0029 : (isDim ? 0.00125 : 0.00205);
+    const ribbonWidth = isHL ? (hasCustomAlpha ? 0.00235 : 0.0029) : (isDim ? 0.00125 : 0.00205);
     const ribbonGeom = makePolygonRibbonGeometry(THREE, ring, ribbonWidth, ribbonZ);
     const ribbonMat = makeStandardMaterial(THREE, {
         color: edgeOutline,
         emissive: edgeOutline,
-        emissiveIntensity: isDim ? 0.02 : (isHL ? 0.18 : 0.12),
+        emissiveIntensity: isDim ? 0.02 : (hasCustomAlpha ? 0.04 : (isHL ? 0.18 : 0.12)),
         roughness: 0.58,
         metalness: 0.04,
         transparent: isDim,
@@ -4067,7 +4085,7 @@ class View {
         const focusGroupMap = state.focusGroupMap instanceof Map ? state.focusGroupMap : null;
         const edgeLayerColors = (edge) => {
             if (useFocusCategory && selectedEdges.has(edge)) {
-                const { fill, outline, fillScale, edgeScale } = sampleFocusCategoryColor(edge, focusGroupMap, themeKey);
+                const { fill, outline, fillScale, edgeScale } = sampleFocusCategoryColor(edge, focusGroupMap, themeKey, state.focusSat ?? 1.0);
                 const fillCol = new this.THREE.Color(fill);
                 const outCol = new this.THREE.Color(outline);
                 return {
@@ -4135,6 +4153,8 @@ class View {
             style,
             node ? String(node.id) : "",
             useFocusCategory ? "fcat" : "fdef",
+            state.focusAlpha ?? "def",
+            state.focusSat ?? 1.0,
             state.highlightEdgeSet?.size ? Array.from(state.highlightEdgeSet).sort().join(",") : "",
             state.cageMode ?? "full",
             state.bracketStyle ?? "full",
@@ -4248,7 +4268,7 @@ class View {
                         ? (hlSet.has(String(edge.id)) ? "highlight" : "dim")
                         : "none";
                     const focObjs = buildFocusGlyphs(
-                        this.THREE, entry, colors.focusFill, colors.focusOutline, state.opaque, outlineMode, Boolean(state.zghost), hlMode,
+                        this.THREE, entry, colors.focusFill, colors.focusOutline, state.opaque, outlineMode, Boolean(state.zghost), hlMode, state.focusAlpha,
                     );
                     for (const obj of focObjs) {
                         obj.visible = true;
@@ -5463,6 +5483,8 @@ async function launch() {
     let focusGroupMapParam = new Map();
     let bracketStyleParam = "full";
     let highlightEdgeSetParam = new Set();
+    let focusAlphaParam = null;
+    let focusSatParam = 1.0;
     let outlineScaleParam = 1.0;
     let dotScaleParam = 1.0;
     let fillBoostParam = 1.0;
@@ -5518,6 +5540,8 @@ async function launch() {
             focusGroupMap: focusGroupMapParam,
             bracketStyle: bracketStyleParam,
             highlightEdgeSet: highlightEdgeSetParam,
+            focusAlpha: focusAlphaParam,
+            focusSat: focusSatParam,
             outlineScale: outlineScaleParam,
             dotScale: dotScaleParam,
             fillBoost: fillBoostParam,
@@ -6413,6 +6437,14 @@ async function launch() {
     if (params.has("outlinescale")) outlineScaleParam = clampScale(Number.parseFloat(params.get("outlinescale")));
     if (params.has("dotscale")) dotScaleParam = clampScale(Number.parseFloat(params.get("dotscale")));
     if (params.has("fillboost")) fillBoostParam = clampScale(Number.parseFloat(params.get("fillboost")), 0.4, 2.5);
+    if (params.has("focusalpha")) {
+        const fa = Number.parseFloat(params.get("focusalpha"));
+        if (Number.isFinite(fa)) focusAlphaParam = Math.min(1.0, Math.max(0.05, fa));
+    }
+    if (params.has("focussat")) {
+        const fs = Number.parseFloat(params.get("focussat"));
+        if (Number.isFinite(fs)) focusSatParam = Math.min(1.5, Math.max(0.0, fs));
+    }
     for (const view of views) {
         view.outlineScaleOverride = outlineScaleParam;
         view.dotScaleOverride = dotScaleParam;
