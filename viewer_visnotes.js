@@ -2164,21 +2164,23 @@ function baseGlyphs(THREE, edge, xy, fillColor, outlineColor = fillColor, useFil
     return { objects: [outline], outlineOnly: true, ring, rawRing, kind: "outline" };
 }
 
-function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, outlineMode, zghostBand = false) {
+function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, outlineMode, zghostBand = false, highlightMode = "none") {
     const { kind, ring, edge } = entry;
     if (kind === "empty" || !ring.length) return [];
     const edgeOutline = outlineColor ?? fillColor;
+    const isHL = highlightMode === "highlight";
+    const isDim = highlightMode === "dim";
     if (kind === "unary") {
         const mat = makeStandardMaterial(THREE, {
             color: edgeOutline,
             emissive: fillColor,
-            emissiveIntensity: 0.18,
+            emissiveIntensity: isDim ? 0.03 : 0.18,
             roughness: 0.52,
             metalness: 0.04,
-            transparent: !opaqueSlab,
-            opacity: 0.96,
+            transparent: !opaqueSlab || isDim,
+            opacity: isDim ? 0.28 : 0.96,
             side: THREE.DoubleSide,
-            depthWrite: opaqueSlab,
+            depthWrite: opaqueSlab && !isDim,
         });
         const marker = new THREE.Mesh(new THREE.RingGeometry(0.0020, 0.0052, 24), mat);
         marker.position.x = ring[0].x;
@@ -2194,15 +2196,15 @@ function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, out
         const mat = makeStandardMaterial(THREE, {
             color: edgeOutline,
             emissive: fillColor,
-            emissiveIntensity: 0.12,
+            emissiveIntensity: isDim ? 0.02 : 0.12,
             roughness: 0.60,
             metalness: 0.04,
-            transparent: !opaqueSlab,
-            opacity: opaqueSlab ? 1.0 : (zghostBand ? 0.96 : 0.92),
+            transparent: !opaqueSlab || isDim,
+            opacity: isDim ? 0.26 : (isHL ? 1.0 : (opaqueSlab ? 1.0 : (zghostBand ? 0.96 : 0.92))),
             side: THREE.DoubleSide,
-            depthWrite: opaqueSlab,
+            depthWrite: (opaqueSlab || isHL) && !isDim,
         });
-        const strip = new THREE.Mesh(makeBinaryEdgeGeometry(THREE, a, b, 0.00155, 0.0014), mat);
+        const strip = new THREE.Mesh(makeBinaryEdgeGeometry(THREE, a, b, isHL ? 0.0023 : (isDim ? 0.0011 : 0.00155), 0.0014), mat);
         strip.userData.facePart = "glyph";
         strip.userData.role = "face_outline";
         strip.userData.isFocus = true;
@@ -2210,19 +2212,20 @@ function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, out
         return [strip];
     }
     const objects = [];
-    const fillOpacity = opaqueSlab ? 1.0 : (zghostBand ? (outlineMode ? 0.22 : 0.62) : (outlineMode ? 0.12 : 0.42));
+    const baseFillOpacity = opaqueSlab ? 1.0 : (zghostBand ? (outlineMode ? 0.22 : 0.62) : (outlineMode ? 0.12 : 0.42));
+    const fillOpacity = isHL ? 0.76 : (isDim ? 0.15 : baseFillOpacity);
     if (kind === "polygon") {
         const slabGeom = makeExtrudedSlabGeometry(THREE, ring, FOCUS_SLAB_DEPTH);
         const slabMat = makeStandardMaterial(THREE, {
             color: fillColor,
             emissive: fillColor,
-            emissiveIntensity: opaqueSlab ? 0.06 : 0.08,
+            emissiveIntensity: isDim ? 0.02 : (isHL ? 0.14 : (opaqueSlab ? 0.06 : 0.08)),
             roughness: 0.72,
             metalness: 0.02,
-            transparent: !opaqueSlab,
+            transparent: !opaqueSlab || isHL || isDim,
             opacity: fillOpacity,
             side: THREE.DoubleSide,
-            depthWrite: opaqueSlab,
+            depthWrite: opaqueSlab && !isDim,
             polygonOffset: true,
             polygonOffsetFactor: 1,
             polygonOffsetUnits: 1,
@@ -2235,17 +2238,18 @@ function buildFocusGlyphs(THREE, entry, fillColor, outlineColor, opaqueSlab, out
         objects.push(slab);
     }
     const ribbonZ = kind === "polygon" ? (FOCUS_SLAB_DEPTH / 2 + 0.00058) : 0.0002;
-    const ribbonGeom = makePolygonRibbonGeometry(THREE, ring, 0.00205, ribbonZ);
+    const ribbonWidth = isHL ? 0.0029 : (isDim ? 0.00125 : 0.00205);
+    const ribbonGeom = makePolygonRibbonGeometry(THREE, ring, ribbonWidth, ribbonZ);
     const ribbonMat = makeStandardMaterial(THREE, {
         color: edgeOutline,
         emissive: edgeOutline,
-        emissiveIntensity: 0.12,
+        emissiveIntensity: isDim ? 0.02 : (isHL ? 0.18 : 0.12),
         roughness: 0.58,
         metalness: 0.04,
-        transparent: false,
-        opacity: 1.0,
+        transparent: isDim,
+        opacity: isDim ? 0.30 : 1.0,
         side: THREE.DoubleSide,
-        depthWrite: opaqueSlab,
+        depthWrite: opaqueSlab && !isDim,
     });
     const outline = new THREE.Mesh(ribbonGeom, ribbonMat);
     outline.userData.facePart = "boundary";
@@ -3213,7 +3217,9 @@ class View {
         }
 
         // 4. Right-side Z-axis scale ticks & crimson Focus span bracket (synchronized with heightToZ).
-        if (visibleHeights.length && (!isNoneCage || Boolean(node))) {
+        const simpleBracket = state.bracketStyle === "simple";
+        const hideBracket = state.bracketStyle === "none";
+        if (!hideBracket && visibleHeights.length && (!isNoneCage || Boolean(node))) {
             const axisX = useLocalCompact ? locMinX : frameMinX;
             const axisY = useLocalCompact ? locMaxY : frameMaxY;
             const axisHeights = useLocalCompact && focusHeights.size
@@ -3229,17 +3235,19 @@ class View {
             const z0 = this.heightToZ(baseH);
             const z1 = this.heightToZ(topH);
 
-            const axisLine = createInstancedCylinderObject(
-                THREE,
-                [{ p0: { x: axisX, y: axisY, z: z0 }, p1: { x: axisX, y: axisY, z: z1 } }],
-                0.00072,
-                { color: theme.cueAxis, roughness: 0.70, metalness: 0.02, transparent: true, opacity: 0.68, depthWrite: false },
-                "layer_bracket",
-                { radialSegments: 6 },
-            );
-            if (axisLine) {
-                this.cues.add(axisLine);
-                this.axisObjects.push(axisLine);
+            if (!simpleBracket) {
+                const axisLine = createInstancedCylinderObject(
+                    THREE,
+                    [{ p0: { x: axisX, y: axisY, z: z0 }, p1: { x: axisX, y: axisY, z: z1 } }],
+                    0.00072,
+                    { color: theme.cueAxis, roughness: 0.70, metalness: 0.02, transparent: true, opacity: 0.68, depthWrite: false },
+                    "layer_bracket",
+                    { radialSegments: 6 },
+                );
+                if (axisLine) {
+                    this.cues.add(axisLine);
+                    this.axisObjects.push(axisLine);
+                }
             }
 
             const tickSpan = (useLocalCompact ? 0.010 : 0.013) * cScale;
@@ -3250,7 +3258,7 @@ class View {
             const labelScaleX = (useLocalCompact ? 0.062 : 0.078) * cScale;
             const labelScaleY = (useLocalCompact ? 0.023 : 0.028) * cScale;
             const adaptiveMode = this.effectiveZSpacingMode(state) === "adaptive";
-            if (adaptiveMode && this.data?.isNonUniformHeights && axisHeights.length >= 2) {
+            if (!simpleBracket && adaptiveMode && this.data?.isNonUniformHeights && axisHeights.length >= 2) {
                 const gapSegs = [];
                 for (let i = 0; i < axisHeights.length - 1; i++) {
                     const h0 = axisHeights[i];
@@ -3284,60 +3292,62 @@ class View {
             const minLabelGapZ = labelScaleY * 0.65;
             const normalTickSegs = [];
             const focusTickSegs = [];
-            axisHeights.forEach((height, idx) => {
-                const z = this.heightToZ(height);
-                const isFoc = focusHeights.has(height);
-                const tSeg = {
-                    p0: { x: axisX - tickSpan, y: axisY, z },
-                    p1: { x: axisX + tickSpan * 0.5, y: axisY, z },
-                };
-                if (isFoc) focusTickSegs.push(tSeg);
-                else normalTickSegs.push(tSeg);
-                const isFirst = idx === 0;
-                const isLast = idx === axisHeights.length - 1;
-                const tooCloseToLast = !isLast && (
-                    (axisHeights.length - 1 - idx) < Math.max(1, labelStride * 0.55)
-                    || (zTop - z) < minLabelGapZ
+            if (!simpleBracket) {
+                axisHeights.forEach((height, idx) => {
+                    const z = this.heightToZ(height);
+                    const isFoc = focusHeights.has(height);
+                    const tSeg = {
+                        p0: { x: axisX - tickSpan, y: axisY, z },
+                        p1: { x: axisX + tickSpan * 0.5, y: axisY, z },
+                    };
+                    if (isFoc) focusTickSegs.push(tSeg);
+                    else normalTickSegs.push(tSeg);
+                    const isFirst = idx === 0;
+                    const isLast = idx === axisHeights.length - 1;
+                    const tooCloseToLast = !isLast && (
+                        (axisHeights.length - 1 - idx) < Math.max(1, labelStride * 0.55)
+                        || (zTop - z) < minLabelGapZ
+                    );
+                    const tooCloseToPrev = !isFirst && !isLast && (z - lastLabelZ) < minLabelGapZ;
+                    if (showCueLabels && (isFirst || isLast || (idx % labelStride === 0 && !tooCloseToLast && !tooCloseToPrev))) {
+                        const sprite = makeTextSprite(THREE, "L" + fmt(height), isFoc ? theme.pillar : theme.cueText, {
+                            width: 112,
+                            height: 44,
+                            align: "left",
+                            scaleX: labelScaleX,
+                            scaleY: labelScaleY,
+                            role: "layer_bracket",
+                        });
+                        sprite.position.set(labelBaseX - labelScaleX * 0.44, axisY, z);
+                        this.cues.add(sprite);
+                        this.axisObjects.push(sprite);
+                        lastLabelZ = z;
+                    }
+                });
+                const normalTickObj = createInstancedCylinderObject(
+                    THREE,
+                    normalTickSegs,
+                    0.00058,
+                    { color: theme.cueAxis, roughness: 0.72, metalness: 0.02, transparent: true, opacity: 0.55, depthWrite: false },
+                    "layer_bracket",
+                    { radialSegments: 6 },
                 );
-                const tooCloseToPrev = !isFirst && !isLast && (z - lastLabelZ) < minLabelGapZ;
-                if (showCueLabels && (isFirst || isLast || (idx % labelStride === 0 && !tooCloseToLast && !tooCloseToPrev))) {
-                    const sprite = makeTextSprite(THREE, "L" + fmt(height), isFoc ? theme.pillar : theme.cueText, {
-                        width: 112,
-                        height: 44,
-                        align: "left",
-                        scaleX: labelScaleX,
-                        scaleY: labelScaleY,
-                        role: "layer_bracket",
-                    });
-                    sprite.position.set(labelBaseX - labelScaleX * 0.44, axisY, z);
-                    this.cues.add(sprite);
-                    this.axisObjects.push(sprite);
-                    lastLabelZ = z;
+                if (normalTickObj) {
+                    this.cues.add(normalTickObj);
+                    this.axisObjects.push(normalTickObj);
                 }
-            });
-            const normalTickObj = createInstancedCylinderObject(
-                THREE,
-                normalTickSegs,
-                0.00058,
-                { color: theme.cueAxis, roughness: 0.72, metalness: 0.02, transparent: true, opacity: 0.55, depthWrite: false },
-                "layer_bracket",
-                { radialSegments: 6 },
-            );
-            if (normalTickObj) {
-                this.cues.add(normalTickObj);
-                this.axisObjects.push(normalTickObj);
-            }
-            const focusTickObj = createInstancedCylinderObject(
-                THREE,
-                focusTickSegs,
-                0.00086,
-                { color: theme.pillar, roughness: 0.52, metalness: 0.04, transparent: true, opacity: 0.90, depthWrite: false },
-                "layer_bracket",
-                { radialSegments: 6 },
-            );
-            if (focusTickObj) {
-                this.cues.add(focusTickObj);
-                this.axisObjects.push(focusTickObj);
+                const focusTickObj = createInstancedCylinderObject(
+                    THREE,
+                    focusTickSegs,
+                    0.00086,
+                    { color: theme.pillar, roughness: 0.52, metalness: 0.04, transparent: true, opacity: 0.90, depthWrite: false },
+                    "layer_bracket",
+                    { radialSegments: 6 },
+                );
+                if (focusTickObj) {
+                    this.cues.add(focusTickObj);
+                    this.axisObjects.push(focusTickObj);
+                }
             }
 
             // Focus span bracket along the Z-axis (low-gloss MeshStandardMaterial).
@@ -4125,7 +4135,10 @@ class View {
             style,
             node ? String(node.id) : "",
             useFocusCategory ? "fcat" : "fdef",
+            state.highlightEdgeSet?.size ? Array.from(state.highlightEdgeSet).sort().join(",") : "",
             state.cageMode ?? "full",
+            state.bracketStyle ?? "full",
+            state.ctxPillarScale ?? 1,
             sliceBounds.low,
             sliceBounds.high,
             state.zghost ? 1 : 0,
@@ -4177,6 +4190,9 @@ class View {
                 if (stateBucket === "ghost") return isFill ? 0.03 : 0.05;
                 if (stateBucket === "pierced") return isFill ? 0.14 : 0.58;
                 if (stateBucket === "context") {
+                    if (state.cageMode === "none" && state.ctxPillarScale === 0) {
+                        return isFill ? 0.0 : 0.025;
+                    }
                     if (state.cageMode === "minimal" || state.cageMode === "none") {
                         return isFill ? 0.025 : 0.085;
                     }
@@ -4227,8 +4243,12 @@ class View {
                 const colors = edgeLayerColors(edge);
 
                 if (node && isFocus && inRangeVisible) {
+                    const hlSet = state.highlightEdgeSet;
+                    const hlMode = (hlSet && hlSet.size > 0)
+                        ? (hlSet.has(String(edge.id)) ? "highlight" : "dim")
+                        : "none";
                     const focObjs = buildFocusGlyphs(
-                        this.THREE, entry, colors.focusFill, colors.focusOutline, state.opaque, outlineMode, Boolean(state.zghost),
+                        this.THREE, entry, colors.focusFill, colors.focusOutline, state.opaque, outlineMode, Boolean(state.zghost), hlMode,
                     );
                     for (const obj of focObjs) {
                         obj.visible = true;
@@ -4629,16 +4649,17 @@ class View {
             }
         }
         for (const { lowerH, upperH, segs } of subVertBuckets.values()) {
+            const boostSub = state.ctxPillarScale === 0 && style === "focus";
             const segObj = createInstancedCylinderObject(
                 this.THREE,
                 segs,
-                0.00145,
+                boostSub ? 0.00205 : 0.00145,
                 {
-                    color: theme.pillarSub,
+                    color: boostSub ? "#334155" : theme.pillarSub,
                     roughness: 0.48,
                     metalness: 0.06,
                     transparent: true,
-                    opacity: 0.62,
+                    opacity: boostSub ? 0.88 : 0.62,
                     depthWrite: false,
                 },
                 "pillar_sub",
@@ -5440,6 +5461,8 @@ async function launch() {
     let cueLabelsParam = true;
     let focusColorParam = "default";
     let focusGroupMapParam = new Map();
+    let bracketStyleParam = "full";
+    let highlightEdgeSetParam = new Set();
     let outlineScaleParam = 1.0;
     let dotScaleParam = 1.0;
     let fillBoostParam = 1.0;
@@ -5493,6 +5516,8 @@ async function launch() {
             cueLabels: cueLabelsParam,
             focusColor: focusColorParam,
             focusGroupMap: focusGroupMapParam,
+            bracketStyle: bracketStyleParam,
+            highlightEdgeSet: highlightEdgeSetParam,
             outlineScale: outlineScaleParam,
             dotScale: dotScaleParam,
             fillBoost: fillBoostParam,
@@ -6374,6 +6399,15 @@ async function launch() {
     const cageParam = params.get("cagemode");
     if (cageParam === "minimal" || cageParam === "ruler" || cageParam === "full" || cageParam === "none") {
         cageModeParam = cageParam;
+    }
+    if (params.get("bracket") === "simple") bracketStyleParam = "simple";
+    else if (params.get("bracket") === "none") bracketStyleParam = "none";
+    const hlRaw = (params.get("highlightedges") || "").trim();
+    if (hlRaw) {
+        for (const idTok of hlRaw.split(",")) {
+            const clean = idTok.trim();
+            if (clean) highlightEdgeSetParam.add(clean);
+        }
     }
     const clampScale = (v, lo = 0.5, hi = 3.0) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 1.0);
     if (params.has("outlinescale")) outlineScaleParam = clampScale(Number.parseFloat(params.get("outlinescale")));
