@@ -43,22 +43,24 @@ IEEE PacificVis 2027 VisNotes 改定方針（esa `#9742`）に従い、`viewer_v
 
 ※数値は SwiftShader CPU レンダリング下の実測値であり、ハードウェア GPU 環境ではさらに高速に動作する想定（未実測）。
 
-## 3. Final Clean Story 静止画撮影（`renders/`、`final_clean_story`）
+## 3. Final CVD-Safe Clean Story 静止画撮影（`renders/`、`final_cvd_safe_story`）
 
-- 出力先: `results/experiments/viewer_perf_and_demo_01/renders/`（`capture_manifest.json`、`version: "final_clean_story"`、全相対パス、`0` console error、12/12 枚 `blank=false`；60 秒動画は Wave 3 のまま維持・再収録不要）。
-- 主な機能・検証項目（既存 `renders/` 内の他非重複 PNG は保持し、一時 `renders_story_preview/` は整理削除済み）:
-  - **枠なし白地 & 柱強調パラメータ**: `cagemode=none`・`cuelabels=0`（`Uniform Z` 判定修正・`"pillar_shared_tilted"` 清掃を継続維持）に加え、`?ctxpillars=0`（背景の無関係な縦柱非表示＋共有メンバー柱強調 `r=0.00205, opacity=0.88`）、`?bracket=simple|none`、`?highlightedges=id1,id2,...`（指定辺強調・他フォーカス辺減衰）、`?focusalpha=` / `?focussat=`（半透明ガラス質感＆白寄り明度補正付き彩度調整）、`?outlinescale=` / `?dotscale=` / `?fillboost=`（既定 `1.0`、`edge_alpha >= 0.72` 維持）を実装。
-  - `TPAMI '13-'20`: `Qu uniform` (`347` dc, `Uniform Z`) vs `Free seed 4` (`233` dc, `Adaptive Z`, `slice_window_L1_L5`), `L1–L5` 5 層スライス (`233` dc, `hub_yan_285`), `S. Yan` 近接クローズアップ `tpami_free_seed4_closeup_yan.png` (`312` dc, `L0–L9`, `zoom=3.25, az=42°, el=32°, focusalpha=0.34, focussat=0.72`: クリムゾン帯の 6 本共有柱が透過視認できる半透明ガラス質感＋`Low-Rank`/`Face Aging` 花びら)。
-  - `Vispubdata LCC`: `L15–L19` 5 層スライス (`233` dc, `hub_pfister_956`), `H. Pfister` 近接クローズアップ `vispub_fixedxy_seed0_closeup_pfister.png` (`516` dc, `L10–L25`, `zoom=2.78, az=48°, el=30°, focusalpha=0.34, focussat=0.72`: `Set/Ranking` 6 本柱束＋`Connectomics`＋`LSTMVis`/`Seq2Seq-Vis`)。
+- 出力先: `results/experiments/viewer_perf_and_demo_01/renders/`（`capture_manifest.json`、`version: "final_cvd_safe_story"`、全相対パス、`0` console error、12/12 枚 `blank=false`）。
+- 主な機能・検証項目:
+  - **Okabe-Ito 準拠・色覚安全半透明ガラス配色**: `crimson #b0182b` / `cobalt_blue #0068b4` / `amber #e69f00`（`focusalpha=0.38, focussat=0.85`、白背景合成＋背景スレート `#6e85a8 @ alpha=0.15` 比較込み）。Viénot 1999 行列による最小ペア `ΔE76` は **`normal: 18.99` / `protan: 15.27` / `deutan: 18.34` / `tritan: 15.50`**（全 4 色覚 `>= 15.0` PASS、`cvd_palette_audit` 記録済み）。
+  - **`TPAMI '13-'20` 等高 `H_ref` ロック**: `z_step_ratio=0.025`, `frustum half=0.96` により、`tpami_qu_uniform_overview` (`347` dc, `Uniform Z`) と `tpami_free_seed4_overview` (`233` dc, `Adaptive Z`, `slice_window_L1_L5`) が `z0_px=1331.97, zTop_px=468.03, maxZ=1.125`（`max_z0_diff_px = 0, max_ztop_diff_px = 0`）。
+  - **`S. Yan` クローズアップ（`tpami_free_seed4_closeup_yan.png`）**: `302` dc, `L0–L9`, **`az=118°, el=31°, focusalpha=0.38, focussat=0.85`**。6 本の共有縦柱がハープ弦状に完全分離し、クリムゾン帯・コバルト `Low-Rank`・アンバー `Face Aging` が全色覚で明瞭分離（左端切れ込み無しを元 PNG 画素 `x < 400` で `0` px 確認）。
+  - **`H. Pfister` クローズアップ（`vispub_fixedxy_seed0_closeup_pfister.png`）**: `516` dc, **`slice_range: [10, 25]`**（`excluded_lower_branch: "HiPiler (L4), Scalable Insets (L6)"` を manifest に明記）, `az=48°, el=30°`、左端アンカー（`upset_L13_left`, `domino_L20_left`, `lineup_L25_left`, `lstmvis_L15_left`）と右端アンカーを収録。
   - **`Qu ↔ Wu ↔ Liu` 3 枚共有強調・ブラケット無し完全固定カメラ**: `focuszoom=0`・`ctxpillars=0`・`bracket=none`・`highlighted_edges=[1005,1322,934]`（`union_zoom=2.9065`、`786/628/535` dc）で **`max_y_diff_px = 0`**（`L11=1376.328, L25=579.95, L26=527.546` px）。
-  - **`Marseilles '13` 等高 `H_ref` 3 パネル**: `az=315°, el=22°`, `z_step_ratio=0.036`, 直交視錐台 `±0.94`, `1.5/1.5/1.45` により、`Qu` (`K=36`, `215` dc, `Uniform Z`) / `Anchored seed 2` (`K=11`, `65` dc, `Adaptive Z`) / `Free seed 4` (`K=9`, `53` dc, `Adaptive Z`) すべて `z0_px=1363.88, zTop_px=356.12, maxZ=1.188`（`max_z0_diff_px = 0, max_ztop_diff_px = 0`）。`L0–L4` 5 層被覆率は `Qu ~11%`（`1248.70` px）/ `Anchored ~41%`（`954.13` px）/ `Free-2.5D ~52%`（`836.75` px）。
+  - **`Marseilles '13` 等高 `H_ref` 3 パネル**: `az=315°, el=22°`, `z_step_ratio=0.036`, 直交視錐台 `±0.94`, `1.5/1.5/1.45` で `z0_px=1363.88, zTop_px=356.12, maxZ=1.188`（`max_z0_diff_px = 0, max_ztop_diff_px = 0`）。`L0–L4` 5 層被覆率は `Qu ~11%` / `Anchored ~41%` / `Free-2.5D ~52%`。
 
-## 4. Wave 3 60 秒デモ動画収録（匿名化・完全固定カメラ検証済み）
+## 4. Final CVD-Safe T1–T4 60 秒デモ動画収録（匿名化・スタイル完全統一）
 
 - ファイル: `results/experiments/viewer_perf_and_demo_01/visnotes_interactive_demo_60s.mp4`
-- 仕様（`ffprobe` 検証済み）: H.264 (`avc1`, `yuv420p`), `1280×720`, `30 fps` (`1,800` frames; WebGL 実キャプチャ `10 fps` × 補完出力), **`60.000 s`**, **`10,941,206 B` (`10.43 MiB`)**, SHA-256 `58a1db0b2b44b64d747071f748ac074b2ce8d0301c54b81ef4b5dd956351fe44`。
-- 構成: 導入カード (4s) → `TPAMI '13-'20 seed 4` 360° オービット (14s, `cagemode=ruler&cuelabels=0`) → `Vispubdata LCC` `L15–L19` 5 層スライス (12s, `cagemode=minimal&cuelabels=0`) → `Shuicheng Yan` 多層束 (7s, カテゴリ配色) → `Hanspeter Pfister` 束 (7s, カテゴリ配色) → `Qu ↔ Wu ↔ Liu` 0 ジャンプ切替 (12s, `focuszoom=0`・方位角 `45.0°` 固定・`lockedUnion` 適用後 `a.choose(initHub)` 再構築で全フレーム統一 `minimal` 表示) → 終了カード (4s)。
-- 匿名性: `-map_metadata -1` でメタデータ除去（`ffprobe` タグは `major_brand` / `minor_version` / `compatible_brands` / `encoder` のみ）。全コード・JSON・Markdown でローカル絶対パス・ユーザー名・不採用キャッシュ・大学名の混入ゼロ（正規表現スキャン `0` 件）。
+- 仕様（`ffprobe` 検証済み）: H.264 (`avc1`, `yuv420p`), `1280×720`, `30 fps` (`1,800` frames; WebGL 実キャプチャ `10 fps` × 補完出力), **`60.000 s`**, **`10,646,601 B` (`10.15 MiB`)**, SHA-256 `7b17cce65dd278aa74779387cadff4bc2ef1d947969a061e4166807988af5c48`。
+- 構成（最新論文図と完全同一の `cagemode=none`・色覚安全半透明ガラス質感・内部用語ゼロ）:
+  - 導入カード (4s) → **T1** 同期 2 画面比較 `Qu uniform (K=58)` vs `Free-2.5D + WF (K=39)` 等高 `H_ref` 連動回転 (10s) → **T2** `TPAMI seed 4` `L0–L38 → L1–L5` スライス (10s) → **T3a** `S. Yan` `L0–L9` クローズアップ＋ライブ論文エッジツールチップ実演 (10s) → **T3b** `H. Pfister` `L10–L25` クローズアップ＋ライブ頂点ツールチップ実演 (10s) → **T4** `Qu → Wu → Liu → Qu` `0.00 px` 固定カメラ・`bracket=none`・動的アクティブハブ名表示 (12s) → 終了カード (4s)。
+- 匿名性: `-map_metadata -1` でメタデータ除去（`ffprobe` タグは `major_brand` / `minor_version` / `compatible_brands` / `encoder` のみ）。イントロ／アウトロ・JSON・レポートで内部用語・ローカルパス・ユーザー名・大学名の混入ゼロ。
 
 ## 再現コマンド
 

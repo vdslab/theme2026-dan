@@ -28,27 +28,28 @@ const MIME = {
 
 const AUDIT_SEAM = "    const params = new URLSearchParams(window.location.search);";
 
-// Color maps matching #9742 / Wave 3–4 findings.
+// Okabe-Ito CVD-safe palette (min pairwise ΔE76 >= 15 across normal/protan/deutan/tritan
+// even at frosted focusalpha=0.38, focussat=0.85 over white).
 const YAN_GROUPS = [
     // 6-author Human Segmentation / Parsing ribbon (crimson)
-    "276:b83b3b", "273:b83b3b", "254:b83b3b", "266:b83b3b", "274:b83b3b",
-    // Low-Rank / Subspace / Tensor petal (deep indigo)
-    "259:3f5e96", "255:3f5e96", "256:3f5e96", "261:3f5e96", "275:3f5e96",
-    // Face Aging / GAN petal (teal)
-    "100:1f8a7d", "258:1f8a7d",
-    // Tracking bridge NUS-PRO (ochre)
-    "270:d48c20",
+    "276:b0182b", "273:b0182b", "254:b0182b", "266:b0182b", "274:b0182b",
+    // Low-Rank / Subspace / Tensor petal (Okabe-Ito cobalt blue)
+    "259:0068b4", "255:0068b4", "256:0068b4", "261:0068b4", "275:0068b4",
+    // Face Aging / GAN petal (Okabe-Ito amber)
+    "100:e69f00", "258:e69f00",
+    // Tracking bridge NUS-PRO (plum, outside L0-L9)
+    "270:7d4e91",
 ].join(",");
 
 const PFISTER_GROUPS = [
-    // 6-pillar Connectomics bundle (teal)
-    "775:1f8a7d", "1018:1f8a7d", "902:1f8a7d",
-    // Set / Ranking bundle: UpSet, Entourage, ConTour, Domino, LineUp (plum)
-    "861:7d4e91", "1034:7d4e91", "954:7d4e91", "903:7d4e91", "990:7d4e91",
-    // Genomics / Multiscale Matrix branch: HiPiler, Scalable Insets (ochre)
-    "552:d48c20", "333:d48c20",
-    // ML Interpretability branch: Seq2Seq-Vis, LSTMVis (brick crimson)
-    "382:b04444", "500:b04444",
+    // 6-pillar Connectomics bundle (Okabe-Ito amber)
+    "775:e69f00", "1018:e69f00", "902:e69f00",
+    // Set / Ranking bundle: UpSet, Entourage, ConTour, Domino, LineUp (Okabe-Ito cobalt blue)
+    "861:0068b4", "1034:0068b4", "954:0068b4", "903:0068b4", "990:0068b4",
+    // Genomics / Multiscale Matrix branch (plum, L4-L6 below L10-L25 close-up)
+    "552:7d4e91", "333:7d4e91",
+    // ML Interpretability branch: Seq2Seq-Vis, LSTMVis (crimson)
+    "382:b0182b", "500:b0182b",
 ].join(",");
 
 const PFISTER_HIGHLIGHT = "775,1018,902,861,1034,954,903,990,552,333,382,500";
@@ -56,8 +57,8 @@ const YAN_HIGHLIGHT = "276,273,254,266,274,259,255,100";
 const QWL_SHARED_IDS = "1005,1322,934";
 
 const QWL_GROUPS = [
-    "1005:b83b3b", "1322:b83b3b", "934:b83b3b",
-    "124:1f8a7d", "43:1f8a7d", "612:1f8a7d", "5:1f8a7d",
+    "1005:b0182b", "1322:b0182b", "934:b0182b",
+    "124:0068b4", "43:0068b4", "612:0068b4", "5:0068b4",
 ].join(",");
 
 function fillSlateDefaults(layoutJson, nodeId, explicitStr, defaultHex = "6e85a8") {
@@ -312,22 +313,26 @@ async function main() {
         })()`;
 
         // ---- 1. Fig. 1 (TPAMI '13-'20 seed 4) ----
+        // Lock identical H_ref physical z_step_ratio=0.025 and frustum half=0.96 across (a) Qu & (b) Free-2.5D.
         const qBase = { cues: 1, cagemode: "none", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, color: "cool_wcag", outlinescale: 1.15, dotscale: 1.15, chromeless: 1, lang: "en" };
-        await loadPage("/_l/tpami_qu.json", { ...qBase, zspacing: "uniform" }, 1100, 900, 2);
-        await snap("tpami_qu_uniform_overview", "tpami_qu_uniform_overview.png", LAYOUTS.tpami_qu, { ...qBase, zspacing: "uniform" }, 1100, 900, 2);
-
-        await loadPage("/_l/tpami_s4.json", { ...qBase, zspacing: "adaptive" }, 1100, 900, 2);
-        await snap(
-            "tpami_free_seed4_overview",
-            "tpami_free_seed4_overview.png",
-            LAYOUTS.tpami_s4,
-            { ...qBase, zspacing: "adaptive" },
-            1100, 900, 2,
-            `(() => {
-                const v = globalThis.__audit.views[0];
-                const dpr = window.devicePixelRatio || 1;
-                const w = v.stage.clientWidth * dpr, h = v.stage.clientHeight * dpr;
-                const projY = (x, y, z) => +((1 - v.camera.position.clone().set(x, y, z).project(v.camera).y) * h / 2).toFixed(2);
+        const tpamiCamExpr = (includeBand) => `(() => {
+            const v = globalThis.__audit.views[0];
+            v.data.zSpacing = { z_step_ratio: 0.025 };
+            const sp = document.getElementById("spacing");
+            if (sp) { sp.dispatchEvent(new Event("input", { bubbles: true })); sp.dispatchEvent(new Event("change", { bubbles: true })); }
+            const az = 45 * Math.PI / 180, el = 35 * Math.PI / 180;
+            const maxZ = v.heightToZ(v.data.maxHeight);
+            const half = 0.96, dist = 2.6, cz = maxZ / 2;
+            v.controls.target.set(0, 0, cz);
+            v.camera.position.set(dist * Math.cos(az) * Math.cos(el), dist * Math.sin(az) * Math.cos(el), cz + dist * Math.sin(el));
+            v.camera.left = -half * (1100 / 900); v.camera.right = half * (1100 / 900);
+            v.camera.top = half; v.camera.bottom = -half; v.camera.zoom = 1.0;
+            v.camera.updateProjectionMatrix(); v.controls.update(); v.render();
+            const dpr = window.devicePixelRatio || 1;
+            const h = v.stage.clientHeight * dpr;
+            const projY = (x, y, z) => +((1 - v.camera.position.clone().set(x, y, z).project(v.camera).y) * h / 2).toFixed(2);
+            const res = { z0_px: projY(0, 0, 0), zTop_px: projY(0, 0, maxZ), maxZ: +maxZ.toFixed(4), half, zoom: 1.0 };
+            if (${includeBand ? "true" : "false"}) {
                 const bandYs = [];
                 for (const e of v.data.edges) {
                     if (e.height < 1 - 1e-6 || e.height > 5 + 1e-6) continue;
@@ -339,18 +344,28 @@ async function main() {
                 }
                 const yBot = projY(0, 0, v.heightToZ(1));
                 const yTop = projY(0, 0, v.heightToZ(5));
-                return {
-                    slice_window_L1_L5: {
-                        y_top_px: yTop,
-                        y_bot_px: yBot,
-                        y_top_n: +(yTop / h).toFixed(4),
-                        y_bot_n: +(yBot / h).toFixed(4),
-                        y_band_min_px: Math.min(...bandYs),
-                        y_band_max_px: Math.max(...bandYs),
-                    },
+                res.slice_window_L1_L5 = {
+                    y_top_px: yTop, y_bot_px: yBot,
+                    y_top_n: +(yTop / h).toFixed(4), y_bot_n: +(yBot / h).toFixed(4),
+                    y_band_min_px: Math.min(...bandYs), y_band_max_px: Math.max(...bandYs),
                 };
-            })()`,
-        );
+            }
+            return res;
+        })()`;
+        await loadPage("/_l/tpami_qu.json", { ...qBase, zspacing: "adaptive" }, 1100, 900, 2);
+        await evaluate(tpamiCamExpr(false));
+        await snap("tpami_qu_uniform_overview", "tpami_qu_uniform_overview.png", LAYOUTS.tpami_qu, { ...qBase, zspacing: "adaptive" }, 1100, 900, 2, tpamiCamExpr(false));
+        const tpamiQuAnc = manifestShots.at(-1).anchors;
+
+        await loadPage("/_l/tpami_s4.json", { ...qBase, zspacing: "adaptive" }, 1100, 900, 2);
+        await evaluate(tpamiCamExpr(true));
+        await snap("tpami_free_seed4_overview", "tpami_free_seed4_overview.png", LAYOUTS.tpami_s4, { ...qBase, zspacing: "adaptive" }, 1100, 900, 2, tpamiCamExpr(true));
+        const tpamiS4Anc = manifestShots.at(-1).anchors;
+        const tpamiZ0Diff = Math.abs(tpamiQuAnc.z0_px - tpamiS4Anc.z0_px);
+        const tpamiZTopDiff = Math.abs(tpamiQuAnc.zTop_px - tpamiS4Anc.zTop_px);
+        if (tpamiZ0Diff > 0.1 || tpamiZTopDiff > 0.1) {
+            throw new Error(`TPAMI H_ref mismatch: z0Diff=${tpamiZ0Diff} zTopDiff=${tpamiZTopDiff}`);
+        }
 
         const qTpamiSlice = { cues: 1, cagemode: "none", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zghost: 1, low: 1, high: 5, zoom: 1.22, color: "cool_wcag", outlinescale: 1.15, dotscale: 1.15, chromeless: 1, lang: "en" };
         await loadPage("/_l/tpami_s4.json", qTpamiSlice, 1100, 900, 2);
@@ -378,17 +393,17 @@ async function main() {
             })()`,
         );
 
-        // S. Yan close-up (L0-L9 + ghosted L10-L24, ctxpillars=0, bracket=simple, translucent glass fill)
+        // S. Yan close-up (L0-L9, az=118 deg separates all 6 pillars cleanly like harp strings; Okabe-Ito CVD frosted glass)
         const qYanClose = {
             style: "focus", vertex: 285, cues: 1, cagemode: "none", cuelabels: 0,
             ctxpillars: 0, bracket: "simple",
             focuscolor: "category", focusgroups: yanFG, highlightedges: YAN_HIGHLIGHT,
-            focusalpha: 0.34, focussat: 0.72,
+            focusalpha: 0.38, focussat: 0.85,
             low: 0, high: 9, zghost: 1,
             anonymize: 0, spacing: 1.0, pierce: 0, focuszoom: 0, color: "cool_wcag", chromeless: 1, lang: "en",
         };
         await loadPage("/_l/tpami_s4.json", qYanClose, 1100, 900, 2);
-        const yanCam = await evaluate(fitCloseUp(285, 0, 9, 42, 32, 0.78));
+        const yanCam = await evaluate(fitCloseUp(285, 0, 9, 118, 31, 0.78));
         await snap(
             "tpami_free_seed4_closeup_yan",
             "tpami_free_seed4_closeup_yan.png",
@@ -403,9 +418,12 @@ async function main() {
                     const p = v.camera.position.clone().set(x, y, z).project(v.camera);
                     return { x: +((p.x + 1) * w / 2).toFixed(1), y: +((1 - p.y) * h / 2).toFixed(1), xn: +((p.x + 1) / 2).toFixed(4), yn: +((1 - p.y) / 2).toFixed(4) };
                 };
-                const edgePt = (eid) => {
+                const edgePt = (eid, mode = "mid") => {
                     const e = v.data.edges.find((x) => String(x.id) === String(eid));
                     if (!e) return null;
+                    const pts = e.members.map((m) => { const [x, y] = v.xy(m, e.level); return proj(x, y, v.heightToZ(e.height)); });
+                    if (mode === "left") return { edgeId: e.id, layer: e.height, ...pts.reduce((a, b) => a.x < b.x ? a : b) };
+                    if (mode === "right") return { edgeId: e.id, layer: e.height, ...pts.reduce((a, b) => a.x > b.x ? a : b) };
                     const xs = e.members.map((m) => v.xy(m, e.level)[0]);
                     const ys = e.members.map((m) => v.xy(m, e.level)[1]);
                     return { edgeId: e.id, layer: e.height, ...proj(xs.reduce((a,b)=>a+b,0)/xs.length, ys.reduce((a,b)=>a+b,0)/ys.length, v.heightToZ(e.height)) };
@@ -414,15 +432,19 @@ async function main() {
                 const [yx, yy] = v.xy(yan);
                 return {
                     camera: ${JSON.stringify(yanCam)},
+                    slice_range: [0, 9],
                     hub_yan_pillar_mid: proj(yx, yy, v.heightToZ(2.5)),
                     ribbon_6author_L0: edgePt(276),
                     ribbon_6author_L1: edgePt(273),
                     ribbon_6author_L2: edgePt(254),
                     ribbon_6author_L3: edgePt(266),
                     ribbon_6author_L9: edgePt(274),
+                    ribbon_6author_L1_left: edgePt(273, "left"),
                     petal_lowrank_L4: edgePt(259),
                     petal_lowrank_L5: edgePt(255),
+                    petal_lowrank_L4_right: edgePt(259, "right"),
                     petal_face_L7: edgePt(100),
+                    petal_face_L7_right: edgePt(100, "right"),
                 };
             })()`,
         );
@@ -460,7 +482,7 @@ async function main() {
             style: "focus", vertex: 956, cues: 1, cagemode: "none", cuelabels: 0,
             ctxpillars: 0, bracket: "simple",
             focuscolor: "category", focusgroups: pfisterFG, highlightedges: PFISTER_HIGHLIGHT,
-            focusalpha: 0.34, focussat: 0.72,
+            focusalpha: 0.38, focussat: 0.85,
             low: 10, high: 25, zghost: 1,
             anonymize: 0, spacing: 1.0, pierce: 0, focuszoom: 0, color: "cool_wcag", chromeless: 1, lang: "en",
         };
@@ -480,25 +502,35 @@ async function main() {
                     const p = v.camera.position.clone().set(x, y, z).project(v.camera);
                     return { x: +((p.x + 1) * w / 2).toFixed(1), y: +((1 - p.y) * h / 2).toFixed(1), xn: +((p.x + 1) / 2).toFixed(4), yn: +((1 - p.y) / 2).toFixed(4) };
                 };
-                const edgePt = (eid) => {
+                const edgePt = (eid, mode = "mid") => {
                     const e = v.data.edges.find((x) => String(x.id) === String(eid));
                     if (!e) return null;
+                    const pts = e.members.map((m) => { const [x, y] = v.xy(m, e.level); return proj(x, y, v.heightToZ(e.height)); });
+                    if (mode === "left") return { edgeId: e.id, layer: e.height, ...pts.reduce((a, b) => a.x < b.x ? a : b) };
+                    if (mode === "right") return { edgeId: e.id, layer: e.height, ...pts.reduce((a, b) => a.x > b.x ? a : b) };
                     const xs = e.members.map((m) => v.xy(m, e.level)[0]);
                     const ys = e.members.map((m) => v.xy(m, e.level)[1]);
                     return { edgeId: e.id, layer: e.height, ...proj(xs.reduce((a,b)=>a+b,0)/xs.length, ys.reduce((a,b)=>a+b,0)/ys.length, v.heightToZ(e.height)) };
                 };
                 return {
                     camera: ${JSON.stringify(pfCam)},
+                    slice_range: [10, 25],
+                    excluded_lower_branch: "HiPiler (L4), Scalable Insets (L6)",
                     connectomics_L10: edgePt(775),
                     connectomics_L11: edgePt(1018),
+                    connectomics_L11_right: edgePt(1018, "right"),
                     connectomics_L15: edgePt(902),
                     upset_L13: edgePt(861),
+                    upset_L13_left: edgePt(861, "left"),
                     domino_L20: edgePt(903),
+                    domino_L20_left: edgePt(903, "left"),
                     entourage_L22: edgePt(1034),
                     contour_L23: edgePt(954),
                     lineup_L25: edgePt(990),
+                    lineup_L25_left: edgePt(990, "left"),
                     seq2seq_L12: edgePt(382),
                     lstmvis_L15: edgePt(500),
+                    lstmvis_L15_left: edgePt(500, "left"),
                 };
             })()`,
         );
@@ -672,13 +704,24 @@ async function main() {
         }
 
         const manifest = {
-            version: "final_clean_story",
+            version: "final_cvd_safe_story",
             palette_overview: "cool_wcag",
-            palette_focus: "category_8hue_nocage_ctxpillars0_nobracket_qwl",
+            palette_focus: "okabe_ito_cvd_safe_frosted_glass",
+            focus_palette_hex: { crimson: "#b0182b", cobalt_blue: "#0068b4", amber: "#e69f00", plum_lower: "#7d4e91", slate_bg: "#6e85a8" },
+            focus_alpha: 0.38,
+            focus_sat: 0.85,
             color_stops: ["#0e2a5c", "#1e5aa8", "#3385c6"],
             min_edge_alpha: 0.72,
             preserve_drawing_buffer: false,
             console_errors: consoleErrors,
+            tpami_href_lock: {
+                z_step_ratio: 0.025,
+                frustum_half: 0.96,
+                max_z0_diff_px: +tpamiZ0Diff.toFixed(4),
+                max_ztop_diff_px: +tpamiZTopDiff.toFixed(4),
+                qu: { z0_px: tpamiQuAnc.z0_px, zTop_px: tpamiQuAnc.zTop_px, maxZ: tpamiQuAnc.maxZ },
+                free_seed4: { z0_px: tpamiS4Anc.z0_px, zTop_px: tpamiS4Anc.zTop_px, maxZ: tpamiS4Anc.maxZ },
+            },
             zero_jump_check: {
                 camera_locked: true,
                 focuszoom: 0,
