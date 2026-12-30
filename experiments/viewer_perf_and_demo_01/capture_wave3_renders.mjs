@@ -1,0 +1,613 @@
+// Wave 3 publication-grade WebGL captures (cage-free minimal 1-hop focus, category-colored ribbons,
+// ruler-only Marseilles equal-height stacks, zero baked <3pt text, and exact 0.00-px locked Qu/Wu/Liu camera).
+// All saved paths in capture_manifest.json are relative (zero local usernames / absolute paths).
+
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, normalize, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+
+const MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+};
+
+const AUDIT_SEAM = "    const params = new URLSearchParams(window.location.search);";
+
+// Deterministic real-paper cluster color maps (matching #9742 Sec. 3.2-3.3 findings).
+const YAN_GROUPS = [
+    // 6/5-pillar Human Segmentation / Parsing ribbon (crimson)
+    "276:b83b3b", "273:b83b3b", "254:b83b3b", "266:b83b3b", "274:b83b3b",
+    // Low-Rank / Subspace / Tensor petal (deep indigo)
+    "259:3f5e96", "255:3f5e96", "256:3f5e96", "261:3f5e96", "275:3f5e96",
+    // Face Aging / GAN petal (teal)
+    "100:1f8a7d", "258:1f8a7d",
+    // Tracking bridge NUS-PRO -> Ming-Hsuan Yang (ochre)
+    "270:d48c20",
+    // Remaining Yan edges: muted slate-blue (handled via default list below)
+].join(",");
+
+const PFISTER_GROUPS = [
+    // 6-person Connectomics bundle (teal)
+    "775:1f8a7d", "1018:1f8a7d", "902:1f8a7d",
+    // Set & Pathway bundle: UpSet, Entourage, ConTour, Domino, LineUp (plum)
+    "861:7d4e91", "1034:7d4e91", "954:7d4e91", "903:7d4e91", "990:7d4e91",
+    // Genome / Multiscale Matrix branch: HiPiler, Scalable Insets (ochre)
+    "552:d48c20", "333:d48c20",
+    // ML Interpretability branch: Seq2Seq-Vis, LSTMVis (brick crimson)
+    "382:b04444", "500:b04444",
+].join(",");
+
+const QWL_GROUPS = [
+    // Shared across ALL 3 hubs (Qu-Wu-Liu): Topic Competition (L11), OpinionSeer (L25), LoyalTracker (L26)
+    "1005:b83b3b", "1322:b83b3b", "934:b83b3b",
+    // Shared across Qu-Wu only: Data-GIF (L7), Seek for Success (L8), SmartAdP (L14), VisCommentator (L18)
+    "124:1f8a7d", "43:1f8a7d", "612:1f8a7d", "5:1f8a7d",
+].join(",");
+
+function fillSlateDefaults(layoutJson, nodeId, explicitStr, defaultHex = "6e85a8") {
+    const map = new Map();
+    for (const pair of explicitStr.split(",")) {
+        const [id, hex] = pair.split(":");
+        if (id && hex) map.set(id, hex);
+    }
+    for (const e of layoutJson.hyperedges) {
+        if (e.nodes.includes(nodeId) && !map.has(String(e.id))) {
+            map.set(String(e.id), defaultHex);
+        }
+    }
+    return Array.from(map.entries()).map(([k, v]) => `${k}:${v}`).join(",");
+}
+
+function getArg(argv, flag, fallback = null) {
+    const idx = argv.indexOf(flag);
+    return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : fallback;
+}
+
+function findBrowser() {
+    const candidates = [
+        process.env.CHROME_BIN,
+        join(process.env["ProgramFiles(x86)"] || "", "Microsoft/Edge/Application/msedge.exe"),
+        join(process.env.ProgramFiles || "", "Microsoft/Edge/Application/msedge.exe"),
+        join(process.env.ProgramFiles || "", "Google/Chrome/Application/chrome.exe"),
+    ].filter(Boolean);
+    for (const c of candidates) {
+        if (existsSync(c)) return c;
+    }
+    throw new Error("Microsoft Edge or Google Chrome not found.");
+}
+
+function resolveRel(rel, trackARoot, mainRepoRoot) {
+    for (const base of [root, trackARoot, mainRepoRoot].filter(Boolean)) {
+        const cand = resolve(base, rel);
+        if (existsSync(cand)) return cand;
+    }
+    throw new Error(`Missing layout file: ${rel}`);
+}
+
+async function main() {
+    const argv = process.argv.slice(2);
+    const trackARoot = resolve(getArg(argv, "--track-a-root", join(root, "../track-a")));
+    const mainRepoRoot = resolve(getArg(argv, "--main-repo", join(root, "../..")));
+    const outDir = resolve(getArg(argv, "--out-dir", join(root, "results/experiments/viewer_perf_and_demo_01/renders")));
+    const brainDir = getArg(argv, "--copy-to-dir", null);
+
+    await mkdir(outDir, { recursive: true });
+    if (brainDir) await mkdir(resolve(brainDir), { recursive: true });
+
+    const htmlBytes = await readFile(resolve(root, "viewer_visnotes.html"));
+    const jsText = await readFile(resolve(root, "viewer_visnotes.js"), "utf8");
+    const instrumentedJs = Buffer.from(
+        jsText.replace(AUDIT_SEAM, `    globalThis.__audit = { views, state, choose, focusZoomSelection, fit, resetView };\n${AUDIT_SEAM}`),
+        "utf8",
+    );
+
+    const LAYOUTS = {
+        tpami_qu: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/dblp_tpami_2020/greedy_firstfit_seed0__H_ref__uniform.json",
+        tpami_s4: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/dblp_tpami_2020/proposed_free_seed4__H_ref__two_elev_wf_best.json",
+        vispub_s0: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/vispubdata_2010_2021_lcc/proposed_fixedxy_seed0__H_ref__two_elev_wf_best.json",
+        mars_qu: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/marseille_fixed/greedy_firstfit_seed0__H_ref__uniform.json",
+        mars_anc: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/marseille_fixed/proposed_anchored_025_seed2__H_ref__two_elev_wf_best.json",
+        mars_free: "results/experiments/visnotes_unified_fixed_height_01/recovered_layouts/marseille_fixed/proposed_free_seed4__H_ref__two_elev_wf_best.json",
+    };
+
+    const routeBytes = new Map();
+    const parsedLayouts = {};
+    for (const [k, rel] of Object.entries(LAYOUTS)) {
+        const buf = await readFile(resolveRel(rel, trackARoot, mainRepoRoot));
+        routeBytes.set(`/_l/${k}.json`, buf);
+        parsedLayouts[k] = JSON.parse(buf.toString("utf8"));
+    }
+
+    const yanFG = fillSlateDefaults(parsedLayouts.tpami_s4, 285, YAN_GROUPS);
+    const yangFG = fillSlateDefaults(parsedLayouts.tpami_s4, 689, "270:d48c20");
+    const pfisterFG = fillSlateDefaults(parsedLayouts.vispub_s0, 956, PFISTER_GROUPS);
+    const quFG = fillSlateDefaults(parsedLayouts.vispub_s0, 1037, QWL_GROUPS, "5c79a6");
+    const wuFG = fillSlateDefaults(parsedLayouts.vispub_s0, 2832, QWL_GROUPS, "5c79a6");
+    const liuFG = fillSlateDefaults(parsedLayouts.vispub_s0, 2365, QWL_GROUPS, "5c79a6");
+    const qwlFGMap = new Map();
+    for (const s of [quFG, wuFG, liuFG]) {
+        for (const p of s.split(",")) {
+            const [id, hex] = p.split(":");
+            if (id && hex && !qwlFGMap.has(id)) qwlFGMap.set(id, hex);
+        }
+    }
+    const qwlCombinedFG = Array.from(qwlFGMap.entries()).map(([k, v]) => `${k}:${v}`).join(",");
+
+    const server = createServer(async (req, res) => {
+        try {
+            const p = new URL(req.url, "http://127.0.0.1").pathname;
+            if (routeBytes.has(p)) return res.writeHead(200, { "Content-Type": MIME[".json"] }).end(routeBytes.get(p));
+            if (p === "/viewer_visnotes.html") return res.writeHead(200, { "Content-Type": MIME[".html"] }).end(htmlBytes);
+            if (p === "/viewer_visnotes.js") return res.writeHead(200, { "Content-Type": MIME[".js"] }).end(instrumentedJs);
+            if (p.startsWith("/vendor/three/")) {
+                const abs = resolve(root, normalize(p).replace(/^[/\\]+/, ""));
+                if (!abs.startsWith(root)) return res.writeHead(403).end();
+                const info = await stat(abs).catch(() => null);
+                if (!info || !info.isFile()) return res.writeHead(404).end();
+                return res.writeHead(200, { "Content-Type": MIME[extname(abs)] || "application/octet-stream" }).end(await readFile(abs));
+            }
+            res.writeHead(404).end();
+        } catch (err) {
+            res.writeHead(500).end(String(err));
+        }
+    });
+
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const browser = findBrowser();
+    const profile = await mkdtemp(join(await realpath(tmpdir()), "visnotes-w3cap-"));
+    let child;
+    let socket;
+    const consoleErrors = [];
+    const manifestShots = [];
+
+    async function wait(test, label, timeoutMs = 90_000) {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            if (child?.exitCode !== null) throw new Error(`Browser exited ${child.exitCode}`);
+            const v = await test();
+            if (v) return v;
+            await delay(100);
+        }
+        throw new Error(`Timed out waiting for ${label}`);
+    }
+
+    try {
+        child = spawn(
+            browser,
+            [
+                "--headless=new",
+                "--no-sandbox",
+                "--disable-gpu-sandbox",
+                "--disable-crash-reporter",
+                `--crash-dumps-dir=${profile}`,
+                "--remote-debugging-port=0",
+                "--remote-debugging-address=127.0.0.1",
+                "--disable-background-networking",
+                "--use-angle=swiftshader",
+                "--enable-unsafe-swiftshader",
+                `--user-data-dir=${profile}`,
+                "about:blank",
+            ],
+            { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] },
+        );
+        const portFile = await wait(() => readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => null), "DevToolsActivePort");
+        const port = portFile.split("\n")[0].trim();
+        const tabs = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+        socket = new WebSocket(tabs.find((t) => t.type === "page").webSocketDebuggerUrl);
+        await once(socket, "open");
+
+        let msgId = 0;
+        const pend = new Map();
+        socket.addEventListener("message", ({ data }) => {
+            const m = JSON.parse(data);
+            if (m.method === "Runtime.exceptionThrown") consoleErrors.push(m.params?.exceptionDetails?.text || "exception");
+            if (m.method === "Runtime.consoleAPICalled" && m.params?.type === "error") {
+                consoleErrors.push((m.params.args || []).map((a) => a.value ?? a.description ?? "").join(" "));
+            }
+            if (pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+        });
+        const send = (method, params = {}) => new Promise((res, rej) => {
+            const id = ++msgId;
+            const tmr = setTimeout(() => { pend.delete(id); rej(new Error(`${method} timeout`)); }, 60_000);
+            pend.set(id, (m) => { clearTimeout(tmr); if (m.error) rej(new Error(`${method}: ${m.error.message}`)); else res(m.result); });
+            socket.send(JSON.stringify({ id, method, params }));
+        });
+        const evaluate = async (expression) => {
+            const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+            if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+            return r.result.value;
+        };
+
+        await send("Page.enable");
+        await send("Runtime.enable");
+
+        const snap = async (shotId, outFile, sourceRel, queryObj, width, height, dpr, extraMetaFn = null) => {
+            await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))");
+            await delay(150);
+            const shot = await send("Page.captureScreenshot", { format: "png" });
+            const buf = Buffer.from(shot.data, "base64");
+            await writeFile(join(outDir, outFile), buf);
+            if (brainDir) await writeFile(join(resolve(brainDir), outFile), buf);
+            const extra = extraMetaFn ? await evaluate(extraMetaFn) : null;
+            const meta = await evaluate(`(async () => {
+                const img = new Image();
+                img.src = "data:image/png;base64,${shot.data}";
+                await img.decode();
+                const c = document.createElement("canvas");
+                c.width = img.width; c.height = img.height;
+                const ctx = c.getContext("2d");
+                ctx.drawImage(img, 0, 0);
+                const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                let nonWhite = 0, sampled = 0;
+                const buckets = new Set();
+                for (let i = 0; i < d.length; i += 256) {
+                    const r = d[i], g = d[i+1], b = d[i+2];
+                    sampled++;
+                    if (r < 248 || g < 248 || b < 248) nonWhite++;
+                    buckets.add(((r>>4)<<8)|((g>>4)<<4)|(b>>4));
+                }
+                const v = globalThis.__audit.views[0];
+                return {
+                    pixelWidth: img.width,
+                    pixelHeight: img.height,
+                    nonWhiteRatio: +(nonWhite / Math.max(1, sampled)).toFixed(4),
+                    uniqueBuckets: buckets.size,
+                    blank: buckets.size <= 2 || nonWhite / Math.max(1, sampled) < 0.002,
+                    drawCalls: v.renderer.info.render.calls,
+                    effectiveZ: v.effectiveZSpacingMode(),
+                    counts: document.querySelector("#pane-a .counts")?.textContent || "",
+                };
+            })()`);
+            manifestShots.push({
+                id: shotId,
+                file: outFile,
+                source_layout: sourceRel,
+                viewport: `${width}x${height}`,
+                dpr,
+                bytes: buf.length,
+                query: queryObj,
+                ...meta,
+                anchors: extra,
+            });
+            console.log(`Captured [${shotId}] ${meta.pixelWidth}x${meta.pixelHeight} effZ=${meta.effectiveZ} blank=${meta.blank} dc=${meta.drawCalls}`);
+            if (meta.blank) throw new Error(`Blank capture: ${shotId}`);
+        };
+
+        const loadPage = async (route, queryObj, width, height, dpr) => {
+            await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });
+            const qp = new URLSearchParams({ a: route });
+            for (const [k, v] of Object.entries(queryObj)) qp.set(k, String(v));
+            await send("Page.navigate", { url: `${base}/viewer_visnotes.html?${qp.toString()}` });
+            await wait(
+                () => evaluate(`(() => {
+                    const st = document.querySelector("#status");
+                    if (st?.classList.contains("error")) throw new Error(st.textContent);
+                    return Boolean(globalThis.__viewerReady && globalThis.__audit?.views?.[0]?.data);
+                })()`),
+                `${route}`,
+            );
+        };
+
+        // ---- 1. TPAMI '13-'20 ----
+        const qBaseOverview = { cues: 1, cagemode: "ruler", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/tpami_qu.json", { ...qBaseOverview, zspacing: "uniform" }, 1100, 900, 2);
+        await snap("tpami_qu_uniform_overview", "tpami_qu_uniform_overview.png", LAYOUTS.tpami_qu, { ...qBaseOverview, zspacing: "uniform" }, 1100, 900, 2);
+
+        await loadPage("/_l/tpami_s4.json", { ...qBaseOverview, zspacing: "adaptive" }, 1100, 900, 2);
+        await snap("tpami_free_seed4_overview", "tpami_free_seed4_overview.png", LAYOUTS.tpami_s4, { ...qBaseOverview, zspacing: "adaptive" }, 1100, 900, 2);
+
+        const qTpamiSlice = { cues: 1, cagemode: "minimal", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zghost: 1, low: 1, high: 5, zoom: 1.22, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/tpami_s4.json", qTpamiSlice, 1100, 900, 2);
+        await snap("tpami_free_seed4_slice_l1_l5", "tpami_free_seed4_slice_l1_l5.png", LAYOUTS.tpami_s4, qTpamiSlice, 1100, 900, 2);
+
+        // Yan (285) minimal cage + category-colored ribbons + exact piercing & ribbon pixel anchors
+        const qYan = { style: "focus", vertex: 285, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: yanFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/tpami_s4.json", qYan, 1100, 900, 2);
+        await snap(
+            "tpami_free_seed4_focus_yan",
+            "tpami_free_seed4_focus_yan.png",
+            LAYOUTS.tpami_s4,
+            { ...qYan, focusgroups: "<mapped>" },
+            1100, 900, 2,
+            `(() => {
+                const v = globalThis.__audit.views[0];
+                const dpr = window.devicePixelRatio || 1;
+                const w = v.stage.clientWidth * dpr, h = v.stage.clientHeight * dpr;
+                const proj = (x, y, z) => {
+                    const p = v.camera.position.clone().set(x, y, z).project(v.camera);
+                    return { x: +((p.x + 1) * w / 2).toFixed(1), y: +((1 - p.y) * h / 2).toFixed(1), xn: +((p.x + 1) / 2).toFixed(4), yn: +((1 - p.y) / 2).toFixed(4) };
+                };
+                const rings = v.pierceRingMeshes.filter((m) => m.userData?.isPiercePrimary).map((m) => ({
+                    layer: m.userData.height,
+                    edgeId: m.userData.edgeId,
+                    ...proj(m.position.x, m.position.y, m.position.z),
+                }));
+                const edgePt = (eid) => {
+                    const e = v.data.edges.find((x) => String(x.id) === String(eid));
+                    if (!e) return null;
+                    const xs = e.members.map((m) => v.xy(m, e.level)[0]);
+                    const ys = e.members.map((m) => v.xy(m, e.level)[1]);
+                    return { edgeId: e.id, layer: e.height, ...proj(xs.reduce((a,b)=>a+b,0)/xs.length, ys.reduce((a,b)=>a+b,0)/ys.length, v.heightToZ(e.height)) };
+                };
+                return {
+                    piercings: rings,
+                    ribbon_6pillar_L0: edgePt(276),
+                    ribbon_6pillar_L1: edgePt(273),
+                    petal_lowrank_L14: edgePt(261),
+                    petal_face_L22: edgePt(258),
+                    bridge_nuspro_L13: edgePt(270),
+                };
+            })()`,
+        );
+
+        const qYang = { style: "focus", vertex: 689, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: yangFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/tpami_s4.json", qYang, 1100, 900, 2);
+        await snap("tpami_free_seed4_focus_yang", "tpami_free_seed4_focus_yang.png", LAYOUTS.tpami_s4, { ...qYang, focusgroups: "<mapped>" }, 1100, 900, 2);
+
+        // ---- 2. Vispubdata LCC ----
+        const qVisT1 = { compare_zspacing: 1, cues: 1, cagemode: "ruler", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zoom: 1.45, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/vispub_s0.json", qVisT1, 1600, 800, 2);
+        await snap("vispub_fixedxy_uniform_vs_adaptive", "vispub_fixedxy_uniform_vs_adaptive.png", LAYOUTS.vispub_s0, qVisT1, 1600, 800, 2);
+
+        const qVisSlice = { cues: 1, cagemode: "minimal", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, zghost: 1, low: 15, high: 19, zoom: 1.65, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/vispub_s0.json", qVisSlice, 1100, 900, 2);
+        await snap("vispub_fixedxy_seed0_slice_l15_l19", "vispub_fixedxy_seed0_slice_l15_l19.png", LAYOUTS.vispub_s0, qVisSlice, 1100, 900, 2);
+
+        // Pfister (956) minimal cage + category-colored bundles + exact pixel anchors
+        const qPfister = { style: "focus", vertex: 956, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: pfisterFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/vispub_s0.json", qPfister, 1100, 900, 2);
+        await snap(
+            "vispub_fixedxy_seed0_focus_pfister",
+            "vispub_fixedxy_seed0_focus_pfister.png",
+            LAYOUTS.vispub_s0,
+            { ...qPfister, focusgroups: "<mapped>" },
+            1100, 900, 2,
+            `(() => {
+                const v = globalThis.__audit.views[0];
+                const dpr = window.devicePixelRatio || 1;
+                const w = v.stage.clientWidth * dpr, h = v.stage.clientHeight * dpr;
+                const proj = (x, y, z) => {
+                    const p = v.camera.position.clone().set(x, y, z).project(v.camera);
+                    return { x: +((p.x + 1) * w / 2).toFixed(1), y: +((1 - p.y) * h / 2).toFixed(1), xn: +((p.x + 1) / 2).toFixed(4), yn: +((1 - p.y) / 2).toFixed(4) };
+                };
+                const edgePt = (eid) => {
+                    const e = v.data.edges.find((x) => String(x.id) === String(eid));
+                    if (!e) return null;
+                    const xs = e.members.map((m) => v.xy(m, e.level)[0]);
+                    const ys = e.members.map((m) => v.xy(m, e.level)[1]);
+                    return { edgeId: e.id, layer: e.height, ...proj(xs.reduce((a,b)=>a+b,0)/xs.length, ys.reduce((a,b)=>a+b,0)/ys.length, v.heightToZ(e.height)) };
+                };
+                return {
+                    connectomics_L10: edgePt(775),
+                    connectomics_L11: edgePt(1018),
+                    connectomics_L15: edgePt(902),
+                    upset_L13: edgePt(861),
+                    lineup_L25: edgePt(990),
+                    domino_L20: edgePt(903),
+                    hipiler_L4: edgePt(552),
+                    lstmvis_L15: edgePt(500),
+                };
+            })()`,
+        );
+
+        // ---- 2c. Qu / Wu / Liu EXACT 0.00-px LOCKED UNION CAMERA (focuszoom=0!) ----
+        const qQWL = { style: "focus", vertex: 1037, cues: 1, cagemode: "minimal", cuelabels: 0, focuscolor: "category", focusgroups: qwlCombinedFG, anonymize: 0, spacing: 1.0, pierce: 1, focuszoom: 0, color: "cool_wcag", chromeless: 1, lang: "en" };
+        await loadPage("/_l/vispub_s0.json", qQWL, 900, 960, 2);
+
+        const lockInfo = await evaluate(`(() => {
+            const v = globalThis.__audit.views[0];
+            const hubs = [1037, 2832, 2365];
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            for (const id of hubs) {
+                const n = v.data.nodes.get(id);
+                for (const e of n.edges) {
+                    const z = v.heightToZ(e.height);
+                    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+                    for (const m of e.members) {
+                        const [x, y] = v.xy(m, e.level);
+                        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                    }
+                }
+            }
+            const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+            const az = 45 * Math.PI / 180, el = 35 * Math.PI / 180;
+            const ax = (maxX - minX) / 2 + 0.055;
+            const ay = (maxY - minY) / 2 + 0.055;
+            const projW = 2 * (ax * Math.abs(Math.sin(az)) + ay * Math.abs(Math.cos(az)));
+            const projH = 2 * (ax * Math.abs(Math.sin(el) * Math.cos(az)) + ay * Math.abs(Math.sin(el) * Math.sin(az))) + (maxZ - minZ + 0.05) * Math.cos(el);
+            const camW = v.camera.right - v.camera.left;
+            const camH = v.camera.top - v.camera.bottom;
+            const zoom = Math.min(18, Math.max(1, Math.min(camW / projW, camH / projH) * 0.90));
+            const dist = Math.max(2, Math.hypot(1, 1, maxZ - minZ) * 2);
+            v.controls.target.set(cx, cy, cz);
+            v.camera.position.set(cx + dist * Math.cos(az) * Math.cos(el), cy + dist * Math.sin(az) * Math.cos(el), cz + dist * Math.sin(el));
+            v.camera.zoom = zoom;
+            v.camera.updateProjectionMatrix();
+            v.controls.update();
+            v.render();
+            return { cx, cy, cz, zoom, dist, camPos: [v.camera.position.x, v.camera.position.y, v.camera.position.z] };
+        })()`);
+
+        const sharedLayerAnchorExpr = (nodeId) => `(() => {
+            const v = globalThis.__audit.views[0];
+            const dpr = window.devicePixelRatio || 1;
+            const w = v.stage.clientWidth * dpr, h = v.stage.clientHeight * dpr;
+            const n = v.data.nodes.get(${nodeId});
+            const [nx, ny] = v.xy(n);
+            const projectL = (L) => {
+                const p = v.camera.position.clone().set(nx, ny, v.heightToZ(L)).project(v.camera);
+                return { x: +((p.x + 1) * w / 2).toFixed(3), y: +((1 - p.y) * h / 2).toFixed(3), yn: +((1 - p.y) / 2).toFixed(5) };
+            };
+            const projectEdge = (eid) => {
+                const e = v.data.edges.find((x) => x.id === eid);
+                const [mx, my] = v.xy(v.data.nodes.get(1037));
+                const p = v.camera.position.clone().set(mx, my, v.heightToZ(e.height)).project(v.camera);
+                return { layer: e.height, y: +((1 - p.y) * h / 2).toFixed(3), yn: +((1 - p.y) / 2).toFixed(5) };
+            };
+            return {
+                hubId: ${nodeId},
+                zoom: v.camera.zoom,
+                target: [v.controls.target.x, v.controls.target.y, v.controls.target.z],
+                camPos: [v.camera.position.x, v.camera.position.y, v.camera.position.z],
+                sharedQWL_Y: {
+                    L11_TopicComp: projectEdge(1005),
+                    L25_OpinionSeer: projectEdge(1322),
+                    L26_LoyalTracker: projectEdge(934),
+                },
+                sharedQW_Y: {
+                    L7_DataGIF: projectEdge(124),
+                    L8_SeekSuccess: projectEdge(43),
+                    L14_SmartAdP: projectEdge(612),
+                    L18_VisCommentator: projectEdge(5),
+                },
+            };
+        })()`;
+
+        const qwlAnchorResults = {};
+        for (const [hubId, sId, outName] of [
+            [1037, "vispub_fixedxy_seed0_focus_qu", "vispub_fixedxy_seed0_focus_qu.png"],
+            [2832, "vispub_fixedxy_seed0_focus_wu", "vispub_fixedxy_seed0_focus_wu.png"],
+            [2365, "vispub_fixedxy_seed0_focus_liu", "vispub_fixedxy_seed0_focus_liu.png"],
+        ]) {
+            await evaluate(`(() => {
+                const a = globalThis.__audit, v = a.views[0];
+                for (const [k, n] of v.data.selectable) if (String(n.id) === ${JSON.stringify(String(hubId))}) { a.choose(k); break; }
+                // Re-assert exact locked camera (guard against any accidental drift)
+                v.controls.target.set(${lockInfo.cx}, ${lockInfo.cy}, ${lockInfo.cz});
+                v.camera.position.set(${lockInfo.camPos[0]}, ${lockInfo.camPos[1]}, ${lockInfo.camPos[2]});
+                v.camera.zoom = ${lockInfo.zoom};
+                v.camera.updateProjectionMatrix();
+                v.controls.update();
+                v.render();
+            })()`);
+            await snap(sId, outName, LAYOUTS.vispub_s0, { ...qQWL, vertex: hubId, focusgroups: "<mapped>" }, 900, 960, 2, sharedLayerAnchorExpr(hubId));
+            qwlAnchorResults[hubId] = manifestShots.at(-1).anchors;
+        }
+
+        // Assert exact 0.00 px vertical lock across all 3 hubs on shared QWL & QW papers!
+        let maxYDiffPx = 0;
+        for (const key of ["L11_TopicComp", "L25_OpinionSeer", "L26_LoyalTracker"]) {
+            const yQ = qwlAnchorResults[1037].sharedQWL_Y[key].y;
+            const yW = qwlAnchorResults[2832].sharedQWL_Y[key].y;
+            const yL = qwlAnchorResults[2365].sharedQWL_Y[key].y;
+            maxYDiffPx = Math.max(maxYDiffPx, Math.abs(yQ - yW), Math.abs(yQ - yL));
+        }
+        if (maxYDiffPx > 0.01) {
+            throw new Error(`Qu/Wu/Liu shared layer Y mismatch: ${maxYDiffPx} px`);
+        }
+
+        // ---- 3. Marseilles '13 equal-height 3-panel (common locked H_ref ruler camera!) ----
+        // Force identical physical z_step_ratio across K=36/11/9 so all three share exact H_ref = 33.0 * 0.036 = 1.188.
+        const qMars = { cues: 1, cagemode: "ruler", cuelabels: 0, anonymize: 0, spacing: 1.0, pierce: 1, color: "cool_wcag", chromeless: 1, lang: "en" };
+        const marsCamExpr = `(() => {
+            const v = globalThis.__audit.views[0];
+            v.data.zSpacing = { z_step_ratio: 0.036 };
+            const sp = document.getElementById("spacing");
+            if (sp) {
+                sp.dispatchEvent(new Event("input", { bubbles: true }));
+                sp.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+            const az = 45 * Math.PI / 180, el = 35 * Math.PI / 180;
+            const maxZ = v.heightToZ(v.data.maxHeight);
+            const cx = 0, cy = 0, cz = maxZ / 2;
+            const dist = 2.4;
+            const half = 0.86;
+            v.controls.target.set(cx, cy, cz);
+            v.camera.position.set(cx + dist * Math.cos(az) * Math.cos(el), cy + dist * Math.sin(az) * Math.cos(el), cz + dist * Math.sin(el));
+            v.camera.left = -half;
+            v.camera.right = half;
+            v.camera.top = half;
+            v.camera.bottom = -half;
+            v.camera.zoom = 1.0;
+            v.camera.updateProjectionMatrix();
+            v.controls.update();
+            v.render();
+            const dpr = window.devicePixelRatio || 1;
+            const w = v.stage.clientWidth * dpr, h = v.stage.clientHeight * dpr;
+            const proj = (z) => {
+                const p = v.camera.position.clone().set(0, 0, z).project(v.camera);
+                return +((1 - p.y) * h / 2).toFixed(2);
+            };
+            return { z0_px: proj(0), zTop_px: proj(maxZ), maxZ: +maxZ.toFixed(4), half, zoom: 1.0 };
+        })()`;
+        const marsAnchors = {};
+        for (const [key, sId, outName, zMode] of [
+            ["mars_qu", "marseilles_qu_overview", "marseilles_qu_overview.png", "adaptive"],
+            ["mars_anc", "marseilles_anchored_seed2_overview", "marseilles_anchored_seed2_overview.png", "adaptive"],
+            ["mars_free", "marseilles_free_seed4_overview", "marseilles_free_seed4_overview.png", "adaptive"],
+        ]) {
+            await loadPage(`/_l/${key}.json`, { ...qMars, zspacing: zMode }, 860, 860, 2);
+            await evaluate(marsCamExpr);
+            await snap(sId, outName, LAYOUTS[key], { ...qMars, zspacing: zMode }, 860, 860, 2, marsCamExpr);
+            marsAnchors[key] = manifestShots.at(-1).anchors;
+        }
+        const marsZ0Diff = Math.max(
+            Math.abs(marsAnchors.mars_qu.z0_px - marsAnchors.mars_anc.z0_px),
+            Math.abs(marsAnchors.mars_qu.z0_px - marsAnchors.mars_free.z0_px),
+        );
+        const marsZTopDiff = Math.max(
+            Math.abs(marsAnchors.mars_qu.zTop_px - marsAnchors.mars_anc.zTop_px),
+            Math.abs(marsAnchors.mars_qu.zTop_px - marsAnchors.mars_free.zTop_px),
+        );
+        if (marsZ0Diff > 0.1 || marsZTopDiff > 0.1) {
+            throw new Error(`Marseilles H_ref mismatch: z0Diff=${marsZ0Diff} zTopDiff=${marsZTopDiff}`);
+        }
+
+        const manifest = {
+            version: "wave3_publication_minimal",
+            palette_overview: "cool_wcag",
+            palette_focus: "category_8hue_minimal_cage",
+            color_stops: ["#0e2a5c", "#1e5aa8", "#3385c6"],
+            min_edge_alpha: 0.72,
+            preserve_drawing_buffer: false,
+            console_errors: consoleErrors,
+            zero_jump_check: {
+                camera_locked: true,
+                focuszoom: 0,
+                union_zoom: +lockInfo.zoom.toFixed(4),
+                sharedQW: 7,
+                sharedQWL: 3,
+                max_y_diff_px: +maxYDiffPx.toFixed(4),
+                shared_qwl_y_px: qwlAnchorResults[1037].sharedQWL_Y,
+                shared_qw_y_px: qwlAnchorResults[1037].sharedQW_Y,
+            },
+            marseilles_href_lock: {
+                z_step_ratio: 0.036,
+                frustum_half: 0.86,
+                max_z0_diff_px: +marsZ0Diff.toFixed(4),
+                max_ztop_diff_px: +marsZTopDiff.toFixed(4),
+                panels: marsAnchors,
+            },
+            shots: manifestShots,
+        };
+        await writeFile(join(outDir, "capture_manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
+        if (consoleErrors.length) throw new Error(`Console errors: ${consoleErrors.join(" | ")}`);
+        console.log("ALL_WAVE3_CAPTURES_OK", JSON.stringify({ count: manifestShots.length, maxYDiffPx }));
+    } finally {
+        socket?.close();
+        child?.kill();
+        server.close();
+        await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }).catch(() => {});
+    }
+}
+
+main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+});

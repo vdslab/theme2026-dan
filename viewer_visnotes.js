@@ -509,6 +509,37 @@ function sampleCoolWcagColor(tNorm, themeKey = "light") {
     return { fill, outline, fillScale: 1.0, edgeScale: 1.0 };
 }
 
+// Restrained publication-grade categorical palette for 1-hop Focus ribbon/cluster separation.
+const FOCUS_CATEGORY_PALETTE = [
+    "#3f5e96", // deep indigo
+    "#1f8a7d", // teal
+    "#7d4e91", // plum
+    "#c98829", // ochre
+    "#b04444", // brick crimson
+    "#608439", // muted olive
+    "#4d7ea8", // steel blue
+    "#b3623d", // terracotta
+];
+
+function sampleFocusCategoryColor(edge, colorMap, themeKey = "light") {
+    let fillHex = colorMap?.get(String(edge?.id));
+    if (!fillHex) {
+        if (colorMap && colorMap.size > 0) {
+            fillHex = themeKey === "dark" ? "#5f7596" : "#6e85a8";
+        } else {
+            const raw = String(edge?.id ?? "0");
+            let hash = 0;
+            for (let i = 0; i < raw.length; i++) hash = (hash * 31 + raw.charCodeAt(i)) >>> 0;
+            fillHex = FOCUS_CATEGORY_PALETTE[hash % FOCUS_CATEGORY_PALETTE.length];
+        }
+    }
+    const { r, g, b } = parseHexRgb(fillHex);
+    const outline = themeKey === "dark"
+        ? rgbToHex(r + (1 - r) * 0.42, g + (1 - g) * 0.42, b + (1 - b) * 0.42)
+        : rgbToHex(r * 0.62, g * 0.62, b * 0.62);
+    return { fill: fillHex, outline, fillScale: 1.0, edgeScale: 1.0 };
+}
+
 function sampleLayerMultiColor(tNorm, themeKey = "light") {
     const u = Math.min(1, Math.max(0, Number.isFinite(tNorm) ? tNorm : 0.5));
     const n = LAYER_MULTI_RGB.length;
@@ -977,7 +1008,13 @@ function dataset(payload, anonymize = false) {
     const layerHeights = parseLayerHeights(payload.layer_heights, min, maxHeight);
     const zSpacing = parseZSpacing(payload.z_spacing, layerHeights);
     const isNonUniformHeights = Boolean(
-        layerHeights && layerHeights.some((val, idx) => Math.abs(val - idx) > 1e-6),
+        layerHeights && layerHeights.length >= 3 && (() => {
+            const d0 = layerHeights[1] - layerHeights[0];
+            for (let i = 2; i < layerHeights.length; i++) {
+                if (Math.abs((layerHeights[i] - layerHeights[i - 1]) - d0) > 1e-4) return true;
+            }
+            return false;
+        })(),
     );
     const { hasInitialCoords, displacements, hasDisplacements } = parseInitialXY(payload, nodes, nodeOrder);
     const { layerNodeCoords, hasObliqueCoords } = parseLayerNodeCoords(payload.layer_node_coords, nodes);
@@ -2463,11 +2500,14 @@ class View {
     effectiveZSpacingMode(stateOverride = null) {
         const st = stateOverride ?? this.state;
         const requested = this.zSpacingModeOverride ?? st?.zSpacingMode ?? "uniform";
-        return requested === "adaptive" && Boolean(this.data?.layerHeights) ? "adaptive" : "uniform";
+        if (requested !== "adaptive") return "uniform";
+        return Boolean(this.data?.layerHeights) && Boolean(this.data?.isNonUniformHeights) ? "adaptive" : "uniform";
     }
 
     baseHeight(h, stateOverride = null) {
-        if (this.effectiveZSpacingMode(stateOverride) === "adaptive") {
+        const st = stateOverride ?? this.state;
+        const requested = this.zSpacingModeOverride ?? st?.zSpacingMode ?? "uniform";
+        if (requested === "adaptive" && this.data?.layerHeights) {
             return interpolateLayerHeight(h, this.data.layerHeights);
         }
         return h;
@@ -2898,6 +2938,11 @@ class View {
         const plinthZ = -0.0024;
         const plinthRing = rectPoints(px0, px1, py0, py1, 0);
         const plinthGeom = makeFlatFaceGeometry(THREE, plinthRing);
+        const cageMode = state.cageMode ?? "full";
+        const showCueLabels = state.cueLabels !== false;
+        const isMinimalCage = cageMode === "minimal";
+        const isRulerCage = cageMode === "ruler";
+        const plinthOpacity = isMinimalCage ? 0.34 : (theme.clear === "#ffffff" ? 0.56 : 0.68);
         const plinthMat = makeStandardMaterial(THREE, {
             color: theme.plinthFill,
             emissive: theme.plinthFill,
@@ -2905,7 +2950,7 @@ class View {
             roughness: 0.92,
             metalness: 0.0,
             transparent: true,
-            opacity: theme.clear === "#ffffff" ? 0.56 : 0.68,
+            opacity: plinthOpacity,
             side: THREE.DoubleSide,
             depthWrite: false,
         });
@@ -3050,7 +3095,7 @@ class View {
                 this.cues.add(slab);
                 this.layerFrames.push({ height, rank, object: slab, isSlab: true });
             }
-            if (opts.cornerLabel) {
+            if (opts.cornerLabel && showCueLabels) {
                 const tag = makeTextSprite(THREE, "L" + fmt(height), opts.isFocus ? theme.pillar : theme.cueText, {
                     width: 112,
                     height: 40,
@@ -3066,7 +3111,41 @@ class View {
             }
         };
 
-        if (useLocalCompact) {
+        if (isRulerCage && visibleHeights.length) {
+            // Ultra-clean publication ruler mode: only floor plinth (already drawn) + faint top H_ref frame.
+            const topH = visibleHeights.at(-1);
+            addLayerFrame(topH, frameMinX, frameMaxX, frameMinY, frameMaxY, theme.layerSlabBorder, 0.34, {
+                isFocus: false,
+                isBoundary: true,
+                slabOpacity: 0.015,
+                cornerLabel: false,
+            });
+        } else if (isMinimalCage && useLocalCompact && focusHeights.size) {
+            // Publication minimal 1-hop cage: only bottom & top focus layer frames (no 25-layer wireframe cage).
+            const sortedFH = Array.from(focusHeights).sort((a, b) => a - b);
+            const firstFH = sortedFH[0];
+            const lastFH = sortedFH.at(-1);
+            addLayerFrame(firstFH, locMinX, locMaxX, locMinY, locMaxY, theme.layerSlabBorder, 0.28, {
+                isFocus: false,
+                slabOpacity: 0.0,
+                cornerLabel: false,
+            });
+            if (lastFH > firstFH + EPSILON) {
+                addLayerFrame(lastFH, locMinX, locMaxX, locMinY, locMaxY, theme.layerSlabBorder, 0.28, {
+                    isFocus: false,
+                    slabOpacity: 0.0,
+                    cornerLabel: false,
+                });
+            }
+            if (sortedFH.length > 16) {
+                const midFH = sortedFH[Math.floor(sortedFH.length / 2)];
+                addLayerFrame(midFH, locMinX, locMaxX, locMinY, locMaxY, theme.layerSlabBorder, 0.14, {
+                    isFocus: false,
+                    slabOpacity: 0.0,
+                    cornerLabel: false,
+                });
+            }
+        } else if (useLocalCompact) {
             // 1-hop zoomed view: compact local layer slabs/frames on Focus layers only (Z-axis labels each layer cleanly).
             for (const h of Array.from(focusHeights).sort((a, b) => a - b)) {
                 addLayerFrame(h, locMinX, locMaxX, locMinY, locMaxY, theme.layerSlabFocusBorder, 0.44, {
@@ -3216,7 +3295,7 @@ class View {
                     || (zTop - z) < minLabelGapZ
                 );
                 const tooCloseToPrev = !isFirst && !isLast && (z - lastLabelZ) < minLabelGapZ;
-                if (isFirst || isLast || (idx % labelStride === 0 && !tooCloseToLast && !tooCloseToPrev)) {
+                if (showCueLabels && (isFirst || isLast || (idx % labelStride === 0 && !tooCloseToLast && !tooCloseToPrev))) {
                     const sprite = makeTextSprite(THREE, "L" + fmt(height), isFoc ? theme.pillar : theme.cueText, {
                         width: 112,
                         height: 44,
@@ -3297,27 +3376,29 @@ class View {
                     this.cues.add(hookObj);
                     this.axisObjects.push(hookObj);
                 }
-                const spanVal = maxF - minF;
-                const physSpanVal = this.baseHeight(maxF, state) - this.baseHeight(minF, state);
-                const physSpanText = adaptiveMode && Math.abs(physSpanVal - spanVal) > 0.01 ? fmt(physSpanVal) : "";
-                const spanText = t().spanLabel(fmt(minF), fmt(maxF), fmt(spanVal), state.expand, physSpanText);
-                const spanScaleX = useLocalCompact ? 0.155 : 0.195;
-                const spanScaleY = useLocalCompact ? 0.022 : 0.027;
-                const spanSprite = makeTextSprite(THREE, spanText, theme.pillar, {
-                    width: 360,
-                    height: 48,
-                    align: "center",
-                    font: "700 20px 'Inter', system-ui, 'Yu Gothic UI', sans-serif",
-                    scaleX: spanScaleX,
-                    scaleY: spanScaleY,
-                    role: "layer_bracket",
-                });
-                // Place span badge cleanly above and inward from the top hook so it clears both Z-axis labels and upper frames.
-                const topPadZ = Math.max(0.088, (fz1 - fz0) * 0.21, state.step * 1.9);
-                const inwardShift = spanScaleX * 0.38;
-                spanSprite.position.set(bx + inwardShift, by - inwardShift, fz1 + topPadZ);
-                this.cues.add(spanSprite);
-                this.axisObjects.push(spanSprite);
+                if (showCueLabels) {
+                    const spanVal = maxF - minF;
+                    const physSpanVal = this.baseHeight(maxF, state) - this.baseHeight(minF, state);
+                    const physSpanText = adaptiveMode && Math.abs(physSpanVal - spanVal) > 0.01 ? fmt(physSpanVal) : "";
+                    const spanText = t().spanLabel(fmt(minF), fmt(maxF), fmt(spanVal), state.expand, physSpanText);
+                    const spanScaleX = useLocalCompact ? 0.155 : 0.195;
+                    const spanScaleY = useLocalCompact ? 0.022 : 0.027;
+                    const spanSprite = makeTextSprite(THREE, spanText, theme.pillar, {
+                        width: 360,
+                        height: 48,
+                        align: "center",
+                        font: "700 20px 'Inter', system-ui, 'Yu Gothic UI', sans-serif",
+                        scaleX: spanScaleX,
+                        scaleY: spanScaleY,
+                        role: "layer_bracket",
+                    });
+                    // Place span badge cleanly above and inward from the top hook so it clears both Z-axis labels and upper frames.
+                    const topPadZ = Math.max(0.088, (fz1 - fz0) * 0.21, state.step * 1.9);
+                    const inwardShift = spanScaleX * 0.38;
+                    spanSprite.position.set(bx + inwardShift, by - inwardShift, fz1 + topPadZ);
+                    this.cues.add(spanSprite);
+                    this.axisObjects.push(spanSprite);
+                }
             }
         }
 
@@ -3724,7 +3805,7 @@ class View {
             ? Math.max(0.18, Math.min(0.30, baseIn * 1.4))
             : Math.max(0.30, Math.min(0.42, baseIn * 1.15))) * ctxMul;
         emitBuckets(vertInSpans, theme.hubPillar, inOpacity, "pillar_shared", false, false, vertRadius, false);
-        emitBuckets(obqInSpans, theme.obliquePillarSoft ?? theme.obliquePillar, obqOpacity, "pillar_shared_oblique", false, true, obqRadius * 0.74, false);
+        emitBuckets(obqInSpans, theme.obliquePillarSoft ?? theme.obliquePillar, obqOpacity, "pillar_shared_tilted", false, true, obqRadius * 0.74, false);
         if (vertGhostSpans.length || obqGhostSpans.length) {
             const ghostOpacity = computeSharedPillarOpacity(
                 vertGhostSpans.length + obqGhostSpans.length,
@@ -3967,7 +4048,22 @@ class View {
         const sliceBounds = this.activeSliceBounds();
         const themeKey = state.theme === "dark" ? "dark" : "light";
         const physMaxHeight = this.baseHeight(this.data.maxHeight, state);
+        const useFocusCategory = Boolean(node) && state.focusColor === "category";
+        const focusGroupMap = state.focusGroupMap instanceof Map ? state.focusGroupMap : null;
         const edgeLayerColors = (edge) => {
+            if (useFocusCategory && selectedEdges.has(edge)) {
+                const { fill, outline, fillScale, edgeScale } = sampleFocusCategoryColor(edge, focusGroupMap, themeKey);
+                const fillCol = new this.THREE.Color(fill);
+                const outCol = new this.THREE.Color(outline);
+                return {
+                    idleFill: fillCol,
+                    idleOutline: outCol,
+                    focusFill: fillCol,
+                    focusOutline: outCol,
+                    fillScale,
+                    edgeScale,
+                };
+            }
             if (!isLayerMulti && !isCoolWcag) {
                 return {
                     idleFill: polygonFillColor,
@@ -4023,6 +4119,8 @@ class View {
             activeColorMode,
             style,
             node ? String(node.id) : "",
+            useFocusCategory ? "fcat" : "fdef",
+            state.cageMode ?? "full",
             sliceBounds.low,
             sliceBounds.high,
             state.zghost ? 1 : 0,
@@ -4074,6 +4172,9 @@ class View {
                 if (stateBucket === "ghost") return isFill ? 0.03 : 0.05;
                 if (stateBucket === "pierced") return isFill ? 0.14 : 0.58;
                 if (stateBucket === "context") {
+                    if (state.cageMode === "minimal") {
+                        return isFill ? 0.025 : 0.085;
+                    }
                     if (focusMode) {
                         return state.zghost ? (isFill ? 0.08 : 0.24) : (isFill ? 0.045 : 0.17);
                     }
@@ -4204,9 +4305,9 @@ class View {
         }
 
         const effectiveZ = this.effectiveZSpacingMode(state);
-        const zSpacingTag = (this.data.hasAdaptiveHeights || this.zSpacingModeOverride)
+        const zSpacingTag = (this.data.isNonUniformHeights || this.zSpacingModeOverride)
             ? (effectiveZ === "adaptive" ? t().zSpacingTagAdaptive : t().zSpacingTagUniform)
-            : "";
+            : (this.data.hasAdaptiveHeights ? t().zSpacingTagUniform : "");
         this.element.querySelector(".counts").textContent = t().counts(
             fmt(visibleLevels.size),
             fmt(this.data.levels.size),
@@ -5327,6 +5428,10 @@ async function launch() {
     let dispGhostEnabled = false;
     let colorMode = "layer_multi";
     let zSpacingMode = "adaptive";
+    let cageModeParam = "full";
+    let cueLabelsParam = true;
+    let focusColorParam = "default";
+    let focusGroupMapParam = new Map();
     let heroSpec = "";
     let heroCount = 6;
     let ghostEnabled = false;
@@ -5373,6 +5478,10 @@ async function launch() {
             dispGhost: UI.dispGhost ? UI.dispGhost.checked : dispGhostEnabled,
             colorMode: (colorMode === "mono_blue" || colorMode === "cool_wcag") ? colorMode : "layer_multi",
             zSpacingMode: zSpacingMode === "uniform" ? "uniform" : "adaptive",
+            cageMode: cageModeParam,
+            cueLabels: cueLabelsParam,
+            focusColor: focusColorParam,
+            focusGroupMap: focusGroupMapParam,
         };
     }
 
@@ -6247,6 +6356,23 @@ async function launch() {
     const zSpacingParam = params.get("zspacing");
     if (zSpacingParam === "uniform" || zSpacingParam === "adaptive") {
         zSpacingMode = zSpacingParam;
+    }
+    const cageParam = params.get("cagemode");
+    if (cageParam === "minimal" || cageParam === "ruler" || cageParam === "full") {
+        cageModeParam = cageParam;
+    }
+    if (params.get("cuelabels") === "0") cueLabelsParam = false;
+    else if (params.get("cuelabels") === "1") cueLabelsParam = true;
+    if (params.get("focuscolor") === "category") focusColorParam = "category";
+    const fgRaw = params.get("focusgroups") || "";
+    if (fgRaw) {
+        for (const pair of fgRaw.split(",")) {
+            const [eid, hex] = pair.split(":");
+            const clean = (hex || "").trim().replace(/^#/, "");
+            if (eid && /^[0-9a-fA-F]{6}$/.test(clean)) {
+                focusGroupMapParam.set(eid.trim(), "#" + clean.toLowerCase());
+            }
+        }
     }
     const zSpacingAParam = params.get("zspacing_a");
     if (zSpacingAParam === "uniform" || zSpacingAParam === "adaptive") {

@@ -110,22 +110,18 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
     ]
 
     # Shot 5: 360 frames (12s) 0-jump hub switch on Vispubdata: Qu(1037) -> Wu(2832) -> Liu(2365) -> Qu(1037)
+    # Keep azimuth strictly locked at 45.0 deg so switching hubs causes 0.0 px camera jump.
     s5_frames = []
     for i in range(360):
         if i < 95:
             vertex = "1037"
-            u = i / 94.0
         elif i < 190:
             vertex = "2832"
-            u = (i - 95) / 94.0
         elif i < 285:
             vertex = "2365"
-            u = (i - 190) / 94.0
         else:
             vertex = "1037"
-            u = (i - 285) / 74.0
-        az = 45.0 + 28.0 * ease_in_out_cubic(u)
-        s5_frames.append({"az": round(az, 3), "el": 35.0, "vertex": vertex})
+        s5_frames.append({"az": 45.0, "el": 35.0, "vertex": vertex})
 
     return [
         {
@@ -143,8 +139,8 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 14.0,
             "frame_count": 420,
             "layout_rel": tpami_rel,
-            "query": "?a=/_layout.json&cues=1&anonymize=1&spacing=1.0&pierce=1&color=cool_wcag&chromeless=1&lang=en",
-            "caption": "1. DBLP-TPAMI '13-'20 · 360° orbit (median seed 4, H_ref=0.750)",
+            "query": "?a=/_layout.json&cues=1&cagemode=ruler&cuelabels=0&anonymize=1&spacing=1.0&pierce=1&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "1. DBLP-TPAMI '13–'20 · 360° orbit (median seed 4, H_ref = 0.750)",
             "frames": s2_frames,
         },
         {
@@ -153,8 +149,8 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 12.0,
             "frame_count": 360,
             "layout_rel": vispub_rel,
-            "query": "?a=/_layout.json&cues=1&anonymize=1&spacing=1.0&zghost=1&color=cool_wcag&chromeless=1&lang=en",
-            "caption": "2. Vispubdata LCC · Densest 5-layer Z-slice (L15-L19, +24.4 pp core)",
+            "query": "?a=/_layout.json&cues=1&cagemode=minimal&cuelabels=0&anonymize=1&spacing=1.0&zghost=1&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "2. Vispubdata LCC · Densest 5-layer Z-slice (L15–L19, +24.4 pp core)",
             "frames": s3_frames,
         },
         {
@@ -163,7 +159,7 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 7.0,
             "frame_count": 210,
             "layout_rel": tpami_rel,
-            "query": "?a=/_layout.json&style=focus&vertex=285&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
+            "query": "?a=/_layout.json&style=focus&vertex=285&cues=1&cagemode=minimal&cuelabels=0&focuscolor=category&focusgroups=276:b83b3b,273:b83b3b,254:b83b3b,266:b83b3b,274:b83b3b,259:3f5e96,255:3f5e96,256:3f5e96,261:3f5e96,275:3f5e96,100:1f8a7d,258:1f8a7d,270:d48c20&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
             "caption": "3a. Multi-layer pillar bundle · Shuicheng Yan (TPAMI seed 4)",
             "frames": s4a_frames,
         },
@@ -173,7 +169,7 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 7.0,
             "frame_count": 210,
             "layout_rel": vispub_rel,
-            "query": "?a=/_layout.json&style=focus&vertex=956&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
+            "query": "?a=/_layout.json&style=focus&vertex=956&cues=1&cagemode=minimal&cuelabels=0&focuscolor=category&focusgroups=775:1f8a7d,1018:1f8a7d,902:1f8a7d,861:7d4e91,1034:7d4e91,954:7d4e91,903:7d4e91,990:7d4e91,552:d48c20,333:d48c20,382:b04444,500:b04444&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
             "caption": "3b. Connectomics & set-vis bundle · Hanspeter Pfister (Vispubdata seed 0)",
             "frames": s4b_frames,
         },
@@ -183,8 +179,9 @@ def build_storyboard(tpami_rel: str, vispub_rel: str) -> list[dict[str, Any]]:
             "seconds": 12.0,
             "frame_count": 360,
             "layout_rel": vispub_rel,
-            "query": "?a=/_layout.json&style=focus&vertex=1037&cues=1&anonymize=0&spacing=1.0&pierce=1&focuszoom=1&color=cool_wcag&chromeless=1&lang=en",
-            "caption": "4. Zero-jump hub switch · Huamin Qu ↔ Yingcai Wu ↔ Shixia Liu",
+            "lock_union_hubs": [1037, 2832, 2365],
+            "query": "?a=/_layout.json&style=focus&vertex=1037&cues=1&cagemode=minimal&cuelabels=0&focuscolor=category&focusgroups=1005:b83b3b,1322:b83b3b,934:b83b3b,124:1f8a7d,43:1f8a7d,612:1f8a7d,5:1f8a7d&anonymize=0&spacing=1.0&pierce=1&focuszoom=0&color=cool_wcag&chromeless=1&lang=en",
+            "caption": "4. Zero-jump hub switch (locked camera) · H. Qu ↔ Y. Wu ↔ S. Liu",
             "frames": s5_frames,
         },
         {
@@ -294,6 +291,54 @@ try {
         document.body.appendChild(bar);
     })()`);
 
+    // Optional fixed union-camera lock for zero-jump hub switching (Qu <-> Wu <-> Liu).
+    let lockedUnion = null;
+    if (Array.isArray(spec.lock_union_hubs) && spec.lock_union_hubs.length) {
+        lockedUnion = await evaluate(`(() => {
+            const v = globalThis.__audit.views[0];
+            const hubs = ${JSON.stringify(spec.lock_union_hubs)};
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            for (const id of hubs) {
+                const n = v.data.nodes.get(id);
+                if (!n) continue;
+                for (const e of n.edges) {
+                    const z = v.heightToZ(e.height);
+                    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+                    for (const m of e.members) {
+                        const [x, y] = v.xy(m, e.level);
+                        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                    }
+                }
+            }
+            const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+            const az = 45 * Math.PI / 180, el = 35 * Math.PI / 180;
+            const ax = (maxX - minX) / 2 + 0.055;
+            const ay = (maxY - minY) / 2 + 0.055;
+            const projW = 2 * (ax * Math.abs(Math.sin(az)) + ay * Math.abs(Math.cos(az)));
+            const projH = 2 * (ax * Math.abs(Math.sin(el) * Math.cos(az)) + ay * Math.abs(Math.sin(el) * Math.sin(az))) + (maxZ - minZ + 0.05) * Math.cos(el);
+            const camW = v.camera.right - v.camera.left;
+            const camH = v.camera.top - v.camera.bottom;
+            const zoom = Math.min(18, Math.max(1, Math.min(camW / projW, camH / projH) * 0.90));
+            const dist = Math.max(2, Math.hypot(1, 1, maxZ - minZ) * 2);
+            v.controls.target.set(cx, cy, cz);
+            v.camera.zoom = zoom;
+            v.camera.updateProjectionMatrix();
+            return { cx, cy, cz, zoom, dist };
+        })()`);
+        // Rebuild initial hub's layer cues after lockedUnion updates camera.zoom so Qu matches Wu/Liu minimal framing.
+        const initHub = new URLSearchParams(spec.query).get("vertex");
+        if (initHub) {
+            await evaluate(`(() => {
+                const a = globalThis.__audit;
+                const v = a.views[0];
+                for (const [k, n] of v.data.selectable) {
+                    if (String(n.id) === ${JSON.stringify(initHub)}) { a.choose(k); break; }
+                }
+            })()`);
+        }
+    }
+
     let curVertex = new URLSearchParams(spec.query).get("vertex");
     let curLow = null;
     let curHigh = null;
@@ -321,16 +366,31 @@ try {
                 hi.dispatchEvent(new Event("change", { bubbles: true }));
             })()`);
         }
-        await evaluate(`(() => {
-            const v = globalThis.__audit.views[0];
-            const az = ${f.az} * Math.PI / 180;
-            const el = ${f.el} * Math.PI / 180;
-            const t = v.controls.target;
-            const d = Math.max(2, v.camera.position.distanceTo(t));
-            v.camera.position.set(t.x + d * Math.cos(az) * Math.cos(el), t.y + d * Math.sin(az) * Math.cos(el), t.z + d * Math.sin(el));
-            v.controls.update();
-            v.render();
-        })()`);
+        if (lockedUnion) {
+            await evaluate(`(() => {
+                const v = globalThis.__audit.views[0];
+                const az = ${f.az} * Math.PI / 180;
+                const el = ${f.el} * Math.PI / 180;
+                const d = ${lockedUnion.dist};
+                v.controls.target.set(${lockedUnion.cx}, ${lockedUnion.cy}, ${lockedUnion.cz});
+                v.camera.zoom = ${lockedUnion.zoom};
+                v.camera.position.set(${lockedUnion.cx} + d * Math.cos(az) * Math.cos(el), ${lockedUnion.cy} + d * Math.sin(az) * Math.cos(el), ${lockedUnion.cz} + d * Math.sin(el));
+                v.camera.updateProjectionMatrix();
+                v.controls.update();
+                v.render();
+            })()`);
+        } else {
+            await evaluate(`(() => {
+                const v = globalThis.__audit.views[0];
+                const az = ${f.az} * Math.PI / 180;
+                const el = ${f.el} * Math.PI / 180;
+                const t = v.controls.target;
+                const d = Math.max(2, v.camera.position.distanceTo(t));
+                v.camera.position.set(t.x + d * Math.cos(az) * Math.cos(el), t.y + d * Math.sin(az) * Math.cos(el), t.z + d * Math.sin(el));
+                v.controls.update();
+                v.render();
+            })()`);
+        }
         const shot = await send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
         await writeFile(join(outDir, String(i).padStart(4, "0") + ".png"), Buffer.from(shot.data, "base64"));
     }

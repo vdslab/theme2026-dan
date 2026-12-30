@@ -43,20 +43,23 @@ IEEE PacificVis 2027 VisNotes 改定方針（esa `#9742`）に従い、`viewer_v
 
 ※数値は SwiftShader CPU レンダリング下の実測値であり、ハードウェア GPU 環境ではさらに高速に動作する想定（未実測）。
 
-## 3. `cool_wcag` 高 DPI 撮影（Track C 新 Fig. 1–3 連携）
+## 3. Wave 3 出版品質 `cool_wcag` / カテゴリ配色高 DPI 撮影（Track C 新 Fig. 1–3 連携）
 
-- 出力先: `results/experiments/viewer_perf_and_demo_01/renders/`（`capture_manifest.json`、全相対パス、`0` console error、全 14 枚 `blank=false`）。
-- 主な確認項目:
-  - `TPAMI '13-'20`: `Qu uniform` (`390` dc) vs `Free seed 4` (`270` dc), `L1–L5` 5 層スライス (`264` dc), `Shuicheng Yan` (`id=285`, `682` dc, 貫通警告リング 2 箇所を目視確認), `Ming-Hsuan Yang` (`id=689`, `545` dc)。
-  - `Vispubdata LCC`: 等間隔 vs 適応間隔同期 2 画面 (`3200×1600`, `269` dc/pane), `L15–L19` 5 層スライス (`263` dc), `Hanspeter Pfister` (`id=956`, `824` dc, 貫通 0), `Huamin Qu` ↔ `Yingcai Wu` ↔ `Shixia Liu`（`sharedQW=7, sharedQWL=3, maxJump=0`）。
-  - `Marseilles '13` 等高 3 パネル: `Qu` (`K=36`, `251` dc) / `Anchored seed 2` (`K=11`, `119` dc) / `Free seed 4` (`K=9`, `99` dc)。
+- 出力先: `results/experiments/viewer_perf_and_demo_01/renders/`（`capture_manifest.json`、`version: "wave3_publication_minimal"`、全相対パス、`0` console error、全 14 枚 `blank=false`）。
+- Wave 3 主な改善・確認項目:
+  - **等間隔ラベル修正 & 内部識別子清掃**: `isNonUniformHeights` を実間隔差分判定（`diffs[i] - diffs[0] > 1e-4`）へ修正し、`tpami_qu_uniform_overview`（`58 / 58 layers · 947 / 947 edges · Uniform Z`）および `marseilles_qu_overview`（`36 / 36 layers · 126 / 126 edges · Uniform Z`）が `Uniform Z` を正確に表示するよう修正。`baseHeight` は `H_ref` 物理スケーリングに対応し、`"pillar_shared_oblique"` リテラルを `"pillar_shared_tilted"` へ清掃（35° 可視性計算ロジックは温存）。
+  - **最小ケージ・ラベル非表示・カテゴリ配色**: `cagemode=minimal|ruler`、`cuelabels=0`（`<3 pt` WebGL スプライト文字の抑止）、`focuscolor=category`＋`focusgroups`（8 色控えめカテゴリ配色、未指定辺はミュートスレート `#6e85a8`）を実装。
+  - `TPAMI '13-'20`: `Qu uniform` (`357` dc, `Uniform Z`) vs `Free seed 4` (`244` dc, `Adaptive Z`), `L1–L5` 5 層スライス (`256` dc, `zoom=1.22`, `cagemode=minimal`), `Shuicheng Yan` (`id=285`, `602` dc, 貫通警告リング 2 箇所: `L11` id=532 `[942.3, 1028.5]` / `L21` id=680 `[942.3, 614.1]`, 6/5 柱クリムゾン帯 `L0/L1/L2/L3/L9`、ローランク青紫、顔/GAN ティール、`NUS-PRO` 黄土橋), `Ming-Hsuan Yang` (`id=689`, `481` dc)。
+  - `Vispubdata LCC`: 等間隔 vs 適応間隔同期 2 画面 (`3200×1600`, `243` dc), `L15–L19` 5 層スライス (`254` dc), `Hanspeter Pfister` (`id=956`, `741` dc, ティール connectomics `L10/L11/L15`、プラム集合・経路 `UpSet L13`/`Domino L20`/`LineUp L25`、黄土ゲノム `HiPiler L4`、レンガ赤 ML `LSTMVis L15`)。
+  - **`Qu ↔ Wu ↔ Liu` 完全固定カメラ 0.000 px ジャンプ証明**: `focuszoom=0`＋統合バウンディングボックス固定カメラ（`union_zoom=1.7714`）で 3 者を撮影し、共有層 `L11_TopicComp`（`1157.569 px`）、`L25_OpinionSeer`（`688.733 px`）、`L26_LoyalTracker`（`657.882 px`）の垂直ズレ **`max_y_diff_px = 0`** を自動検証（`sharedQW=7, sharedQWL=3`）。
+  - **`Marseilles '13` 等高 `H_ref` 3 パネル**: `z_step_ratio=0.036`・直交視錐台 `±0.86` 固定により、`Qu` (`K=36`, `226` dc, `Uniform Z`) / `Anchored seed 2` (`K=11`, `77` dc, `Adaptive Z`) / `Free seed 4` (`K=9`, `65` dc, `Adaptive Z`) すべて `z0_px=1346.58`, `zTop_px=373.42`, `maxZ=1.188`（`max_z0_diff_px = 0`, `max_ztop_diff_px = 0`）。
 
-## 4. 60 秒デモ動画収録（匿名化検証済み）
+## 4. Wave 3 60 秒デモ動画収録（匿名化・完全固定カメラ検証済み）
 
 - ファイル: `results/experiments/viewer_perf_and_demo_01/visnotes_interactive_demo_60s.mp4`
-- 仕様（`ffprobe` 検証済み）: H.264 (`avc1`, `yuv420p`), `1280×720`, `30 fps` (`1,800` frames; WebGL 実キャプチャ `10 fps` × 補完出力), **`60.000 s`**, **`16,052,063 B` (`15.31 MiB`)**, SHA-256 `8fea21787db7877ffb10d7c3340d29e7957b138b2d115763a7dd283f79c819a0`。
-- 構成: 導入カード (4s) → `TPAMI '13-'20 seed 4` 360° オービット (14s) → `Vispubdata LCC` `L15–L19` 5 層スライス (12s) → `Shuicheng Yan` 多層束 (7s) → `Hanspeter Pfister` 束 (7s) → `Qu ↔ Wu ↔ Liu` 0 ジャンプ切替 (12s) → 終了カード (4s)。
-- 匿名性: `-map_metadata -1` でメタデータ除去（`ffprobe` タグは `major_brand` / `minor_version` / `compatible_brands` / `encoder` のみ）。全コード・JSON・Markdown でローカル絶対パス・ユーザー名・不採用キャッシュの混入ゼロ。
+- 仕様（`ffprobe` 検証済み）: H.264 (`avc1`, `yuv420p`), `1280×720`, `30 fps` (`1,800` frames; WebGL 実キャプチャ `10 fps` × 補完出力), **`60.000 s`**, **`10,941,206 B` (`10.43 MiB`)**, SHA-256 `58a1db0b2b44b64d747071f748ac074b2ce8d0301c54b81ef4b5dd956351fe44`。
+- 構成: 導入カード (4s) → `TPAMI '13-'20 seed 4` 360° オービット (14s, `cagemode=ruler&cuelabels=0`) → `Vispubdata LCC` `L15–L19` 5 層スライス (12s, `cagemode=minimal&cuelabels=0`) → `Shuicheng Yan` 多層束 (7s, カテゴリ配色) → `Hanspeter Pfister` 束 (7s, カテゴリ配色) → `Qu ↔ Wu ↔ Liu` 0 ジャンプ切替 (12s, `focuszoom=0`・方位角 `45.0°` 固定・`lockedUnion` 適用後 `a.choose(initHub)` 再構築で全フレーム統一 `minimal` 表示) → 終了カード (4s)。
+- 匿名性: `-map_metadata -1` でメタデータ除去（`ffprobe` タグは `major_brand` / `minor_version` / `compatible_brands` / `encoder` のみ）。全コード・JSON・Markdown でローカル絶対パス・ユーザー名・不採用キャッシュ・大学名の混入ゼロ（正規表現スキャン `0` 件）。
 
 ## 再現コマンド
 
@@ -64,13 +67,13 @@ IEEE PacificVis 2027 VisNotes 改定方針（esa `#9742`）に従い、`viewer_v
 
 ```powershell
 node experiments/viewer_perf_and_demo_01/benchmark_viewer.mjs --main-repo ..\.. --track-a-root ..\track-a --tag after_tier1 --datasets tpami,vispubdata,tvcg --frames 12 --color cool_wcag
-node experiments/viewer_perf_and_demo_01/capture_wave2_renders.mjs --main-repo ..\.. --track-a-root ..\track-a
+node experiments/viewer_perf_and_demo_01/capture_wave3_renders.mjs --main-repo ..\.. --track-a-root ..\track-a
 ..\..\.venv\Scripts\python.exe experiments/viewer_perf_and_demo_01/record_demo_video.py --main-repo ..\.. --track-a-root ..\track-a --capture-fps 10
 ..\..\.venv\Scripts\python.exe experiments/viewer_perf_and_demo_01/plot_perf_summary.py
 ```
 
 ## 結論と今後の展望
 
-Tier 1 WebGL 高速化により、`Vispubdata LCC`（1,419 辺・39 層）で draw calls を **`4,252` → `269`（-93.7%）**、ジオメトリ数を **`2,741` → `172`（-93.7%）**、三角形数を **`1,989,251` → `486,442`（-75.5%）**、JS ヒープを **`77.86` → `32.66 MB`（-58.1%）** へ削減しつつ、`cool_wcag` 配色・解析的 K 平面エッジホバー・空間グリッド頂点ピック・`Qu ↔ Wu ↔ Liu` 0 ジャンプ高さ不変性をすべて維持できた。3 大規模データでもソフトウェア WebGL 上で単画面 `11.15–29.79 FPS`・ホバー `p95 <= 0.40 ms`・GPU バッファ `1.59–2.82 MB` に収まり、Track C 向けの `cool_wcag` 高 DPI 撮影 14 枚と 60.0 秒匿名 H.264 デモ動画を欠損なく整備できた。
+Tier 1 WebGL 高速化により、`Vispubdata LCC`（1,419 辺・39 層）で draw calls を **`4,252` → `269`（-93.7%）**、ジオメトリ数を **`2,741` → `172`（-93.7%）**、三角形数を **`1,989,251` → `486,442`（-75.5%）**、JS ヒープを **`77.86` → `32.66 MB`（-58.1%）** へ削減しつつ、`cool_wcag` 配色・解析的 K 平面エッジホバー・空間グリッド頂点ピックをすべて維持できた。さらに Wave 3 の出版品質改修により、`Uniform Z` / `Adaptive Z` ラベル判定の厳密化、`cagemode=minimal|ruler`＋`cuelabels=0`＋8 色カテゴリ配色による視認性向上、`Qu ↔ Wu ↔ Liu` 0 ジャンプ（`max_y_diff_px = 0`）と `Marseilles '13` `H_ref` 等高（`max_z0_diff_px = 0`, `max_ztop_diff_px = 0`）のピクセル単位検証、および全フレーム `minimal` 統一の 60.0 秒匿名 H.264 デモ動画を欠損なく整備できた。
 
 今後は、① ハードウェア GPU 実機での FPS・応答遅延追試、② `Focus` モード時の `focusGroup` 輪郭リボン／スラブおよび背景層枠の更なるバッチ化、③ `Email-Enron`（85 層）を含む超多層データでの同期 2 画面ベンチ拡張、④ 論文採択後の公開版でのリアルタイム 30–60 FPS 動画差替えと Web 公開ビルドの整備を進める。
