@@ -54,12 +54,13 @@ IEEE PacificVis 2027 VisNotes 改定方針（esa `#9742`）に従い、`viewer_v
   - **`Qu ↔ Wu ↔ Liu` 3 枚共有強調・ブラケット無し完全固定カメラ**: `focuszoom=0`・`ctxpillars=0`・`bracket=none`・`highlighted_edges=[1005,1322,934]`（`union_zoom=2.9065`、`786/628/535` dc）で **`max_y_diff_px = 0`**（`L11=1376.328, L25=579.95, L26=527.546` px）。
   - **`Marseilles '13` 等高 `H_ref` 3 パネル**: `az=315°, el=22°`, `z_step_ratio=0.036`, 直交視錐台 `±0.94`, `1.5/1.5/1.45` で `z0_px=1363.88, zTop_px=356.12, maxZ=1.188`（`max_z0_diff_px = 0, max_ztop_diff_px = 0`）。`L0–L4` 5 層被覆率は `Qu ~11%` / `Anchored ~41%` / `Free-2.5D ~52%`。
 
-## 4. Final CVD-Safe T1–T4 60 秒デモ動画収録（匿名化・スタイル完全統一）
+## 4. Final CVD-Safe T1–T4 60 秒デモ動画収録（匿名化・スタイル完全統一・ホバー優先判定修正済み）
 
 - ファイル: `results/experiments/viewer_perf_and_demo_01/visnotes_interactive_demo_60s.mp4`
-- 仕様（`ffprobe` 検証済み）: H.264 (`avc1`, `yuv420p`), `1280×720`, `30 fps` (`1,800` frames; WebGL 実キャプチャ `10 fps` × 補完出力), **`60.000 s`**, **`10,646,601 B` (`10.15 MiB`)**, SHA-256 `7b17cce65dd278aa74779387cadff4bc2ef1d947969a061e4166807988af5c48`。
+- 仕様（`ffprobe` 検証済み）: H.264 (`avc1`, `yuv420p`), `1280×720`, `30 fps` (`1,800` frames; WebGL 実キャプチャ `10 fps` × 補完出力), **`60.000 s`**, **`10,670,740 B` (`10.18 MiB`)**, SHA-256 `267886384b06b83e7ba6ff8ada88c43005eed48d84c710a529a301103aa4b1ba`。
+- `hitTestHover()` 修正（`R2-FAIL-1` 解消）: `pass` ループ（`pass 0: focus`, `pass 1: ghost`）を層ループの外側へ移動し、フォーカスモード時は `maxPass = 1` として極薄ゴースト面によるホバー横取りを根絶。
 - 構成（最新論文図と完全同一の `cagemode=none`・色覚安全半透明ガラス質感・内部用語ゼロ）:
-  - 導入カード (4s) → **T1** 同期 2 画面比較 `Qu uniform (K=58)` vs `Free-2.5D + WF (K=39)` 等高 `H_ref` 連動回転 (10s) → **T2** `TPAMI seed 4` `L0–L38 → L1–L5` スライス (10s) → **T3a** `S. Yan` `L0–L9` クローズアップ＋ライブ論文エッジツールチップ実演 (10s) → **T3b** `H. Pfister` `L10–L25` クローズアップ＋ライブ頂点ツールチップ実演 (10s) → **T4** `Qu → Wu → Liu → Qu` `0.00 px` 固定カメラ・`bracket=none`・動的アクティブハブ名表示 (12s) → 終了カード (4s)。
+  - 導入カード (4s) → **T1** 同期 2 画面比較 `Qu uniform (K=58)` vs `Free-2.5D + WF (K=39)` 等高 `H_ref` 連動回転 (10s) → **T2** `TPAMI seed 4` `L0–L38 → L1–L5` スライス (10s) → **T3a** `S. Yan` `L0–L9` クローズアップ＋ライブ論文エッジツールチップ **`Learning to Segment Human by Watching YouTube.` (`ID 273, L1, Size: 7`, `Shuicheng_Yan(285)` 含有確認済み)** (10s) → **T3b** `H. Pfister` `L10–L25` クローズアップ＋ライブ共著頂点ツールチップ **`Miriah D. Meyer` (`ID 1874, Degree: 9, Layers: 8`)** (10s) → **T4** `Qu → Wu → Liu → Qu` `0.00 px` 固定カメラ・`bracket=none`・動的アクティブハブ名表示 (12s) → 終了カード (4s)。
 - 匿名性: `-map_metadata -1` でメタデータ除去（`ffprobe` タグは `major_brand` / `minor_version` / `compatible_brands` / `encoder` のみ）。イントロ／アウトロ・JSON・レポートで内部用語・ローカルパス・ユーザー名・大学名の混入ゼロ。
 
 ## 再現コマンド

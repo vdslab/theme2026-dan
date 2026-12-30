@@ -537,10 +537,10 @@ try {
 
         // Optional real live mouse-hover tooltip showcasing actual paper titles.
         if (f.hover_edge) {
-            await evaluate(`(() => {
+            const tipText = await evaluate(`(() => {
                 const v = globalThis.__audit.views[0];
                 const e = v.data.edges.find((x) => x.id === ${f.hover_edge});
-                if (!e) return;
+                if (!e) return "";
                 const xs = e.members.map((m) => v.xy(m, e.level)[0]);
                 const ys = e.members.map((m) => v.xy(m, e.level)[1]);
                 const p = v.camera.position.clone().set(xs.reduce((a,b)=>a+b,0)/xs.length, ys.reduce((a,b)=>a+b,0)/ys.length, v.heightToZ(e.height)).project(v.camera);
@@ -565,7 +565,9 @@ try {
                     v.tooltip.style.font = "500 15px/1.35 Inter,Segoe UI,sans-serif";
                     v.tooltip.hidden = false;
                 }
+                return v.tooltip && !v.tooltip.hidden ? v.tooltip.textContent : "";
             })()`);
+            if (i === 45 || i === 50) console.log(`TOOLTIP[${spec.id}@${i}]:`, tipText.replace(/\n/g, " | "));
         } else {
             await evaluate(`(() => {
                 const v = globalThis.__audit.views[0];

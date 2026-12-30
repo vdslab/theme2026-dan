@@ -5236,19 +5236,20 @@ class View {
         const outlineTolSq = 0.0045 * 0.0045;
         const unaryTolSq = 0.007 * 0.007;
 
-        for (let li = 0; li < order.length; li++) {
-            const layer = order[li];
-            if (!this.visible(layer.height) || !layer.entries.length) continue;
-            const zK = this.heightToZ(layer.height);
-            const tHit = (zK - ro.z) / rd.z;
-            if (tHit < 0) continue;
-            const ix = ro.x + rd.x * tHit;
-            const iy = ro.y + rd.y * tHit;
-            const lb = layer.bbox;
-            if (ix < lb.minX || ix > lb.maxX || iy < lb.minY || iy > lb.maxY) continue;
-            for (let pass = 0; pass < 2; pass++) {
-                const wantFocus = pass === 0;
-                if (wantFocus && !selectedNode) continue;
+        const maxPass = focusMode ? 1 : 2;
+        for (let pass = 0; pass < maxPass; pass++) {
+            const wantFocus = pass === 0;
+            if (wantFocus && !selectedNode) continue;
+            for (let li = 0; li < order.length; li++) {
+                const layer = order[li];
+                if (!this.visible(layer.height) || !layer.entries.length) continue;
+                const zK = this.heightToZ(layer.height);
+                const tHit = (zK - ro.z) / rd.z;
+                if (tHit < 0) continue;
+                const ix = ro.x + rd.x * tHit;
+                const iy = ro.y + rd.y * tHit;
+                const lb = layer.bbox;
+                if (ix < lb.minX || ix > lb.maxX || iy < lb.minY || iy > lb.maxY) continue;
                 for (let ei = 0; ei < layer.entries.length; ei++) {
                     const entry = layer.entries[ei];
                     if (activeSet && !activeSet.has(entry.edge)) continue;
