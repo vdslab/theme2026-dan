@@ -155,6 +155,110 @@ LAUNCH_REPLACEMENT = """    const pagesBridge = globalThis.__PAGES_VIEWER_BRIDGE
     if (initialB) loads.push(loadURL(views[1], initialB, { customLabel: initialLabelB }));
     await Promise.all(loads);"""
 
+COLOR_DEFAULT_TARGET = '    let colorMode = "layer_multi";'
+COLOR_DEFAULT_REPLACEMENT = '    let colorMode = "cool_wcag";'
+
+ZSPACING_SYNC_TARGET = """    function syncZSpacingControls() {
+        const active = activeViews();
+        const L = t();
+        const hasOverride = views.some((v) => v.zSpacingModeOverride !== null);
+        const splitCompare = Boolean(
+            views[0]?.data
+            && views[1]?.data
+            && !views[1].element.hidden
+            && views[0].zSpacingModeOverride
+            && views[1].zSpacingModeOverride
+            && views[0].zSpacingModeOverride !== views[1].zSpacingModeOverride,
+        );
+        if (UI.zSpacingMode) {
+            const activeGlobal = splitCompare
+                ? null
+                : (hasOverride ? (views[0].zSpacingModeOverride ?? zSpacingMode) : zSpacingMode);
+            for (const btn of UI.zSpacingMode.querySelectorAll(".mode-btn")) {
+                btn.setAttribute("aria-pressed", String(btn.dataset.zspacing === activeGlobal));
+            }
+        }
+        const adaptiveView = active.find((v) => Boolean(v.data?.hasAdaptiveHeights)) ?? null;
+        if (UI.compareZSpacing) {
+            UI.compareZSpacing.disabled = !adaptiveView;
+            UI.compareZSpacing.setAttribute("aria-pressed", String(splitCompare));
+        }
+        if (UI.zSpacingInfo) {
+            if (!active.length) {
+                UI.zSpacingInfo.textContent = "";
+            } else if (!adaptiveView) {
+                UI.zSpacingInfo.textContent = L.zSpacingInfoFallback;
+            } else {
+                const range = computeDeltaHRange(adaptiveView.data);
+                const minText = range ? fmt(range.minDh) : "1";
+                const maxText = range ? fmt(range.maxDh) : "1";
+                if (splitCompare) {
+                    const modeA = views[0].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
+                    const modeB = views[1].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoCompare(modeA, modeB, minText, maxText);
+                } else if (active.some((v) => v.effectiveZSpacingMode() === "adaptive")) {
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoAdaptive(minText, maxText);
+                } else {
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoUniformAvail;
+                }
+            }
+        }
+    }"""
+
+ZSPACING_SYNC_REPLACEMENT = """    function syncZSpacingControls() {
+        const active = activeViews();
+        const L = t();
+        const hasOverride = views.some((v) => v.zSpacingModeOverride !== null);
+        const splitCompare = Boolean(
+            views[0]?.data
+            && views[1]?.data
+            && !views[1].element.hidden
+            && views[0].effectiveZSpacingMode() !== views[1].effectiveZSpacingMode(),
+        );
+        if (UI.zSpacingMode) {
+            const activeGlobal = splitCompare
+                ? null
+                : (active.length === 1
+                    ? active[0].effectiveZSpacingMode()
+                    : (hasOverride ? (views[0].zSpacingModeOverride ?? zSpacingMode) : zSpacingMode));
+            for (const btn of UI.zSpacingMode.querySelectorAll(".mode-btn")) {
+                btn.setAttribute("aria-pressed", String(btn.dataset.zspacing === activeGlobal));
+            }
+        }
+        const adaptiveView = active.find((v) => Boolean(v.data?.isNonUniformHeights))
+            ?? active.find((v) => Boolean(v.data?.hasAdaptiveHeights))
+            ?? null;
+        if (UI.compareZSpacing) {
+            UI.compareZSpacing.disabled = !adaptiveView;
+            UI.compareZSpacing.setAttribute("aria-pressed", String(splitCompare));
+        }
+        if (UI.zSpacingInfo) {
+            if (!active.length) {
+                UI.zSpacingInfo.textContent = "";
+            } else if (!adaptiveView) {
+                UI.zSpacingInfo.textContent = L.zSpacingInfoFallback;
+            } else {
+                const range = computeDeltaHRange(adaptiveView.data);
+                const minText = range ? fmt(range.minDh) : "1";
+                const maxText = range ? fmt(range.maxDh) : "1";
+                const anyNonUniform = active.some((v) => Boolean(v.data?.isNonUniformHeights));
+                if (splitCompare) {
+                    const modeA = views[0].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
+                    const modeB = views[1].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoCompare(modeA, modeB, minText, maxText);
+                } else if (active.some((v) => v.effectiveZSpacingMode() === "adaptive")) {
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoAdaptive(minText, maxText);
+                } else if (!anyNonUniform) {
+                    UI.zSpacingInfo.textContent = currentLang === "ja"
+                        ? "等間隔表示 (H_ref 統一)"
+                        : "Uniform spacing (H_ref scaled)";
+                } else {
+                    UI.zSpacingInfo.textContent = L.zSpacingInfoUniformAvail;
+                }
+            }
+        }
+    }"""
+
 READY_TARGET = "    globalThis.__viewerReady = true;"
 
 READY_REPLACEMENT = """    if (pagesBridge && typeof pagesBridge.attach === "function") {
@@ -405,7 +509,10 @@ def validate_layout_schema(payload: dict[str, Any], label: str) -> dict[str, Any
                 is_non_uniform = True
                 break
 
-    has_initial_xy = isinstance(payload.get("initial_xy"), (list, dict)) and len(payload.get("initial_xy")) > 0
+    raw_init = payload.get("initial_nodes")
+    if not isinstance(raw_init, (list, dict)) or len(raw_init) == 0:
+        raw_init = payload.get("initial_xy")
+    has_initial_xy = isinstance(raw_init, (list, dict)) and len(raw_init) > 0
     return {
         "nodes": len(nodes),
         "edges": len(edges),
@@ -462,6 +569,26 @@ def patch_html(html: str) -> str:
     )
     out = out.replace("</header>", "</header>\n" + PAGES_BAR_HTML, 1)
     out = out.replace(
+        '<button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="true">Layer Multi</button>\n'
+        '                        <button type="button" class="mode-btn" data-color="cool_wcag" aria-pressed="false">Cool WCAG</button>',
+        '<button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="false">Layer Multi</button>\n'
+        '                        <button type="button" class="mode-btn" data-color="cool_wcag" aria-pressed="true">Cool WCAG</button>',
+        1,
+    )
+    out = out.replace('data-color-mode="layer_multi"', 'data-color-mode="cool_wcag"')
+    out = out.replace(
+        "Layer soft multi (low → high)",
+        "Cool WCAG (physical height: low → high)",
+    )
+    out = out.replace(
+        "Sage → Olive → Sand → Terracotta",
+        "Deep Navy → Blue → Cerulean (WCAG >= 3:1)",
+    )
+    out = out.replace(
+        "Focus edges (layer soft multi)",
+        "Focus edges (cool WCAG physical height)",
+    )
+    out = out.replace(
         script_anchor,
         PAGES_FOOTER_HTML
         + '\n    <script src="./pages_catalog.js"></script>'
@@ -472,17 +599,51 @@ def patch_html(html: str) -> str:
 
 
 def patch_viewer_js(js: str) -> str:
+    if js.count(COLOR_DEFAULT_TARGET) != 1:
+        fail("viewer_visnotes.js colorMode default anchor count != 1.")
+    if js.count(ZSPACING_SYNC_TARGET) != 1:
+        fail("viewer_visnotes.js syncZSpacingControls() anchor count != 1.")
     if js.count(LAUNCH_TARGET) != 1:
         fail("viewer_visnotes.js launch() data-load anchor count != 1.")
     if js.count(READY_TARGET) != 1:
         fail("viewer_visnotes.js __viewerReady anchor count != 1.")
-    out = js.replace(LAUNCH_TARGET, LAUNCH_REPLACEMENT, 1)
+    out = js.replace(COLOR_DEFAULT_TARGET, COLOR_DEFAULT_REPLACEMENT, 1)
+    out = out.replace(ZSPACING_SYNC_TARGET, ZSPACING_SYNC_REPLACEMENT, 1)
+    out = out.replace(LAUNCH_TARGET, LAUNCH_REPLACEMENT, 1)
     out = out.replace(READY_TARGET, READY_REPLACEMENT, 1)
     return out
 
 
+def detect_main_repo_root(repo_root: Path) -> Path:
+    try:
+        res = subprocess.run(
+            ["git", "-c", f"safe.directory={repo_root.as_posix()}", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            common = Path(res.stdout.strip())
+            if not common.is_absolute():
+                common = (repo_root / common).resolve()
+            else:
+                common = common.resolve()
+            if common.name == ".git":
+                return common.parent
+    except OSError:
+        pass
+    return repo_root.resolve()
+
+
 def parse_roots(raw_roots: list[str], default_root: Path) -> dict[str, Path]:
-    roots = {"default": default_root.resolve()}
+    main_root = detect_main_repo_root(default_root)
+    roots: dict[str, Path] = {
+        "default": default_root.resolve(),
+        "main": main_root,
+    }
+    track_a = main_root / ".worktrees" / "track-a"
+    if track_a.is_dir():
+        roots["track-a"] = track_a.resolve()
     for item in raw_roots:
         if "=" not in item:
             fail(f"--root must be name=path, got: {item}")

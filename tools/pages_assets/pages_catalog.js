@@ -464,18 +464,23 @@
                 syncBarText();
             });
         }
-        const fileA = el("file-a");
-        if (fileA) {
-            fileA.addEventListener("change", () => {
-                if (fileA.files && fileA.files.length > 0) {
-                    state.compareActive = false;
+        for (const inputId of ["file-a", "file-b"]) {
+            const fileInput = el(inputId);
+            if (!fileInput) continue;
+            fileInput.addEventListener("change", () => {
+                if (fileInput.files && fileInput.files.length > 0) {
+                    if (inputId === "file-a") state.compareActive = false;
                     const meta = el("pages-dataset-meta");
                     if (meta) {
                         meta.textContent = t().customLocalOption;
                         meta.hidden = false;
                     }
+                    const compareBtn = el("pages-compare-btn");
+                    if (compareBtn && inputId === "file-a") {
+                        compareBtn.setAttribute("aria-pressed", "false");
+                    }
                 }
-            });
+            }, { capture: true });
         }
     }
 

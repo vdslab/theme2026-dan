@@ -5476,7 +5476,7 @@ async function launch() {
     let pierceEnabled = true;
     let zghostEnabled = false;
     let dispGhostEnabled = false;
-    let colorMode = "layer_multi";
+    let colorMode = "cool_wcag";
     let zSpacingMode = "adaptive";
     let cageModeParam = "full";
     let cueLabelsParam = true;
@@ -5713,19 +5713,21 @@ async function launch() {
             views[0]?.data
             && views[1]?.data
             && !views[1].element.hidden
-            && views[0].zSpacingModeOverride
-            && views[1].zSpacingModeOverride
-            && views[0].zSpacingModeOverride !== views[1].zSpacingModeOverride,
+            && views[0].effectiveZSpacingMode() !== views[1].effectiveZSpacingMode(),
         );
         if (UI.zSpacingMode) {
             const activeGlobal = splitCompare
                 ? null
-                : (hasOverride ? (views[0].zSpacingModeOverride ?? zSpacingMode) : zSpacingMode);
+                : (active.length === 1
+                    ? active[0].effectiveZSpacingMode()
+                    : (hasOverride ? (views[0].zSpacingModeOverride ?? zSpacingMode) : zSpacingMode));
             for (const btn of UI.zSpacingMode.querySelectorAll(".mode-btn")) {
                 btn.setAttribute("aria-pressed", String(btn.dataset.zspacing === activeGlobal));
             }
         }
-        const adaptiveView = active.find((v) => Boolean(v.data?.hasAdaptiveHeights)) ?? null;
+        const adaptiveView = active.find((v) => Boolean(v.data?.isNonUniformHeights))
+            ?? active.find((v) => Boolean(v.data?.hasAdaptiveHeights))
+            ?? null;
         if (UI.compareZSpacing) {
             UI.compareZSpacing.disabled = !adaptiveView;
             UI.compareZSpacing.setAttribute("aria-pressed", String(splitCompare));
@@ -5739,12 +5741,17 @@ async function launch() {
                 const range = computeDeltaHRange(adaptiveView.data);
                 const minText = range ? fmt(range.minDh) : "1";
                 const maxText = range ? fmt(range.maxDh) : "1";
+                const anyNonUniform = active.some((v) => Boolean(v.data?.isNonUniformHeights));
                 if (splitCompare) {
                     const modeA = views[0].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
                     const modeB = views[1].effectiveZSpacingMode() === "adaptive" ? L.zSpacingAdaptive : L.zSpacingUniform;
                     UI.zSpacingInfo.textContent = L.zSpacingInfoCompare(modeA, modeB, minText, maxText);
                 } else if (active.some((v) => v.effectiveZSpacingMode() === "adaptive")) {
                     UI.zSpacingInfo.textContent = L.zSpacingInfoAdaptive(minText, maxText);
+                } else if (!anyNonUniform) {
+                    UI.zSpacingInfo.textContent = currentLang === "ja"
+                        ? "等間隔表示 (H_ref 統一)"
+                        : "Uniform spacing (H_ref scaled)";
                 } else {
                     UI.zSpacingInfo.textContent = L.zSpacingInfoUniformAvail;
                 }

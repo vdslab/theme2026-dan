@@ -31,7 +31,8 @@
 
 主なオプション:
 
-- `--data-root <dir>`: allowlist 内の相対ソースパスを解決する基準ディレクトリ（既定はリポジトリルート）
+- `--root <alias>=<dir>`: allowlist 内の `source_root` 別名を解決するディレクトリを上書き（未指定時は `git rev-parse --git-common-dir` から `main` と `<main>/.worktrees/track-a` を自動検出）
+- `--repo-root <dir>`: `viewer_visnotes.{html,js}` と `vendor/three/` を含む基準リポジトリルート（既定は `.`）
 - `--minify`: 出力 `site/data/*.json` の空白を除去して配信サイズを縮小（数値や構造は不変）
 - `--clean`: 出力先を初期化したうえで再構築
 
