@@ -1,0 +1,208 @@
+/* GitHub Pages dataset selector bar, attribution modal, and footer.
+ * Uses only theme CSS variables defined in viewer_visnotes.html.
+ */
+.pages-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem .65rem;
+    padding: .44rem clamp(.85rem, 2.2vw, 1.65rem);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.pages-bar-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem;
+    min-width: 0;
+}
+
+.pages-bar-primary {
+    flex: 1 1 24rem;
+}
+
+.pages-bar-label {
+    font-size: .74rem;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.pages-dataset-select {
+    flex: 1 1 18rem;
+    width: auto;
+    min-width: 14rem;
+    max-width: 34rem;
+    padding: .32rem .52rem;
+    border-radius: .38rem;
+    border: 1px solid var(--btn-border);
+    background: var(--panel);
+    color: var(--fg);
+    font-size: .76rem;
+    font-weight: 500;
+}
+
+.pages-meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .28rem;
+    padding: .2rem .48rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: .69rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.pages-compare-btn[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+}
+
+.pages-info-btn {
+    white-space: nowrap;
+}
+
+.pages-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: .4rem .8rem;
+    padding: .5rem clamp(.85rem, 2.2vw, 1.65rem) .75rem;
+    border-top: 1px solid var(--border-soft);
+    color: var(--muted);
+    font-size: .71rem;
+    line-height: 1.4;
+}
+
+.pages-footer button {
+    padding: .2rem .5rem;
+    font-size: .7rem;
+}
+
+.pages-modal {
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: .65rem;
+    background: var(--panel);
+    color: var(--fg);
+    width: min(62rem, calc(100vw - 2rem));
+    max-height: min(82vh, 46rem);
+    box-shadow: 0 18px 48px rgba(15, 23, 42, .26);
+}
+
+.pages-modal::backdrop {
+    background: rgba(15, 23, 42, .45);
+}
+
+.pages-modal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .5rem;
+    padding: .75rem 1rem;
+    border-bottom: 1px solid var(--border-soft);
+}
+
+.pages-modal-head h2 {
+    font-size: .92rem;
+    font-weight: 700;
+}
+
+.pages-modal-body {
+    padding: .85rem 1rem 1rem;
+    overflow: auto;
+    max-height: calc(min(82vh, 46rem) - 3.4rem);
+    display: grid;
+    gap: .85rem;
+    font-size: .76rem;
+    line-height: 1.48;
+}
+
+.pages-modal-note {
+    padding: .55rem .72rem;
+    border: 1px solid var(--border-soft);
+    border-radius: .42rem;
+    background: var(--bg);
+    color: var(--muted);
+}
+
+.pages-modal-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border-soft);
+    border-radius: .42rem;
+}
+
+.pages-modal-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .71rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.pages-modal-table th,
+.pages-modal-table td {
+    padding: .38rem .52rem;
+    border-bottom: 1px solid var(--border-soft);
+    text-align: left;
+    vertical-align: top;
+}
+
+.pages-modal-table th {
+    background: var(--bg);
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.pages-modal-table tr:last-child td {
+    border-bottom: 0;
+}
+
+.pages-modal-table td:nth-child(3),
+.pages-modal-table td:nth-child(5),
+.pages-modal-table td:nth-child(6) {
+    white-space: nowrap;
+}
+
+.pages-attr-list {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: grid;
+    gap: .32rem;
+}
+
+.pages-attr-list a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.pages-bar-error {
+    color: var(--error);
+    font-size: .73rem;
+    font-weight: 600;
+}
+
+body.chromeless .pages-bar,
+body.chromeless .pages-footer,
+body.chromeless .pages-modal {
+    display: none !important;
+}
+
+@media (max-width: 680px) {
+    .pages-bar-primary {
+        flex-basis: 100%;
+    }
+    .pages-dataset-select {
+        min-width: 0;
+        width: 100%;
+    }
+}

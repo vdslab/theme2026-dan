@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Layered Hypergraph Visualization Viewer</title>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "./vendor/three/build/three.module.js",
+            "three/addons/": "./vendor/three/examples/jsm/"
+        }
+    }
+    </script>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Inter", system-ui, -apple-system, "Segoe UI", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", sans-serif;
+            --bg: #f8fafc;
+            --fg: #0f172a;
+            --panel: #ffffff;
+            --surface: #ffffff;
+            --stage-bg: #f8fafc;
+            --border: #cbd5e1;
+            --border-soft: #e2e8f0;
+            --muted: #475569;
+            --accent: #0369a1;
+            --accent-fg: #ffffff;
+            --accent-soft: #e0f2fe;
+            --btn-bg: #f1f5f9;
+            --btn-hover: #e2e8f0;
+            --btn-border: #cbd5e1;
+            --error: #b91c1c;
+            --socket-color: #1d4ed8;
+            background: var(--bg);
+            color: var(--fg);
+        }
+        :root[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: #0f172a;
+            --fg: #f1f5f9;
+            --panel: #1e293b;
+            --surface: #0b1120;
+            --stage-bg: #0b1120;
+            --border: #334155;
+            --border-soft: #1e293b;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --accent-fg: #0b1120;
+            --accent-soft: #0c4a6e;
+            --btn-bg: #263445;
+            --btn-hover: #334559;
+            --btn-border: #475569;
+            --error: #fca5a5;
+            --socket-color: #38bdf8;
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font-variant-numeric: tabular-nums; }
+        h1, h2, h3, p { margin: 0; }
+        h1 { font-size: clamp(1.08rem, 1.8vw, 1.36rem); letter-spacing: .01em; font-weight: 700; }
+        h2 { font-size: .84rem; font-weight: 700; letter-spacing: .01em; }
+        h3 { font-size: .78rem; font-weight: 600; }
+        label { display: block; font-size: .77rem; font-weight: 500; }
+        button, input, select { font: inherit; }
+        button, .file-button {
+            background: var(--btn-bg);
+            color: var(--fg);
+            border: 1px solid var(--btn-border);
+            border-radius: .4rem;
+            padding: .38rem .6rem;
+            font-size: .77rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color .15s ease, border-color .15s ease;
+        }
+        button:hover, .file-button:hover { background: var(--btn-hover); }
+        button:disabled, .file-button:has(:disabled) { opacity: .48; cursor: default; pointer-events: none; }
+        :focus-visible, .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+        [hidden] { display: none !important; }
+
+        .top {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: .55rem;
+            border-bottom: 1px solid var(--border);
+            padding: .58rem clamp(.85rem, 2.2vw, 1.65rem);
+            background: var(--panel);
+        }
+        .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+        .divider {
+            width: 1px;
+            height: 1.25rem;
+            background: var(--border);
+            margin: 0 .1rem;
+        }
+        .file-button { position: relative; display: inline-flex; align-items: center; }
+        .file-button input {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            inset: 0;
+            opacity: 0;
+            cursor: pointer;
+        }
+        .inline-control {
+            display: inline-flex;
+            align-items: center;
+            gap: .32rem;
+            font-size: .76rem;
+            color: var(--muted);
+        }
+        .inline-control select {
+            width: auto;
+            padding: .3rem .46rem;
+            border-radius: .36rem;
+        }
+
+        .chip-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: .32rem;
+        }
+        .toggle-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: .32rem;
+            padding: .32rem .48rem;
+            border: 1px solid var(--btn-border);
+            border-radius: .38rem;
+            background: var(--btn-bg);
+            font-size: .73rem;
+            font-weight: 500;
+            cursor: pointer;
+            user-select: none;
+            min-width: 0;
+        }
+        .toggle-chip span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .toggle-chip:hover { background: var(--btn-hover); }
+        .toggle-chip input { margin: 0; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
+        .toggle-chip:has(input:checked) {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: var(--fg);
+        }
+        .toggle-chip:has(input:disabled) {
+            opacity: .48;
+            cursor: default;
+            pointer-events: none;
+        }
+
+        .status {
+            margin: .3rem clamp(.85rem, 2.2vw, 1.65rem) 0;
+            font-size: .76rem;
+            color: var(--muted);
+        }
+        .error { color: var(--error); font-weight: 600; }
+
+        .workspace {
+            display: grid;
+            grid-template-columns: minmax(15.2rem, 18.2rem) minmax(0, 1fr);
+            padding: .55rem clamp(.85rem, 2.2vw, 1.65rem) .75rem;
+            gap: .7rem;
+            align-items: start;
+        }
+        aside, .pane {
+            border: 1px solid var(--border);
+            border-radius: .6rem;
+            background: var(--panel);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+        }
+        aside { padding: .76rem; display: grid; gap: .66rem; min-width: 0; }
+        .controls { display: grid; gap: .38rem; min-width: 0; }
+        .controls + .controls { padding-top: .64rem; border-top: 1px solid var(--border-soft); }
+        .controls .muted { font-size: .71rem; line-height: 1.38; }
+        .muted { color: var(--muted); }
+        .field { display: grid; gap: .18rem; }
+        .field-head { display: flex; justify-content: space-between; align-items: baseline; gap: .3rem; }
+        input[type="number"], input[type="search"], select {
+            min-width: 0;
+            width: 100%;
+            padding: .33rem .44rem;
+            border: 1px solid var(--btn-border);
+            border-radius: .34rem;
+            background: var(--surface);
+            color: var(--fg);
+            font-size: .77rem;
+        }
+        input[type="range"] { width: 100%; margin: .18rem 0; accent-color: var(--accent); }
+        #node-results { height: 6.55rem; }
+
+        .mode-group {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: .28rem;
+        }
+        .mode-group.three-col {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .mode-btn {
+            text-align: center;
+            padding: .34rem .42rem;
+            font-size: .74rem;
+            border-radius: .36rem;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .mode-btn[aria-pressed="true"],
+        .preset-btn[aria-pressed="true"] {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--accent-fg);
+            font-weight: 600;
+        }
+        .preset-row {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: .26rem;
+        }
+        .preset-row.two-col {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .preset-btn {
+            padding: .28rem .2rem;
+            font-size: .71rem;
+            text-align: center;
+            border-radius: .34rem;
+            white-space: nowrap;
+        }
+        .sub-label {
+            font-size: .7rem;
+            color: var(--muted);
+            font-weight: 600;
+            margin-top: .08rem;
+        }
+
+        .bounds { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: .34rem; align-items: end; }
+        .row { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
+        .selected { color: var(--accent); overflow-wrap: anywhere; margin-bottom: .18rem; }
+        .detail-summary { font-size: .72rem; line-height: 1.42; color: var(--muted); margin: .08rem 0; }
+        .memberships {
+            margin: .16rem 0 .2rem;
+            padding-left: 1.1rem;
+            max-height: 7.2rem;
+            overflow: auto;
+            font-size: .72rem;
+        }
+        .memberships li { padding: .08rem 0; overflow-wrap: anywhere; }
+        details.layer-group { font-size: .72rem; margin: .18rem 0 .06rem; }
+        details.layer-group summary { cursor: pointer; color: var(--muted); }
+
+        .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+        .panes.compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .pane { min-width: 0; overflow: hidden; }
+        .pane-head {
+            padding: .52rem .75rem;
+            border-bottom: 1px solid var(--border-soft);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: .36rem .7rem;
+        }
+        .pane-title { min-width: 0; flex: 1 1 12rem; }
+        .pane-head h2 { display: flex; align-items: baseline; gap: .42rem; }
+        .dataset {
+            color: var(--accent);
+            font-weight: 500;
+            font-size: .76rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .counts { margin-top: .14rem; min-height: 1rem; font-size: .72rem; }
+
+        .stage { height: clamp(22rem, 62vh, 45rem); background: var(--stage-bg); overflow: hidden; position: relative; }
+        .stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+        .hover-tooltip {
+            position: absolute;
+            z-index: 20;
+            pointer-events: none;
+            max-width: 18.5rem;
+            padding: .42rem .56rem;
+            border-radius: .42rem;
+            border: 1px solid var(--border);
+            background: rgba(255, 255, 255, .95);
+            color: var(--fg);
+            box-shadow: 0 6px 18px rgba(15, 23, 42, .14);
+            font-size: .71rem;
+            line-height: 1.4;
+            font-variant-numeric: tabular-nums;
+            white-space: pre-line;
+            overflow-wrap: anywhere;
+        }
+        :root[data-theme="dark"] .hover-tooltip {
+            background: rgba(15, 23, 42, .94);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, .42);
+        }
+
+        .pane-foot {
+            border-top: 1px solid var(--border-soft);
+            padding: .48rem .75rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: .7rem;
+            align-items: center;
+        }
+        figure { margin: 0; width: min(100%, 14rem); }
+        figcaption { margin-bottom: .2rem; font-size: .71rem; font-weight: 600; color: var(--muted); }
+        .overview {
+            display: block;
+            width: 100%;
+            height: 6rem;
+            background: var(--stage-bg);
+            border: 1px solid var(--border-soft);
+            border-radius: .34rem;
+            cursor: crosshair;
+        }
+        .legend-stack { display: grid; gap: .34rem; flex: 1 1 11rem; }
+        .degree-legend { display: grid; gap: .16rem; max-width: 17.5rem; }
+        .gradient {
+            display: block;
+            height: .42rem;
+            border-radius: .2rem;
+            background: #3b82f6;
+            border: 1px solid #1d4ed8;
+        }
+        .gradient[data-color-mode="layer_multi"] {
+            background: linear-gradient(90deg, #4f8f7d, #a3a86b, #d4a25e, #c97b5d);
+            border-color: #64748b;
+        }
+        .gradient[data-color-mode="cool_wcag"] {
+            background: linear-gradient(90deg, #0e2a5c, #1e5aa8, #3385c6);
+            border-color: #0e2a5c;
+        }
+        .degree-legend .muted { font-size: .67rem; }
+        .swatch-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .3rem .62rem;
+            font-size: .7rem;
+            color: var(--muted);
+            align-items: center;
+        }
+        .swatch {
+            display: inline-flex;
+            align-items: center;
+            gap: .26rem;
+        }
+        .swatch-dot {
+            width: .56rem;
+            height: .56rem;
+            border-radius: 50%;
+            display: inline-block;
+            border: 1.5px solid #ffffff;
+            box-shadow: 0 0 0 1px var(--socket-color);
+            background: var(--socket-color);
+        }
+        .swatch-line {
+            width: .82rem;
+            height: .34rem;
+            border-radius: .12rem;
+            display: inline-block;
+            background: #2563eb;
+            border: 1px solid #1e3a8a;
+        }
+        .swatch-line[data-color-mode="layer_multi"] {
+            background: linear-gradient(90deg, #4f8f7d, #a3a86b, #d4a25e, #c97b5d);
+            border-color: #64748b;
+        }
+        .swatch-line[data-color-mode="cool_wcag"] {
+            background: linear-gradient(90deg, #0e2a5c, #1e5aa8, #3385c6);
+            border-color: #0e2a5c;
+        }
+        .swatch-ctx {
+            width: .82rem;
+            height: .3rem;
+            border-radius: .12rem;
+            display: inline-block;
+            background: #e2e8f0;
+            border: 1px solid #94a3b8;
+        }
+        .swatch-pillar-vert {
+            width: .82rem;
+            height: .18rem;
+            border-radius: .1rem;
+            display: inline-block;
+            background: #64748b;
+        }
+        .swatch-disp {
+            width: .82rem;
+            height: .16rem;
+            border-radius: .1rem;
+            display: inline-block;
+            background: #0284c7;
+        }
+        .swatch-pierce {
+            width: .62rem;
+            height: .62rem;
+            border-radius: 50%;
+            display: inline-block;
+            border: 2px solid #dc2626;
+            background: #f59e0b;
+        }
+
+        @media (max-width: 960px) {
+            .panes.compare { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (max-width: 680px) {
+            .workspace { grid-template-columns: minmax(0, 1fr); }
+            .panes { grid-row: 1; }
+            .stage { height: 20rem; }
+        }
+        body.chromeless .top,
+        body.chromeless .status,
+        body.chromeless aside,
+        body.chromeless .pane-head,
+        body.chromeless .pane-foot { display: none !important; }
+        body.chromeless .workspace {
+            grid-template-columns: minmax(0, 1fr);
+            padding: 0;
+            gap: 0;
+            height: 100vh;
+        }
+        body.chromeless .panes { gap: 0; height: 100vh; }
+        body.chromeless .pane {
+            border: 0;
+            border-radius: 0;
+            box-shadow: none;
+            height: 100vh;
+        }
+        body.chromeless .stage { height: 100vh; }
+        body.chromeless .panes.compare .pane + .pane { border-left: 1px solid #cbd5e1; }
+    </style>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpolygon points=%2716,3 29,10 16,17 3,10%27 fill=%27%230369a1%27/%3E%3Cpolygon points=%2716,11 29,18 16,25 3,18%27 fill=%27%2338bdf8%27 fill-opacity=%270.75%27/%3E%3Cpolygon points=%2716,18 29,24 16,30 3,24%27 fill=%27%234f8f7d%27 fill-opacity=%270.8%27/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="./pages_catalog.css">
+</head>
+<body>
+    <header class="top">
+        <h1 id="app-title">Layered Hypergraph Visualization Viewer</h1>
+        <div class="actions">
+            <label class="file-button"><span id="label-file-a">Open Layout A</span><input id="file-a" type="file" accept=".json,application/json" aria-label="Layout A JSON" disabled></label>
+            <label class="file-button"><span id="label-file-b">Open Layout B</span><input id="file-b" type="file" accept=".json,application/json" aria-label="Layout B JSON" disabled></label>
+            <button id="remove-b" type="button" hidden>Close Layout B</button>
+            <span class="divider" aria-hidden="true"></span>
+            <button id="reset-view" type="button">Reset View</button>
+            <button id="focus-zoom" type="button" disabled>1-hop Zoom</button>
+            <button id="export-png" type="button" disabled title="Export the current WebGL view as a high-resolution PNG (up to 4096 px)">Save PNG</button>
+            <span class="divider" aria-hidden="true"></span>
+            <label class="inline-control"><span id="label-lang">Lang</span>
+                <select id="lang-mode" aria-label="Interface language">
+                    <option value="ja">Japanese</option>
+                    <option value="en" selected>English</option>
+                </select>
+            </label>
+        </div>
+    </header>
+    <nav id="pages-bar" class="pages-bar" aria-label="Public dataset selection">
+        <div class="pages-bar-group pages-bar-primary">
+            <label id="pages-dataset-label" class="pages-bar-label" for="pages-dataset-select">Public Dataset</label>
+            <select id="pages-dataset-select" class="pages-dataset-select" aria-label="Select a publicly releasable hypergraph dataset" disabled>
+                <option value="">Loading public dataset catalog...</option>
+            </select>
+            <span id="pages-dataset-meta" class="pages-meta-pill" hidden></span>
+        </div>
+        <div class="pages-bar-group">
+            <button id="pages-compare-btn" class="pages-compare-btn" type="button" aria-pressed="false" disabled>Compare vs. Qu uniform</button>
+            <button id="pages-info-btn" class="pages-info-btn" type="button">Sources &amp; Licenses</button>
+        </div>
+        <span id="pages-bar-error" class="pages-bar-error" role="alert" hidden></span>
+    </nav>
+    <p id="status" class="status" role="status" aria-live="polite">Loading viewer...</p>
+    <noscript>JavaScript is required to run this viewer.</noscript>
+    <main class="workspace">
+        <aside id="sidebar" aria-label="Display and selection">
+            <section class="controls" aria-labelledby="style-title">
+                <h2 id="style-title">View Mode</h2>
+                <div id="global-style" class="mode-group three-col" role="group" aria-label="View mode">
+                    <button type="button" class="mode-btn" data-style="fill" aria-pressed="true">2.5D Overview</button>
+                    <button type="button" class="mode-btn" data-style="outline" aria-pressed="false">Outline</button>
+                    <button type="button" class="mode-btn" data-style="focus" aria-pressed="false">1-hop Focus</button>
+                </div>
+                <div class="field">
+                    <span id="label-color-mode" class="sub-label">Polygon Color</span>
+                    <div id="color-mode" class="mode-group three-col" role="group" aria-label="Polygon color mode">
+                        <button type="button" class="mode-btn" data-color="layer_multi" aria-pressed="true">Layer Multi</button>
+                        <button type="button" class="mode-btn" data-color="cool_wcag" aria-pressed="false">Cool WCAG</button>
+                        <button type="button" class="mode-btn" data-color="mono_blue" aria-pressed="false">Mono Blue</button>
+                    </div>
+                </div>
+                <div class="chip-grid">
+                    <label class="toggle-chip" id="chip-pillars" title="Show depth-tested InstancedMesh cylinders connecting shared vertices across layers (slate #64748b)"><input id="pillars-toggle" type="checkbox" checked><span id="label-pillars">Shared Pillars</span></label>
+                    <label class="toggle-chip" id="chip-hubpillars" title="Highlight top 8 hub pillars in overview (independent of the Shared Pillars toggle)"><input id="hubpillars-toggle" type="checkbox"><span id="label-hubpillars">Top Hubs</span></label>
+                    <label class="toggle-chip" id="chip-cues" title="Show translucent layer slabs, reference frames, Z-axis ticks, and floor drop guides"><input id="cues-toggle" type="checkbox" checked><span id="label-cues">Slabs &amp; Guides</span></label>
+                    <label class="toggle-chip" id="chip-fillet" title="Apply convex-safe rounded corner fillets (up to 7% inset) with circular markers on original vertices"><input id="fillet-toggle" type="checkbox" checked><span id="label-fillet">Rounded</span></label>
+                    <label class="toggle-chip" id="chip-pierce" title="Highlight intersections where the selected vertex pillar pierces non-member polygons"><input id="pierce-toggle" type="checkbox" checked><span id="label-pierce">Pierce Rings</span></label>
+                    <label class="toggle-chip" id="chip-zghost" title="Keep layers outside the active Z slice as faint ghosts while emphasizing the slice band"><input id="zghost-toggle" type="checkbox"><span id="label-zghost">Z-Slice Ghost</span></label>
+                    <label class="toggle-chip" id="chip-dispghost" title="Show bounded XY relaxation displacement vectors from initial to relaxed positions on z=0"><input id="dispghost-toggle" type="checkbox" disabled><span id="label-dispghost">XY Displ.</span></label>
+                </div>
+            </section>
+            <section class="controls" aria-labelledby="camera-title">
+                <h2 id="camera-title">Viewpoint</h2>
+                <div id="elevation-presets" class="preset-row two-col" role="group" aria-label="Elevation presets">
+                    <button type="button" class="preset-btn" data-el="35" aria-pressed="true">2.5D (35°)</button>
+                    <button type="button" class="preset-btn" data-el="90" aria-pressed="false">Top (2D)</button>
+                </div>
+                <span id="label-azimuth" class="sub-label">4-Azimuth (35° View)</span>
+                <div id="azimuth-presets" class="preset-row" role="group" aria-label="Azimuth presets">
+                    <button type="button" class="preset-btn" data-az="45" aria-pressed="true">45°</button>
+                    <button type="button" class="preset-btn" data-az="135" aria-pressed="false">135°</button>
+                    <button type="button" class="preset-btn" data-az="225" aria-pressed="false">225°</button>
+                    <button type="button" class="preset-btn" data-az="315" aria-pressed="false">315°</button>
+                </div>
+            </section>
+            <section class="controls" aria-labelledby="layers-title">
+                <h2 id="layers-title">Layers</h2>
+                <div class="bounds">
+                    <label class="field"><span id="label-low">Min</span><input type="number" id="layer-low" step="any" value="0"></label>
+                    <label class="field"><span id="label-high">Max</span><input type="number" id="layer-high" step="any" value="0"></label>
+                    <button id="all-layers" type="button">All</button>
+                </div>
+                <label class="field">
+                    <span class="field-head"><span id="label-spacing">Layer Spacing</span><output id="spacing-value" for="spacing">1.0×</output></span>
+                    <input id="spacing" type="range" min="0.4" max="5" step="0.1" value="1">
+                </label>
+                <label class="field">
+                    <span class="field-head"><span id="label-expand">Focus Z-Expand</span><output id="expand-value" for="expand">1.0×</output></span>
+                    <input id="expand" type="range" min="1.0" max="2.5" step="0.1" value="1.0">
+                </label>
+                <div class="field">
+                    <span id="label-zspacing" class="sub-label">Z-Spacing</span>
+                    <div id="zspacing-mode" class="mode-group" role="group" aria-label="Z-spacing mode">
+                        <button type="button" class="mode-btn" data-zspacing="uniform" aria-pressed="false">Uniform</button>
+                        <button type="button" class="mode-btn" data-zspacing="adaptive" aria-pressed="true">Adaptive</button>
+                    </div>
+                    <button id="compare-zspacing" type="button" class="preset-btn" disabled title="Side-by-side comparison: Layout A Uniform vs. Layout B Adaptive">Compare A:Uniform / B:Adaptive</button>
+                    <p id="zspacing-info" class="muted" aria-live="polite"></p>
+                </div>
+            </section>
+            <section class="controls" aria-labelledby="vertex-title">
+                <div class="row"><h2 id="vertex-title">Track Vertex</h2><button id="clear-node" type="button" disabled>Clear</button></div>
+                <label class="field"><span id="label-query">Search by name or ID</span><input id="node-query" type="search" autocomplete="off" placeholder="Vertex name or ID..."></label>
+                <select id="node-results" size="4" aria-label="Vertex to track"></select>
+                <p id="vertex-hint" class="muted">Click any vertex in the 3D stage or XY map to select.</p>
+                <div id="node-details" hidden></div>
+            </section>
+        </aside>
+        <div id="panes" class="panes">
+            <section id="pane-a" class="pane" aria-label="Layout A">
+                <div class="pane-head">
+                    <div class="pane-title">
+                        <h2><span class="pane-name">Layout A</span> <span class="dataset"></span></h2>
+                        <p class="counts muted"></p>
+                    </div>
+                </div>
+                <div class="stage"><div class="hover-tooltip" role="tooltip" hidden></div></div>
+                <div class="pane-foot">
+                    <figure><figcaption class="overview-caption">XY Map</figcaption><canvas class="overview" aria-label="Layout A XY map"></canvas></figure>
+                    <div class="legend-stack">
+                        <div class="degree-legend"><h3 class="legend-degree-title">Layer soft multi (low → high)</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">Sage → Olive → Sand → Terracotta</span></div>
+                        <div class="swatch-row">
+                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus edges (layer soft multi)</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context edges (pale slate)</span></span>
+                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">Vertical pillar (slate)</span></span>
+                            <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">Contact socket</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">Pierce warning ring</span></span>
+                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY displacement</span></span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <section id="pane-b" class="pane" aria-label="Layout B" hidden>
+                <div class="pane-head">
+                    <div class="pane-title">
+                        <h2><span class="pane-name">Layout B</span> <span class="dataset"></span></h2>
+                        <p class="counts muted"></p>
+                    </div>
+                </div>
+                <div class="stage"><div class="hover-tooltip" role="tooltip" hidden></div></div>
+                <div class="pane-foot">
+                    <figure><figcaption class="overview-caption">XY Map</figcaption><canvas class="overview" aria-label="Layout B XY map"></canvas></figure>
+                    <div class="legend-stack">
+                        <div class="degree-legend"><h3 class="legend-degree-title">Layer soft multi (low → high)</h3><span class="gradient" data-color-mode="layer_multi"></span><span class="muted legend-degree-scale">Sage → Olive → Sand → Terracotta</span></div>
+                        <div class="swatch-row">
+                            <span class="swatch"><span class="swatch-line" data-color-mode="layer_multi"></span><span class="legend-focus">Focus edges (layer soft multi)</span></span>
+                            <span class="swatch"><span class="swatch-ctx"></span><span class="legend-ctx">Context edges (pale slate)</span></span>
+                            <span class="swatch"><span class="swatch-pillar-vert"></span><span class="legend-pillar-vert">Vertical pillar (slate)</span></span>
+                            <span class="swatch"><span class="swatch-dot"></span><span class="legend-socket">Contact socket</span></span>
+                            <span class="swatch"><span class="swatch-pierce"></span><span class="legend-pierce">Pierce warning ring</span></span>
+                            <span class="swatch swatch-disp-item" hidden><span class="swatch-disp"></span><span class="legend-disp">XY displacement</span></span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+    <footer class="pages-footer">
+        <span id="pages-footer-note">Publicly releasable datasets only · Runs entirely client-side in WebGL · Local JSON files stay in your browser.</span>
+        <button id="pages-footer-info-btn" type="button">Sources &amp; Licenses</button>
+    </footer>
+    <dialog id="pages-info-modal" class="pages-modal" aria-labelledby="pages-modal-title">
+        <div class="pages-modal-head">
+            <h2 id="pages-modal-title">Public Dataset Sources &amp; Licenses</h2>
+            <button id="pages-modal-close" type="button">Close</button>
+        </div>
+        <div class="pages-modal-body">
+            <p id="pages-modal-note" class="pages-modal-note"></p>
+            <div class="pages-modal-table-wrap">
+                <table class="pages-modal-table">
+                    <thead><tr id="pages-modal-thead-row"></tr></thead>
+                    <tbody id="pages-modal-tbody"></tbody>
+                </table>
+            </div>
+            <div>
+                <h3 id="pages-attr-heading">Dataset Attributions</h3>
+                <ul id="pages-attr-list" class="pages-attr-list"></ul>
+            </div>
+        </div>
+    </dialog>
+    <script src="./pages_catalog.js"></script>
+    <script type="module" src="./viewer_visnotes.js"></script>
+</body>
+</html>
